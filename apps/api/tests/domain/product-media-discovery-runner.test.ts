@@ -723,6 +723,43 @@ test("stale pending media candidates do not suppress discovery for changed produ
   assert.equal(result.candidatesFound, 0);
 });
 
+test("versions the pending-candidate guard for the targeted Shopee Rak Lipstick search strategy", async () => {
+  let checkedQuery = "";
+  let providerCalls = 0;
+  const targetProduct = {
+    ...product,
+    id: "225b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006",
+    productUrl: "https://shopee.co.id/product/1317227275/24238145197"
+  };
+  const runner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media", upload: async () => ({ bucket: "affiliate-media", key: "unused" }), remove: async () => {} } as never,
+    {
+      async listByProduct() { return []; },
+      async findByProductAndHash() { return undefined; },
+      async save(asset: ProductMediaAsset) { return asset; }
+    },
+    { maxImageBytes: 1024, maxVideoBytes: 1024 },
+    undefined,
+    {
+      async hasPendingByProductAndQuery(_productId: string, query: string) {
+        checkedQuery = query;
+        return query === targetProduct.name;
+      },
+      async listPendingByProduct() { return []; },
+      async saveMany() { return []; }
+    } as never,
+    { fetchImpl: (async () => {
+      providerCalls++;
+      return new Response(JSON.stringify({ results: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch }
+  );
+
+  await runner.discover(targetProduct, true);
+  assert.match(checkedQuery, /\\[shopee-rak-lipstick-v1\\]$/);
+  assert.equal(providerCalls, 1, "old pending candidates must not block one bounded re-discovery");
+});
+
 test("uses Wikimedia fallback on empty Openverse results only when model or SKU is available", async () => {
   resetOpenverseCircuitForTests();
   const originalFetch = globalThis.fetch;
