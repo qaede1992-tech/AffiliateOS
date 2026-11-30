@@ -333,327 +333,112 @@ export class ProductMediaDiscoveryRunner {
       return { productId: product.id, pageFetched: false, hasVideo: false, stored: existing, skipped: [{ url: product.productUrl, reason: "Product page must be a credential-free HTTPS URL." }] };
     }
 
-    // Shopee affiliate terms prohibit automated extraction of platform creative
-    // materials. Never fetch or parse Shopee product HTML for media candidates.
-    if (isShopeeHost(pageUrl.hostname)) {
-      let candidatesFound = 0;
-      // An explicitly supplied, non-Shopee HTTPS media URL is already a more
-      // direct source than a catalog search. Avoid provider traffic and candidate
-      // writes when ingestion can proceed from the supplied URL below.
-      if (this.catalogCandidates && !hasUsableExplicitMediaUrl(product)) {
-        const identity = {
-          name: product.name,
-          ...(product.category?.trim() ? { category: product.category } : {}),
-          ...(product.discoverySignals?.productIdentity?.brand ? { brand: product.discoverySignals.productIdentity.brand } : {}),
-          ...(product.discoverySignals?.productIdentity?.model ? { model: product.discoverySignals.productIdentity.model } : {}),
-          ...(product.discoverySignals?.productIdentity?.sku ? { sku: product.discoverySignals.productIdentity.sku } : {}),
-          ...(product.discoverySignals?.productIdentity?.variant ? { variant: product.discoverySignals.productIdentity.variant } : {})
-        };
-        const identityQuery = buildProductMediaSearchQuery(identity);
-        // Version the pending-candidate guard as well as the cooldown fingerprint
-        // when a targeted product search strategy changes. This lets the narrow
-        // allow-listed cohort re-discover after query improvements without allowing
-        // stale pending candidates from the previous strategy to suppress it.
-        const strategyVersion = getProductMediaDiscoveryStrategyVersion(product.name, product.id);
-        const query = strategyVersion ? `${identityQuery} [${strategyVersion}]` : identityQuery;
-        const fingerprint = createHash("sha256").update(JSON.stringify({
-          name: product.name.trim(),
-          category: product.category?.trim() ?? "",
-          productUrl: product.productUrl,
-          imageUrl: product.imageUrl ?? "",
-          videoUrl: product.videoUrl ?? "",
-          query,
-          ...(strategyVersion ? { strategyVersion } : {})
-        })).digest("hex");
-        // A pending candidate already represents completed discovery work. Re-querying
-        // external catalogs while an operator review is outstanding adds provider
-        // traffic and candidate writes without improving publication readiness.
-        let hasPendingCandidate = false;
-        let candidateLookupFailed = false;
-        try {
-          if (this.catalogCandidates) {
-            // Only a pending candidate for the same canonical product identity query
-            // suppresses discovery. Stale candidates must not block updated metadata.
-            if (this.catalogCandidates.hasPendingByProductAndQuery) {
-              hasPendingCandidate = await this.catalogCandidates.hasPendingByProductAndQuery(product.id, query);
-            } else {
-              const pendingCandidates = await this.catalogCandidates.listPendingByProduct(product.id, 100);
-              hasPendingCandidate = pendingCandidates.some((candidate) => candidate.query === query);
-            }
-          }
-        } catch (error) {
-          candidateLookupFailed = true;
-          skipped.push({ url: product.productUrl, reason: "catalog_pending_candidate_check_unavailable" });
-          console.warn(JSON.stringify({
-            event: "product_media_pending_candidate_check_failed",
-            productId: product.id,
-            errorType: safeErrorType(error)
-          }));
-        }
-        let shouldSearch = !hasPendingCandidate && !candidateLookupFailed;
-        let claimed = false;
-        let leaseUntil: string | undefined;
-        let catalogOutcome: ProductMediaDiscoveryOutcome = candidateLookupFailed ? "provider_error" : hasPendingCandidate ? "success" : "no_results";
-        if (shouldSearch && this.discoveryAttempts) {
-          const now = new Date();
-          leaseUntil = new Date(now.getTime() + 15 * 60_000).toISOString();
-          try {
-            claimed = await this.discoveryAttempts.claim({
-              productId: product.id,
-              fingerprint,
-              now: now.toISOString(),
-              leaseUntil
-            });
-            shouldSearch = claimed;
-          } catch (error) {
-            shouldSearch = false;
-            skipped.push({ url: product.productUrl, reason: "catalog_discovery_cooldown_unavailable" });
-            console.warn(JSON.stringify({
-              event: "product_media_discovery_cooldown_claim_failed",
-              productId: product.id,
-              errorType: safeErrorType(error)
-            }));
-          }
-        }
-        if (shouldSearch) {
-          let discovered: ProductMediaCatalogCandidate[] = [];
-          let discoveryProvider: "openverse" | "wikimedia_commons" = "openverse";
-          let openverseFailure: string | undefined;
-          let openverseFailureDetails: ReturnType<typeof getOpenverseHttpFailureDetails> = null;
-          let openverseFallbackReason: "provider_error" | "empty_structured_identity" | undefined;
-          let discoveryFailed = false;
-          try {
-            try {
-              assertOpenverseAvailable();
-              discovered = await searchOpenverseProductMedia(identity, { ...this.catalogSearchOptions, maxResults: 10 });
-              recordOpenverseSuccess();
-              // Keep generic discovery to one provider request. Only spend a second
-              // catalog request when Openverse is empty and the CSV supplied a model
-              // or SKU that can make the Wikimedia query product-specific.
-              if (shouldSearchWikimediaVideoFallback(discovered, identity)) {
-                const primaryCount = discovered.length;
-                openverseFallbackReason = primaryCount === 0 ? "empty_structured_identity" : undefined;
-                console.info(JSON.stringify({
-                  event: "product_media_catalog_provider_fallback",
-                  primaryProvider: "openverse",
-                  fallbackProvider: "wikimedia_commons",
-                  fallbackReason: primaryCount === 0 ? "empty_structured_identity" : "video_not_found",
-                  productId: product.id,
-                  primaryCandidateCount: primaryCount
-                }));
-                try {
-                  const fallbackCandidates = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10 });
-                  if (primaryCount === 0) discoveryProvider = "wikimedia_commons";
-                  discovered = mergeWikimediaVideoFallbackCandidates(discovered, fallbackCandidates, 10);
-                } catch (fallbackError) {
-                  // Keep useful Openverse images if the optional video lookup fails.
-                  if (primaryCount === 0) throw fallbackError;
-                  console.warn(JSON.stringify({
-                    event: "product_media_catalog_fallback_failed",
-                    provider: "wikimedia_commons",
-                    productId: product.id,
-                    errorType: safeErrorType(fallbackError)
-                  }));
-                }
-              }
-            } catch (error) {
-              openverseFailure = safeErrorType(error);
-              openverseFallbackReason = "provider_error";
-              openverseFailureDetails = getOpenverseHttpFailureDetails(error);
-              recordOpenverseFailure(openverseFailureDetails);
-              discoveryProvider = "wikimedia_commons";
-              console.warn(JSON.stringify({
-                event: "product_media_catalog_provider_fallback",
-                primaryProvider: "openverse",
-                fallbackProvider: "wikimedia_commons",
-                productId: product.id,
-                errorType: openverseFailure,
-                ...(openverseFailureDetails ? {
-                  failureDetails: {
-                    endpoint: openverseFailureDetails.endpoint,
-                    status: openverseFailureDetails.status,
-                    contentType: openverseFailureDetails.contentType,
-                    server: openverseFailureDetails.server,
-                    cloudflareRayPresent: openverseFailureDetails.cloudflareRayPresent,
-                    responseKind: openverseFailureDetails.responseKind
-                  }
-                } : {})
-              }));
-              discovered = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10 });
-            }
-          } catch (error) {
-            discoveryFailed = true;
-            catalogOutcome = "provider_error";
-            console.warn(JSON.stringify({
-              event: "product_media_catalog_search_failed",
-              provider: discoveryProvider,
-              productId: product.id,
-              errorType: safeErrorType(error)
-            }));
-            skipped.push({
-              url: discoveryProvider === "openverse" ? "https://api.openverse.org/v1/images/" : "https://commons.wikimedia.org/w/api.php",
-              reason: "catalog_discovery_failed"
-            });
-          }
-          if (!discoveryFailed) {
-            const now = new Date().toISOString();
-            const accepted = discovered.filter((candidate): candidate is (typeof discovered)[number] & {
-              identityStatus: "strong_match" | "review_required"
-            } => isReviewableProductMediaCandidate(candidate));
-            const records = accepted.map((candidate) => ({
-              id: randomUUID(),
-              productId: product.id,
-              provider: candidate.provider,
-              candidateHash: createHash("sha256").update(candidate.mediaKind + "|" + candidate.landingPageUrl + "|" + (candidate.imageUrl ?? candidate.videoUrl ?? "")).digest("hex"),
-              // Persist the canonical identity query used by the pending-candidate guard.
-              query,
-              title: candidate.title,
-              mediaKind: candidate.mediaKind,
-              imageUrl: candidate.imageUrl,
-              videoUrl: candidate.videoUrl,
-              landingPageUrl: candidate.landingPageUrl,
-              creator: candidate.creator,
-              creatorUrl: candidate.creatorUrl,
-              license: candidate.license,
-              licenseVersion: candidate.licenseVersion,
-              licenseUrl: candidate.licenseUrl,
-              sourcePublisher: candidate.sourcePublisher,
-              identityScore: candidate.identityScore,
-              identityStatus: candidate.identityStatus,
-              identityReasons: candidate.identityReasons,
-              reviewStatus: "pending" as const,
-              rightsStatus: "unverified" as const,
-              reviewedBy: null,
-              reviewedAt: null,
-              reviewReason: null,
-              createdAt: now,
-              updatedAt: now
-            }));
-            try {
-              const saved = await this.catalogCandidates.saveMany(records);
-              candidatesFound = accepted.length;
-              catalogOutcome = accepted.length > 0 ? "success" : "no_results";
-              const insertedCount = saved.length;
-              const alreadyPresentCount = Math.max(0, accepted.length - insertedCount);
-              console.info(JSON.stringify({
-                event: "product_media_catalog_search_completed",
-                provider: discoveryProvider,
-                fallbackReason: openverseFailure ?? openverseFallbackReason,
-                ...(openverseFailureDetails ? {
-                  fallbackFailureDetails: {
-                    endpoint: openverseFailureDetails.endpoint,
-                    status: openverseFailureDetails.status,
-                    contentType: openverseFailureDetails.contentType,
-                    server: openverseFailureDetails.server,
-                    cloudflareRayPresent: openverseFailureDetails.cloudflareRayPresent,
-                    responseKind: openverseFailureDetails.responseKind
-                  }
-                } : {}),
-                productId: product.id,
-                resultCount: discovered.length,
-                acceptedCount: accepted.length,
-                filteredIdentityCount: Math.max(0, discovered.length - accepted.length),
-                savedCount: insertedCount,
-                alreadyPresentCount
-              }));
-            } catch (error) {
-              catalogOutcome = "provider_error";
-              console.warn(JSON.stringify({
-                event: "product_media_catalog_persistence_failed",
-                provider: discoveryProvider,
-                productId: product.id,
-                acceptedCount: accepted.length,
-                errorType: safeErrorType(error)
-              }));
-              skipped.push({
-                url: discoveryProvider === "openverse" ? "https://api.openverse.org/v1/images/" : "https://commons.wikimedia.org/w/api.php",
-                reason: "catalog_persistence_failed"
-              });
-            }
-          }
-          if (this.discoveryAttempts && claimed && leaseUntil) {
-            const now = new Date();
-            const cooldownMs = catalogOutcome === "success" ? 7 * 24 * 60 * 60_000
-              : catalogOutcome === "no_results" ? 24 * 60 * 60_000
-              : 30 * 60_000;
-            try {
-              await this.discoveryAttempts.complete({
-                productId: product.id,
-                fingerprint,
-                leaseUntil,
-                outcome: catalogOutcome,
-                now: now.toISOString(),
-                nextRetryAt: new Date(now.getTime() + cooldownMs).toISOString()
-              });
-            } catch (error) {
-              console.warn(JSON.stringify({
-                event: "product_media_discovery_cooldown_complete_failed",
-                productId: product.id,
-                errorType: safeErrorType(error)
-              }));
-            }
-          }
-        } else if (hasPendingCandidate) {
-          skipped.push({ url: product.productUrl, reason: "catalog_discovery_skipped_pending_review" });
-          console.info(JSON.stringify({
-            event: "product_media_catalog_search_skipped_pending_review",
-            productId: product.id
-          }));
-        } else if (!candidateLookupFailed && this.discoveryAttempts && !claimed) {
-          console.info(JSON.stringify({ event: "product_media_catalog_search_skipped_cooldown", productId: product.id }));
-        }
-      }
-      const catalogCandidates: ProductMediaCandidate[] = [];
-      for (const candidate of [
-        { kind: "video" as const, url: product.videoUrl },
-        { kind: "image" as const, url: product.imageUrl }
-      ]) {
-        if (!candidate.url) continue;
-        try {
-          const mediaUrl = new URL(candidate.url);
-          if (mediaUrl.protocol !== "https:" || mediaUrl.username || mediaUrl.password) {
-            throw new Error("Explicit catalog media URLs must use credential-free HTTPS.");
-          }
-          if (isShopeeOwnedMediaHost(mediaUrl.hostname)) {
-            skipped.push({ url: mediaUrl.toString(), reason: "Shopee-hosted media is not fetched automatically; upload a seller-authorized or self-created file instead." });
-            continue;
-          }
-          const importedMedia = candidate.kind === "image"
-            ? product.discoverySignals?.mediaImport?.image
-            : product.discoverySignals?.mediaImport?.video;
-          catalogCandidates.push({
-            kind: candidate.kind,
-            url: mediaUrl.toString(),
-            source: "catalog",
-            ...(importedMedia ? { importProvenance: {
-              provider: importedMedia.source,
-              ...(importedMedia.sourceReference ? { sourceReference: importedMedia.sourceReference } : {}),
-              importedAt: importedMedia.importedAt
-            } } : {})
-          });
-        } catch (error) {
-          skipped.push({ url: candidate.url, reason: "Explicit catalog media URL could not be validated." });
-        }
-      }
-      if (catalogCandidates.length > 0) {
-        const ingested = await this.ingestion.ingest({
-          productId: product.id,
-          nonMediaEligibilityPassed: true,
-          candidates: catalogCandidates
+    // Fetch only the public product page with a bounded, SSRF-safe GET. The
+    // transport follows public redirects only within Shopee's own page domains;
+    // it does not send cookies, execute scripts, or bypass CAPTCHA/anti-bot gates.
+    const pageFingerprint = createHash("sha256").update(JSON.stringify({
+      productId: product.id,
+      productUrl: pageUrl.toString(),
+      name: product.name.trim(),
+      imageUrl: product.imageUrl ?? "",
+      videoUrl: product.videoUrl ?? ""
+    })).digest("hex");
+    let pageLeaseUntil: string | undefined;
+    let pageClaimed = false;
+    if (this.discoveryAttempts) {
+      const now = new Date();
+      pageLeaseUntil = new Date(now.getTime() + 15 * 60_000).toISOString();
+      try {
+        pageClaimed = await this.discoveryAttempts.claim({
+          productId: product.id, fingerprint: pageFingerprint,
+          now: now.toISOString(), leaseUntil: pageLeaseUntil
         });
-        const stored = mergeStoredAssets(existing, ingested.stored);
+      } catch {
+        skipped.push({ url: pageUrl.toString(), reason: "shopee_public_page_cooldown_unavailable" });
+        return { productId: product.id, pageFetched: false, hasVideo: false, stored: existing, skipped };
+      }
+      if (!pageClaimed) {
+        skipped.push({ url: pageUrl.toString(), reason: "shopee_public_page_cooldown_active" });
+        return { productId: product.id, pageFetched: false, hasVideo: false, stored: existing, skipped };
+      }
+    }
+    const completeShopeeAttempt = async (outcome: ProductMediaDiscoveryOutcome): Promise<void> => {
+      if (!this.discoveryAttempts || !pageLeaseUntil || !pageClaimed) return;
+      const now = new Date();
+      const cooldownMs = outcome === "success" ? 7 * 24 * 60 * 60_000
+        : outcome === "no_results" ? 24 * 60 * 60_000 : 30 * 60_000;
+      try {
+        await this.discoveryAttempts.complete({
+          productId: product.id, fingerprint: pageFingerprint, leaseUntil: pageLeaseUntil,
+          outcome, now: now.toISOString(), nextRetryAt: new Date(now.getTime() + cooldownMs).toISOString()
+        });
+      } catch (error) {
+        console.warn(JSON.stringify({
+          event: "shopee_public_media_cooldown_complete_failed",
+          productId: product.id, errorType: safeErrorType(error)
+        }));
+      }
+    };
+
+    try {
+      const page = await this.fetcher(pageUrl.toString(), {
+        maxBytes: this.policy.maxProductPageBytes ?? 2_000_000,
+        timeoutMs: this.policy.timeoutMs,
+        maxRedirects: this.policy.maxRedirects,
+        allowedHosts: ["shopee.co.id", "shopee.com"]
+      });
+      const contentType = String(page.headers["content-type"] ?? "").toLowerCase();
+      if (contentType && !contentType.includes("text/html") && !contentType.includes("application/xhtml+xml")) {
+        await completeShopeeAttempt("no_results");
         return {
-          productId: product.id,
-          pageFetched: false,
-          hasVideo: stored.some((asset) => asset.bucket === this.bucketName && asset.kind === "video"),
-          stored,
-          skipped: [...skipped, ...ingested.skipped],
-          candidatesFound
+          productId: product.id, pageFetched: true, hasVideo: false, stored: existing,
+          skipped: [{ url: page.url, reason: "Shopee product page response is not HTML." }],
+          candidatesFound: 0
         };
       }
-      skipped.push({ url: product.productUrl, reason: "Shopee product-page media extraction is disabled; only explicitly supplied catalog media can be ingested." });
-      return { productId: product.id, pageFetched: false, hasVideo: false, stored: existing, skipped, candidatesFound };
+      const html = new TextDecoder().decode(page.bytes);
+      const extracted = extractProductMediaCandidates(html, {
+        pageUrl: page.url, maxCandidates: Math.min(this.policy.maxCandidates ?? 30, 100)
+      });
+      const candidates: ProductMediaCandidate[] = extracted.filter((candidate) => {
+        try {
+          const host = new URL(candidate.url).hostname.toLowerCase();
+          return (host === "susercontent.com" || host.endsWith(".susercontent.com") ||
+            host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com")) &&
+            (candidate.kind === "image" || candidate.kind === "video");
+        } catch { return false; }
+      });
+      if (candidates.length === 0) {
+        await completeShopeeAttempt("no_results");
+        return {
+          productId: product.id, pageFetched: true, hasVideo: false, stored: existing,
+          skipped: [{ url: page.url, reason: "No public Shopee-hosted product media references were present in the returned HTML." }],
+          candidatesFound: 0
+        };
+      }
+      const ingested = await this.ingestion.ingest({
+        productId: product.id,
+        nonMediaEligibilityPassed: true,
+        candidates,
+        transport: { allowedHosts: ["susercontent.com", "shopeeusercontent.com"] }
+      });
+      const stored = mergeStoredAssets(existing, ingested.stored);
+      const hasNewAssets = ingested.stored.length > 0;
+      await completeShopeeAttempt(hasNewAssets ? "success" : ingested.skipped.length > 0 ? "provider_error" : "no_results");
+      return {
+        productId: product.id,
+        pageFetched: true,
+        hasVideo: stored.some((asset) => asset.bucket === this.bucketName && asset.kind === "video"),
+        stored,
+        skipped: [...skipped, ...ingested.skipped],
+        candidatesFound: candidates.length
+      };
+    } catch (error) {
+      await completeShopeeAttempt("provider_error");
+      skipped.push({ url: pageUrl.toString(), reason: "shopee_public_page_fetch_failed:" + safeErrorType(error) });
+      return { productId: product.id, pageFetched: false, hasVideo: false, stored: existing, skipped, candidatesFound: 0 };
     }
+  }
 
     // Persist a per-product cooldown for generic product-page discovery as well as
     // the Shopee catalog-search cooldown above. This prevents repeated external
