@@ -349,11 +349,13 @@ export class ProductMediaDiscoveryRunner {
           ...(product.discoverySignals?.productIdentity?.sku ? { sku: product.discoverySignals.productIdentity.sku } : {}),
           ...(product.discoverySignals?.productIdentity?.variant ? { variant: product.discoverySignals.productIdentity.variant } : {})
         };
-        const query = buildProductMediaSearchQuery(identity);
-        // Bump the fingerprint only for allow-listed product-type names when
-        // the Wikimedia name fallback strategy changes. This invalidates stale
-        // cooldowns for that narrow cohort without re-querying generic products.
+        const identityQuery = buildProductMediaSearchQuery(identity);
+        // Version the pending-candidate guard as well as the cooldown fingerprint
+        // when a targeted product search strategy changes. This lets the narrow
+        // allow-listed cohort re-discover after query improvements without allowing
+        // stale pending candidates from the previous strategy to suppress it.
         const strategyVersion = getProductMediaDiscoveryStrategyVersion(product.name, product.id);
+        const query = strategyVersion ? `${identityQuery} [${strategyVersion}]` : identityQuery;
         const fingerprint = createHash("sha256").update(JSON.stringify({
           name: product.name.trim(),
           category: product.category?.trim() ?? "",
