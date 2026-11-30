@@ -196,12 +196,12 @@ export const extractProductMediaCandidates = (
   // Shopee's public server-rendered product state commonly exposes image IDs in
   // an "images" array. Convert only those IDs to the public image CDN URL; do not
   // execute page JavaScript, call private APIs, or infer IDs from unrelated fields.
-  const imageArrayPattern = /"(?:images|image_list|imageList)"\\s*:\\s*\\[([^\\]]{1,12000})\\]/gi;
+  const imageArrayPattern = /"(?:images|image_list|imageList)"\s*:\s*\[([^\]]{1,12000})\]/gi;
   for (const match of html.matchAll(imageArrayPattern)) {
     const fragment = match[1] ?? "";
-    for (const item of fragment.matchAll(/"((?:\\\\.|[^"\\\\])*)"/g)) {
-      const raw = (item[1] ?? "").replace(/\\\\\\//g, "/").replace(/\\\\u0026/gi, "&");
-      if (/^https:\\/\\//i.test(raw)) {
+    for (const item of fragment.matchAll(/"((?:\\.|[^"\\])*)"/g)) {
+      const raw = (item[1] ?? "").replace(/\\\//g, "/").replace(/\\u0026/gi, "&");
+      if (/^https:\/\//i.test(raw)) {
         try {
           const mediaUrl = new URL(raw);
           const host = mediaUrl.hostname.toLowerCase();
@@ -211,7 +211,7 @@ export const extractProductMediaCandidates = (
           }
         } catch { /* Ignore malformed page data. */ }
       } else if (/^[A-Za-z0-9_-]{20,100}$/.test(raw)) {
-        add("image", `https://down-id.img.susercontent.com/file/${encodeURIComponent(raw)}`, "shopee-json");
+        add("image", "https://down-id.img.susercontent.com/file/" + encodeURIComponent(raw), "shopee-json");
       }
     }
   }
