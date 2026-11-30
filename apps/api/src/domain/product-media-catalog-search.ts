@@ -386,9 +386,28 @@ export async function searchOpenverseProductMedia(
   }
 
   const fetchImpl = options.fetchImpl ?? fetch;
-  const accessToken = options.clientId && options.clientSecret
-    ? await getOpenverseAccessToken(options.clientId, options.clientSecret, fetchImpl, options.timeoutMs ?? 8_000)
-    : undefined;
+  let accessToken: string | undefined;
+  if (options.clientId && options.clientSecret) {
+    try {
+      accessToken = await getOpenverseAccessToken(
+        options.clientId,
+        options.clientSecret,
+        fetchImpl,
+        options.timeoutMs ?? 8_000
+      );
+    } catch (error) {
+      const details = getOpenverseHttpFailureDetails(error);
+      // Openverse explicitly supports anonymous search. If its token endpoint is
+      // blocked by a Cloudflare HTML challenge, make one bounded anonymous search
+      // attempt rather than failing before the public endpoint is reached.
+      // Do not mask invalid credentials or other token failures.
+      if (
+        details?.endpoint !== "token" ||
+        details.status !== 403 ||
+        details.responseKind !== "cloudflare_html_challenge"
+      ) throw error;
+    }
+  }
   const endpoint = new URL(options.endpoint ?? "https://api.openverse.org/v1/images/");
   if (endpoint.protocol !== "https:" || endpoint.hostname !== "api.openverse.org") {
     throw new Error("Openverse endpoint must use the official api.openverse.org HTTPS host.");
