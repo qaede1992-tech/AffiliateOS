@@ -126,8 +126,8 @@ const hasUsableExplicitMediaUrl = (product: Product): boolean =>
 /**
  * Discovers public product media only after the caller has selected a candidate
  * using non-media affiliate criteria. It does not bypass login, CAPTCHA, or bot
- * protections. Shopee product pages are deliberately excluded from HTML extraction;
- * only media URLs explicitly supplied in the catalog may be ingested for Shopee.
+ * protections. Public Shopee product-page extraction is an explicit, opt-in runtime
+ * feature flag; it is disabled by default and uses bounded, host-allow-listed fetches.
  */
 export class ProductMediaDiscoveryRunner {
   private readonly ingestion: ProductMediaIngestionService;
@@ -336,6 +336,98 @@ export class ProductMediaDiscoveryRunner {
     // Shopee affiliate terms prohibit automated extraction of platform creative
     // materials. Never fetch or parse Shopee product HTML for media candidates.
     if (isShopeeHost(pageUrl.hostname)) {
+
+      if (process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY === "true") {
+      // Try a bounded fetch of the public product page before external catalog
+      // discovery. No session cookies, script execution, or access-control bypass.
+      const publicPageFingerprint = createHash("sha256").update(JSON.stringify({
+        productId: product.id, productUrl: pageUrl.toString(),
+        name: product.name.trim(), imageUrl: product.imageUrl ?? "", videoUrl: product.videoUrl ?? ""
+      })).digest("hex");
+      let publicPageLeaseUntil: string | undefined;
+      let publicPageClaimed = false;
+      if (this.discoveryAttempts) {
+        const now = new Date();
+        publicPageLeaseUntil = new Date(now.getTime() + 15 * 60_000).toISOString();
+        try {
+          publicPageClaimed = await this.discoveryAttempts.claim({
+            productId: product.id, fingerprint: publicPageFingerprint,
+            now: now.toISOString(), leaseUntil: publicPageLeaseUntil
+          });
+        } catch {
+          skipped.push({ url: pageUrl.toString(), reason: "shopee_public_page_cooldown_unavailable" });
+        }
+      }
+      const completePublicPageAttempt = async (outcome: ProductMediaDiscoveryOutcome): Promise<void> => {
+        if (!this.discoveryAttempts || !publicPageLeaseUntil || !publicPageClaimed) return;
+        const now = new Date();
+        const cooldownMs = outcome === "success" ? 7 * 24 * 60 * 60_000
+          : outcome === "no_results" ? 24 * 60 * 60_000 : 30 * 60_000;
+        try {
+          await this.discoveryAttempts.complete({
+            productId: product.id, fingerprint: publicPageFingerprint,
+            leaseUntil: publicPageLeaseUntil, outcome, now: now.toISOString(),
+            nextRetryAt: new Date(now.getTime() + cooldownMs).toISOString()
+          });
+        } catch (error) {
+          console.warn(JSON.stringify({
+            event: "shopee_public_media_cooldown_complete_failed",
+            productId: product.id, errorType: safeErrorType(error)
+          }));
+        }
+      };
+      if (!this.discoveryAttempts || publicPageClaimed) {
+        try {
+          const page = await this.fetcher(pageUrl.toString(), {
+            maxBytes: this.policy.maxProductPageBytes ?? 2_000_000,
+            timeoutMs: this.policy.timeoutMs,
+            maxRedirects: this.policy.maxRedirects,
+            allowedHosts: ["shopee.co.id", "shopee.com"]
+          });
+          const contentType = String(page.headers["content-type"] ?? "").toLowerCase();
+          if (contentType.includes("text/html") || contentType.includes("application/xhtml+xml") || !contentType) {
+            const html = new TextDecoder().decode(page.bytes);
+            const extracted = extractProductMediaCandidates(html, {
+              pageUrl: page.url, maxCandidates: Math.min(this.policy.maxCandidates ?? 30, 100)
+            });
+            const candidates: ProductMediaCandidate[] = extracted.filter((candidate) => {
+              try {
+                const host = new URL(candidate.url).hostname.toLowerCase();
+                return (host === "susercontent.com" || host.endsWith(".susercontent.com") ||
+                  host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com")) &&
+                  (candidate.kind === "image" || candidate.kind === "video");
+              } catch { return false; }
+            });
+            if (candidates.length > 0) {
+              const ingested = await this.ingestion.ingest({
+                productId: product.id, nonMediaEligibilityPassed: true, candidates,
+                transport: { allowedHosts: ["susercontent.com", "shopeeusercontent.com"] }
+              });
+              if (ingested.stored.length > 0) {
+                const stored = mergeStoredAssets(existing, ingested.stored);
+                await completePublicPageAttempt("success");
+                return {
+                  productId: product.id, pageFetched: true,
+                  hasVideo: stored.some((asset) => asset.bucket === this.bucketName && asset.kind === "video"),
+                  stored, skipped: [...skipped, ...ingested.skipped], candidatesFound: candidates.length
+                };
+              }
+              skipped.push(...ingested.skipped);
+              await completePublicPageAttempt(ingested.skipped.length > 0 ? "provider_error" : "no_results");
+            } else {
+              await completePublicPageAttempt("no_results");
+            }
+          } else {
+            skipped.push({ url: page.url, reason: "shopee_public_page_non_html_response" });
+            await completePublicPageAttempt("no_results");
+          }
+        } catch (error) {
+          skipped.push({ url: pageUrl.toString(), reason: "shopee_public_page_fetch_failed:" + safeErrorType(error) });
+          await completePublicPageAttempt("provider_error");
+        }
+      }
+
+      }
       let candidatesFound = 0;
       // An explicitly supplied, non-Shopee HTTPS media URL is already a more
       // direct source than a catalog search. Avoid provider traffic and candidate

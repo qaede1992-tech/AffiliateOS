@@ -88,3 +88,17 @@ test("caps candidate count and rejects unreasonable limits", () => {
 test("ignores oversized HTML input", () => {
   assert.deepEqual(extractProductMediaCandidates("x".repeat(2_000_001), { pageUrl }), []);
 });
+
+test("extracts Shopee image IDs from public server-rendered image arrays", () => {
+  const html = `<script>window.__INITIAL_STATE__ = {"product":{"images":["0123456789abcdef0123456789abcdef","abcdef0123456789abcdef0123456789"]}};</script>`;
+  const result = extractProductMediaCandidates(html, { pageUrl });
+  assert.deepEqual(result.map(({ kind, url, source }) => ({ kind, url, source })), [
+    { kind: "image", url: "https://down-id.img.susercontent.com/file/0123456789abcdef0123456789abcdef", source: "shopee-json" },
+    { kind: "image", url: "https://down-id.img.susercontent.com/file/abcdef0123456789abcdef0123456789", source: "shopee-json" }
+  ]);
+});
+
+test("does not treat unrelated Shopee state strings as image IDs", () => {
+  const html = `<script>window.__INITIAL_STATE__ = {"seller":{"id":"0123456789abcdef0123456789abcdef"},"images":["short","../private"]};</script>`;
+  assert.deepEqual(extractProductMediaCandidates(html, { pageUrl }), []);
+});
