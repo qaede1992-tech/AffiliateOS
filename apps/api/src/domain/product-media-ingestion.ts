@@ -193,7 +193,7 @@ export class ProductMediaIngestionService {
         licenseVersion: string | null; licenseUrl: string | null; sourcePublisher: string | null;
       };
     }>;
-    transport?: Pick<SafePublicHttpsFetchOptions, "fetchImpl" | "resolveHost">;
+    transport?: Pick<SafePublicHttpsFetchOptions, "fetchImpl" | "resolveHost" | "allowedHosts">;
   }): Promise<ProductMediaIngestionResult> {
     validateProductId(input.productId);
     if (!input.nonMediaEligibilityPassed) {
