@@ -57,8 +57,8 @@ const makeFixture = (options: {
                 : table === publicationDispatchReservations && options.activeReservation
                   ? [{ id: "reservation-1" }]
                   : [];
-            const query = Promise.resolve(rows) as Promise<unknown[]> & { for: () => Promise<unknown[]> };
-            query.for = async () => rows;
+            const query = Promise.resolve(rows) as Promise<unknown[]> & { for: (_mode?: string) => Promise<unknown[]> };
+            query.for = async (_mode?: string) => rows;
             return query;
           }
         })
