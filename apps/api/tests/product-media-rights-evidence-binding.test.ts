@@ -63,6 +63,13 @@ test("rejects a publisher that conflicts with the persisted asset provenance", (
   );
 });
 
+test("rejects rights verification when the asset has no persisted publisher", () => {
+  assert.throws(
+    () => validateProductMediaRightsEvidenceBinding(asset({ sourcePublisher: null }), review()),
+    /source publisher persisted with this asset/
+  );
+});
+
 test("rejects user-owned rights for catalog-discovered media", () => {
   assert.throws(
     () => validateProductMediaRightsEvidenceBinding(asset(), review({ rightsBasis: "user_owned" })),
