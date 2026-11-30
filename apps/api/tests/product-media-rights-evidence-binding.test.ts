@@ -42,6 +42,13 @@ test("accepts a license decision bound to the exact persisted asset page and pub
   assert.doesNotThrow(() => validateProductMediaRightsEvidenceBinding(asset(), review()));
 });
 
+test("rejects rights verification when the asset has no persisted publisher", () => {
+  assert.throws(
+    () => validateProductMediaRightsEvidenceBinding(asset({ sourcePublisher: null }), review()),
+    /publisher recorded on the asset/
+  );
+});
+
 test("rejects a license claim when the asset has no persisted license metadata", () => {
   assert.throws(
     () => validateProductMediaRightsEvidenceBinding(asset({ sourceLicense: null, sourceLicenseUrl: null }), review()),
@@ -61,6 +68,13 @@ test("rejects a publisher that conflicts with the persisted asset provenance", (
     () => validateProductMediaRightsEvidenceBinding(asset(), review({ sourcePublisher: "Different Publisher" })),
     /does not match the asset's recorded provenance/
   );
+});
+
+test("accepts publisher comparison without case sensitivity", () => {
+  assert.doesNotThrow(() => validateProductMediaRightsEvidenceBinding(
+    asset(),
+    review({ sourcePublisher: "publisher example" })
+  ));
 });
 
 test("rejects user-owned rights for catalog-discovered media", () => {
