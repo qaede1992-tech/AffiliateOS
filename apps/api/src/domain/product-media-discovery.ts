@@ -10,7 +10,7 @@ export type ProductMediaKind = "image" | "video";
 export interface ProductMediaCandidate {
   kind: ProductMediaKind;
   url: string;
-  source: "og" | "twitter" | "json-ld" | "html" | "catalog";
+  source: "og" | "twitter" | "json-ld" | "html" | "catalog" | "shopee-json";
   importProvenance?: {
     provider: "shopee-affiliate-csv";
     sourceReference?: string;
@@ -189,6 +189,30 @@ export const extractProductMediaCandidates = (
     if (srcset && tag === "img") {
       const first = srcset.split(",")[0]?.trim().split(/\s+/)[0];
       if (first) add("image", first, "html");
+    }
+  }
+
+
+  // Shopee's public server-rendered product state commonly exposes image IDs in
+  // an "images" array. Convert only those IDs to the public image CDN URL; do not
+  // execute page JavaScript, call private APIs, or infer IDs from unrelated fields.
+  const imageArrayPattern = /"(?:images|image_list|imageList)"\\s*:\\s*\\[([^\\]]{1,12000})\\]/gi;
+  for (const match of html.matchAll(imageArrayPattern)) {
+    const fragment = match[1] ?? "";
+    for (const item of fragment.matchAll(/"((?:\\\\.|[^"\\\\])*)"/g)) {
+      const raw = (item[1] ?? "").replace(/\\\\\\//g, "/").replace(/\\\\u0026/gi, "&");
+      if (/^https:\\/\\//i.test(raw)) {
+        try {
+          const mediaUrl = new URL(raw);
+          const host = mediaUrl.hostname.toLowerCase();
+          if (mediaUrl.protocol === "https:" && (host === "susercontent.com" || host.endsWith(".susercontent.com") ||
+              host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com"))) {
+            add("image", mediaUrl.toString(), "shopee-json");
+          }
+        } catch { /* Ignore malformed page data. */ }
+      } else if (/^[A-Za-z0-9_-]{20,100}$/.test(raw)) {
+        add("image", `https://down-id.img.susercontent.com/file/${encodeURIComponent(raw)}`, "shopee-json");
+      }
     }
   }
 
