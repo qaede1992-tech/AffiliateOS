@@ -263,28 +263,95 @@ test("classifies token endpoint 401 JSON errors without exposing response bodies
   );
 });
 
-test("classifies token endpoint 403 HTML Cloudflare challenges without reading the body", async () => {
-  const fetchImpl: typeof fetch = async () => new Response("<html>challenge secret content</html>", {
-    status: 403,
-    headers: { "content-type": "text/html; charset=UTF-8", server: "cloudflare", "cf-ray": "test-ray" }
+test("falls back to one anonymous Openverse search after a token endpoint Cloudflare challenge", async () => {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = String(input);
+    calls.push({ url, init });
+    if (url.endsWith("/auth_tokens/token/")) {
+      return new Response("<html>challenge secret content</html>", {
+        status: 403,
+        headers: { "content-type": "text/html; charset=UTF-8", server: "cloudflare", "cf-ray": "test-ray" }
+      });
+    }
+    return new Response(JSON.stringify({ results: [{
+      title: "Sony WH-1000XM5 Wireless Headphones Black",
+      url: "https://images.example.com/sony-anonymous.jpg",
+      foreign_landing_url: "https://source.example.com/photo/anonymous",
+      license: "by",
+      license_version: "4.0",
+      license_url: "https://creativecommons.org/licenses/by/4.0/",
+      source: "example"
+    }] }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+
+  const results = await searchOpenverseProductMedia(identity, {
+    fetchImpl,
+    clientId: "openverse-403-html-fallback-client",
+    clientSecret: "test-secret",
+    timeoutMs: 1000
   });
+  assert.equal(results.length, 1);
+  assert.equal(results[0]?.rightsStatus, "unverified");
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0]?.url.endsWith("/auth_tokens/token/"));
+  assert.ok(calls[1]?.url.includes("/v1/images/"));
+  assert.equal(new Headers(calls[1]?.init?.headers).has("authorization"), false);
+});
+
+test("does not fall back to anonymous search for a non-Cloudflare token rejection", async () => {
+  let searchCalls = 0;
+  const fetchImpl: typeof fetch = async (input) => {
+    if (String(input).endsWith("/auth_tokens/token/")) {
+      return new Response(JSON.stringify({ error: "access_denied" }), {
+        status: 403, headers: { "content-type": "application/json" }
+      });
+    }
+    searchCalls++;
+    return new Response(JSON.stringify({ results: [] }), { status: 200 });
+  };
   await assert.rejects(
     () => searchOpenverseProductMedia(identity, {
-      fetchImpl, clientId: "openverse-403-html-client", clientSecret: "test-secret", timeoutMs: 1000
+      fetchImpl,
+      clientId: "openverse-403-json-no-fallback-client",
+      clientSecret: "test-secret",
+      timeoutMs: 1000
+    }),
+    /token endpoint returned HTTP 403 \(json_error\)/
+  );
+  assert.equal(searchCalls, 0);
+});
+
+test("reports anonymous search failure after token Cloudflare challenge without leaking response bodies", async () => {
+  const fetchImpl: typeof fetch = async (input) => {
+    if (String(input).endsWith("/auth_tokens/token/")) {
+      return new Response("<html>token challenge</html>", {
+        status: 403,
+        headers: { "content-type": "text/html", server: "cloudflare", "cf-ray": "token-ray" }
+      });
+    }
+    return new Response("<html>search challenge secret</html>", {
+      status: 403,
+      headers: { "content-type": "text/html", server: "cloudflare", "cf-ray": "search-ray" }
+    });
+  };
+  await assert.rejects(
+    () => searchOpenverseProductMedia(identity, {
+      fetchImpl,
+      clientId: "openverse-403-search-fallback-client",
+      clientSecret: "test-secret",
+      timeoutMs: 1000
     }),
     (error: unknown) => {
-      assert.match((error as Error).message, /token endpoint returned HTTP 403 \(cloudflare_html_challenge\)/);
-      assert.equal((error as Error).message.includes("challenge secret content"), false);
+      assert.match((error as Error).message, /search endpoint returned HTTP 403 \(cloudflare_html_challenge\)/);
+      assert.equal((error as Error).message.includes("search challenge secret"), false);
       const details = (error as { details?: Record<string, unknown> }).details;
-      assert.equal(details?.endpoint, "token");
-      assert.equal(details?.cloudflareRayPresent, true);
-      assert.equal(details?.cloudflareRayId, "test-ray");
-      assert.equal(details?.responseKind, "cloudflare_html_challenge");
+      assert.equal(details?.endpoint, "search");
+      assert.equal(details?.cloudflareRayId, "search-ray");
       return true;
     }
   );
 });
-
 test("distinguishes image search 403 from token endpoint failures", async () => {
   const fetchImpl: typeof fetch = async (input) => {
     if (String(input).endsWith("/auth_tokens/token/")) {
