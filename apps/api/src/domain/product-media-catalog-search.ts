@@ -71,7 +71,8 @@ const isLipstickStorageAccessoryTitleMatch = (productName: string, candidateTitl
   const hasCandidateProduct = candidate.has("lipstick");
   const hasStorageForm = ["holder", "organizer", "organiser", "stand", "rack", "display"].some((token) => candidate.has(token));
   const isLipstickItem = ["tube", "bottle", "product", "cosmetic"].some((token) => candidate.has(token));
-  return hasExpectedProduct && hasCandidateProduct && hasStorageForm && !isLipstickItem;
+  const isHistoricalCompact = ["vintage", "antique", "compact", "mirror", "jewelry", "jewellery", "collectible"].some((token) => candidate.has(token));
+  return hasExpectedProduct && hasCandidateProduct && hasStorageForm && !isLipstickItem && !isHistoricalCompact;
 };
 
 const overlap = (expected: Set<string>, actual: Set<string>): number => {
