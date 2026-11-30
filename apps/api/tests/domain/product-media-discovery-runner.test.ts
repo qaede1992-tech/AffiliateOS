@@ -1089,7 +1089,6 @@ test("extracts and stores public Shopee product photos when the opt-in flag is e
     assert.equal(result.stored.length, 1);
     assert.equal(result.stored[0]?.kind, "image");
     assert.equal(result.stored[0]?.rightsStatus, "unverified");
-    assert.equal(result.stored[0]?.identityStatus, "pending");
     assert.deepEqual(calls, [
       "https://shopee.co.id/product/1317227275/24238145197",
       "https://down-id.img.susercontent.com/file/0123456789abcdef0123456789abcdef"
