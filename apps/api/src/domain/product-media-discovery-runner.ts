@@ -58,7 +58,7 @@ export const getProductMediaDiscoveryStrategyVersion = (
   // Invalidate the stale cooldown for the single verified staging test product only.
   // Other products with similar names retain their existing fingerprint and lease.
   if (productId === TARGET_RAK_LIPSTICK_PRODUCT_ID && /\brak\b/i.test(name ?? "") && /\blipstick\b/i.test(name ?? "")) {
-    return "shopee-rak-lipstick-v1";
+    return "shopee-rak-lipstick-v2";
   }
   return hasRecognizedProductCategoryInName(name) ? "wikimedia-name-category-v3" : null;
 };

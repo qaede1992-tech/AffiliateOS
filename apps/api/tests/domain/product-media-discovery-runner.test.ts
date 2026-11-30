@@ -760,7 +760,7 @@ test("versions the pending-candidate guard for the targeted Shopee Rak Lipstick 
   );
 
   await runner.discover(targetProduct, true);
-  assert.match(checkedQuery, /\[shopee-rak-lipstick-v1\]$/);
+  assert.match(checkedQuery, /\[shopee-rak-lipstick-v2\]$/);
   assert.equal(providerCalls, 1, "old pending candidates must not block one bounded re-discovery");
 });
 
