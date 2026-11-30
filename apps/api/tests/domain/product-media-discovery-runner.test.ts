@@ -1052,3 +1052,50 @@ test("uses Path 2 catalog discovery when explicit Shopee CDN media cannot be ing
   assert.equal(result.pageFetched, false);
   assert.equal(result.skipped.filter((item) => /Shopee-hosted media is not fetched automatically/.test(item.reason)).length, 2);
 });
+test("extracts and stores public Shopee product photos when the opt-in flag is enabled", async () => {
+  const previous = process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY;
+  process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY = "true";
+  try {
+    const assets: ProductMediaAsset[] = [];
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l0sAAAAASUVORK5CYII=", "base64");
+    const calls: string[] = [];
+    const html = '<script>window.__INITIAL_STATE__ = {"product":{"images":["0123456789abcdef0123456789abcdef"]}};</script>';
+    const fetcher = async (url: string) => {
+      calls.push(url);
+      if (url.includes("shopee.co.id/product/")) {
+        return { url, status: 200, headers: { "content-type": "text/html" }, bytes: Buffer.from(html) };
+      }
+      return { url, status: 200, headers: { "content-type": "image/png" }, bytes: png };
+    };
+    const runner = new ProductMediaDiscoveryRunner(
+      { bucketName: "affiliate-media", upload: async (input: { key: string }) => ({ bucket: "affiliate-media", key: input.key }), remove: async () => {} } as never,
+      {
+        async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
+        async findByProductAndHash(id: string, hash: string) { return assets.find((asset) => asset.productId === id && asset.sha256 === hash); },
+        async findByProductAndSourceUrl(id: string, url: string) { return assets.find((asset) => asset.productId === id && asset.sourceUrl === url); },
+        async save(asset: ProductMediaAsset) { assets.push(asset); return asset; }
+      },
+      { maxImageBytes: 1024, maxVideoBytes: 1024 },
+      fetcher as never
+    );
+    const result = await runner.discover({
+      ...product,
+      id: "225b1671-ee54-4bcb-ac32-e2bc0198c123",
+      name: "Rak Lipstick TOP006",
+      productUrl: "https://shopee.co.id/product/1317227275/24238145197"
+    }, true);
+    assert.equal(result.pageFetched, true);
+    assert.equal(result.candidatesFound, 1);
+    assert.equal(result.stored.length, 1);
+    assert.equal(result.stored[0]?.kind, "image");
+    assert.equal(result.stored[0]?.rightsStatus, "unverified");
+    assert.equal(result.stored[0]?.identityStatus, "pending");
+    assert.deepEqual(calls, [
+      "https://shopee.co.id/product/1317227275/24238145197",
+      "https://down-id.img.susercontent.com/file/0123456789abcdef0123456789abcdef"
+    ]);
+  } finally {
+    if (previous === undefined) delete process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY;
+    else process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY = previous;
+  }
+});
