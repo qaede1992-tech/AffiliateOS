@@ -26,10 +26,12 @@ export const validateProductMediaRightsEvidenceBinding = (
   const evidenceUrl = normalizedHttpsUrl(review.rightsEvidenceUrl);
   if (!evidenceUrl) throw new Error("Rights verification requires a credential-free HTTPS evidence URL.");
 
+  const recordedPublisher = asset.sourcePublisher?.trim();
+  if (!recordedPublisher) {
+    throw new Error("Rights verification requires a publisher recorded on the asset.");
+  }
   const publisher = review.sourcePublisher?.trim();
-  if (!publisher) throw new Error("Rights verification requires the persisted source publisher.");
-  if (asset.sourcePublisher?.trim() &&
-      asset.sourcePublisher.trim().toLocaleLowerCase() !== publisher.toLocaleLowerCase()) {
+  if (!publisher || recordedPublisher.toLocaleLowerCase() !== publisher.toLocaleLowerCase()) {
     throw new Error("Rights verification publisher does not match the asset's recorded provenance.");
   }
 
