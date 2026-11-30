@@ -333,11 +333,13 @@ export class ProductMediaDiscoveryRunner {
       return { productId: product.id, pageFetched: false, hasVideo: false, stored: existing, skipped: [{ url: product.productUrl, reason: "Product page must be a credential-free HTTPS URL." }] };
     }
 
-    // Shopee affiliate terms prohibit automated extraction of platform creative
-    // materials. Never fetch or parse Shopee product HTML for media candidates.
+    // Public Shopee page extraction is opt-in and limited to bounded, public HTTPS
+    // fetches. It does not bypass login, CAPTCHA, or other access controls.
     if (isShopeeHost(pageUrl.hostname)) {
+      const publicPageDiscoveryEnabled = process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY === "true";
+      let shopeePublicPageFetched = false;
 
-      if (process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY === "true") {
+      if (publicPageDiscoveryEnabled) {
       // Try a bounded fetch of the public product page before external catalog
       // discovery. No session cookies, script execution, or access-control bypass.
       const publicPageFingerprint = createHash("sha256").update(JSON.stringify({
@@ -384,6 +386,7 @@ export class ProductMediaDiscoveryRunner {
             maxRedirects: this.policy.maxRedirects,
             allowedHosts: ["shopee.co.id", "shopee.com"]
           });
+          shopeePublicPageFetched = true;
           const contentType = String(page.headers["content-type"] ?? "").toLowerCase();
           if (contentType.includes("text/html") || contentType.includes("application/xhtml+xml") || !contentType) {
             const html = new TextDecoder().decode(page.bytes);
@@ -736,15 +739,17 @@ export class ProductMediaDiscoveryRunner {
         const stored = mergeStoredAssets(existing, ingested.stored);
         return {
           productId: product.id,
-          pageFetched: false,
+          pageFetched: shopeePublicPageFetched,
           hasVideo: stored.some((asset) => asset.bucket === this.bucketName && asset.kind === "video"),
           stored,
           skipped: [...skipped, ...ingested.skipped],
           candidatesFound
         };
       }
-      skipped.push({ url: product.productUrl, reason: "Shopee product-page media extraction is disabled; only explicitly supplied catalog media can be ingested." });
-      return { productId: product.id, pageFetched: false, hasVideo: false, stored: existing, skipped, candidatesFound };
+      if (!publicPageDiscoveryEnabled) {
+        skipped.push({ url: product.productUrl, reason: "Shopee product-page media extraction is disabled; only explicitly supplied catalog media can be ingested." });
+      }
+      return { productId: product.id, pageFetched: shopeePublicPageFetched, hasVideo: false, stored: existing, skipped, candidatesFound };
     }
 
     // Persist a per-product cooldown for generic product-page discovery as well as

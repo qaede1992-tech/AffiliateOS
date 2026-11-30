@@ -1052,6 +1052,40 @@ test("uses Path 2 catalog discovery when explicit Shopee CDN media cannot be ing
   assert.equal(result.pageFetched, false);
   assert.equal(result.skipped.filter((item) => /Shopee-hosted media is not fetched automatically/.test(item.reason)).length, 2);
 });
+test("reports a successful public Shopee page fetch even when no media candidates are present", async () => {
+  const previous = process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY;
+  process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY = "true";
+  try {
+    const assets: ProductMediaAsset[] = [];
+    const runner = new ProductMediaDiscoveryRunner(
+      { bucketName: "affiliate-media", upload: async () => ({ bucket: "affiliate-media", key: "unused" }), remove: async () => {} } as never,
+      {
+        async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
+        async findByProductAndHash() { return undefined; },
+        async save(asset: ProductMediaAsset) { assets.push(asset); return asset; }
+      },
+      { maxImageBytes: 1024, maxVideoBytes: 1024 },
+      (async (url: string) => ({
+        url, status: 200, headers: { "content-type": "text/html" },
+        bytes: Buffer.from("<html><head><title>Product</title></head><body>No media metadata</body></html>")
+      })) as never
+    );
+    const result = await runner.discover({
+      ...product,
+      id: "225b1671-ee54-4bcb-ac32-e2bc0198c123",
+      name: "Rak Lipstick TOP006",
+      productUrl: "https://shopee.co.id/product/1317227275/24238145197"
+    }, true);
+    assert.equal(result.pageFetched, true);
+    assert.equal(result.candidatesFound, 0);
+    assert.equal(result.stored.length, 0);
+    assert.equal(result.skipped.some((item) => /extraction is disabled/.test(item.reason)), false);
+  } finally {
+    if (previous === undefined) delete process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY;
+    else process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY = previous;
+  }
+});
+
 test("extracts and stores public Shopee product photos when the opt-in flag is enabled", async () => {
   const previous = process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY;
   process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY = "true";
