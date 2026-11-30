@@ -192,9 +192,15 @@ test("coalesces concurrent Openverse token requests for the same client", async 
   let tokenCalls = 0;
   let releaseResponse!: (response: Response) => void;
   const response = new Promise<Response>((resolve) => { releaseResponse = resolve; });
-  const fetchImpl: typeof fetch = async () => {
-    tokenCalls += 1;
-    return response;
+  const fetchImpl: typeof fetch = async (input) => {
+    if (String(input).endsWith("/auth_tokens/token/")) {
+      tokenCalls += 1;
+      return response;
+    }
+    return new Response(JSON.stringify({ results: [] }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
   };
   const options = {
     fetchImpl,
@@ -207,16 +213,14 @@ test("coalesces concurrent Openverse token requests for the same client", async 
     searchOpenverseProductMedia({ ...identity, name: `Concurrent product ${index}` }, options)
   );
   await new Promise((resolve) => setImmediate(resolve));
-  releaseResponse(new Response("<html>challenge</html>", {
-    status: 403,
-    headers: { "content-type": "text/html; charset=UTF-8", server: "cloudflare", "cf-ray": "singleflight-test-ray" }
+  releaseResponse(new Response(JSON.stringify({ access_token: "shared-token", expires_in: 3600 }), {
+    status: 200,
+    headers: { "content-type": "application/json" }
   }));
 
   const results = await Promise.allSettled(searches);
   assert.equal(tokenCalls, 1, "concurrent searches must share one in-flight token request");
-  assert.equal(results.filter((result) => result.status === "rejected").length, 10);
-  assert.ok(results.every((result) => result.status === "rejected" &&
-    /token endpoint returned HTTP 403 \(cloudflare_html_challenge\)/.test((result.reason as Error).message)));
+  assert.equal(results.filter((result) => result.status === "fulfilled").length, 10);
 });
 
 test("rejects partial Openverse credentials instead of silently falling back to anonymous access", async () => {
