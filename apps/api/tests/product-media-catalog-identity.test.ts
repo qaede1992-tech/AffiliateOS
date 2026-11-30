@@ -36,7 +36,7 @@ test("admits lipstick storage synonyms only to manual review", () => {
 
 test("does not treat lipstick products or unrelated holders as lipstick racks", () => {
   const rakLipstick = { name: "Rak Lipstick" };
-  for (const title of ["Lipstick Tube", "Lipstick Bottle", "Lipstick Product", "Makeup Brush Holder", "Lipstick Makeup Set"]) {
+  for (const title of ["Lipstick Tube", "Lipstick Bottle", "Lipstick Product", "Makeup Brush Holder", "Lipstick Makeup Set", "Vintage Volupte Compact and Lipstick Holder", "Antique Lipstick Holder and Mirror", "Vintage Stratton Lipstick Holder"]) {
     assert.equal(evaluateProductMediaIdentity(rakLipstick, title).status, "rejected", title);
   }
 });
