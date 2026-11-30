@@ -23,3 +23,29 @@ test("retains a product-specific title as review-required rather than auto-appro
   assert.equal(result.status, "review_required");
   assert.ok(result.score >= 65);
 });
+
+test("admits lipstick storage synonyms only to manual review", () => {
+  const rakLipstick = { name: "Rak Lipstick" };
+  for (const title of ["Lipstick Organizer.jpg", "Acrylic Lipstick Holder", "Lipstick Display Stand"]) {
+    const result = evaluateProductMediaIdentity(rakLipstick, title);
+    assert.equal(result.status, "review_required", title);
+    assert.ok(result.score >= 50, title);
+    assert.ok(result.reasons.some((reason) => reason.includes("wajib diperiksa manusia")), title);
+  }
+});
+
+test("does not treat lipstick products or unrelated holders as lipstick racks", () => {
+  const rakLipstick = { name: "Rak Lipstick" };
+  for (const title of ["Lipstick Tube", "Lipstick Bottle", "Lipstick Product", "Makeup Brush Holder", "Lipstick Makeup Set"]) {
+    assert.equal(evaluateProductMediaIdentity(rakLipstick, title).status, "rejected", title);
+  }
+});
+
+test("structured SKU mismatch remains a hard rejection for semantic synonyms", () => {
+  const result = evaluateProductMediaIdentity(
+    { name: "Rak Lipstick", sku: "SKU-RAK-01" },
+    "Lipstick Organizer"
+  );
+  assert.equal(result.status, "rejected");
+  assert.equal(result.score, 0);
+});

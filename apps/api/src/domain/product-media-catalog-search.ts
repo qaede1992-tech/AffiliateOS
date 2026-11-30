@@ -64,6 +64,16 @@ const hasExactIdentifier = (candidate: string, identifier: string): boolean => {
   return ` ${normalizedCandidate} `.includes(` ${normalizedIdentifier} `);
 };
 
+const isLipstickStorageAccessoryTitleMatch = (productName: string, candidateTitle: string): boolean => {
+  const expected = terms(productName);
+  const candidate = terms(candidateTitle);
+  const hasExpectedProduct = expected.has("lipstick") && (expected.has("rak") || expected.has("rack"));
+  const hasCandidateProduct = candidate.has("lipstick");
+  const hasStorageForm = ["holder", "organizer", "organiser", "stand", "rack", "display"].some((token) => candidate.has(token));
+  const isLipstickItem = ["tube", "bottle", "product", "cosmetic"].some((token) => candidate.has(token));
+  return hasExpectedProduct && hasCandidateProduct && hasStorageForm && !isLipstickItem;
+};
+
 const overlap = (expected: Set<string>, actual: Set<string>): number => {
   if (expected.size === 0) return 0;
   let matched = 0;
@@ -150,6 +160,18 @@ export const evaluateProductMediaIdentity = (
   if (identifierMatches && brandMatches && variant && !variantMatches) {
     return { score, status: "review_required", reasons: [...reasons, "Model cocok, tetapi varian belum terbukti cocok; perlu pemeriksaan manual."] };
   }
+  // A bounded semantic synonym rule admits lipstick storage accessories for
+  // manual review, without treating category similarity as product identity.
+  // Structured model/SKU mismatches have already been rejected above.
+  if (!identifierMatches && brandMatches && variantMatches &&
+      isLipstickStorageAccessoryTitleMatch(identity.name, candidateTitle)) {
+    return {
+      score: Math.max(score, 55),
+      status: "review_required",
+      reasons: [...reasons, "Istilah rak/holder/organizer cocok secara semantik dengan kategori produk; identitas fisik belum terbukti dan wajib diperiksa manusia."]
+    };
+  }
+
   if (!identifierMatches && brandMatches && titleScore >= 0.65) {
     return {
       score: Math.max(score, Math.round(titleScore * 100)),
