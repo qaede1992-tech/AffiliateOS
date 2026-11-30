@@ -126,8 +126,8 @@ const hasUsableExplicitMediaUrl = (product: Product): boolean =>
 /**
  * Discovers public product media only after the caller has selected a candidate
  * using non-media affiliate criteria. It does not bypass login, CAPTCHA, or bot
- * protections. Shopee product pages are deliberately excluded from HTML extraction;
- * only media URLs explicitly supplied in the catalog may be ingested for Shopee.
+ * protections. Public Shopee product-page extraction is an explicit, opt-in runtime
+ * feature flag; it is disabled by default and uses bounded, host-allow-listed fetches.
  */
 export class ProductMediaDiscoveryRunner {
   private readonly ingestion: ProductMediaIngestionService;
@@ -337,6 +337,7 @@ export class ProductMediaDiscoveryRunner {
     // materials. Never fetch or parse Shopee product HTML for media candidates.
     if (isShopeeHost(pageUrl.hostname)) {
 
+      if (process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY === "true") {
       // Try a bounded fetch of the public product page before external catalog
       // discovery. No session cookies, script execution, or access-control bypass.
       const publicPageFingerprint = createHash("sha256").update(JSON.stringify({
@@ -426,6 +427,7 @@ export class ProductMediaDiscoveryRunner {
         }
       }
 
+      }
       let candidatesFound = 0;
       // An explicitly supplied, non-Shopee HTTPS media URL is already a more
       // direct source than a catalog search. Avoid provider traffic and candidate
