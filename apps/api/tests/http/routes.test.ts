@@ -1261,6 +1261,113 @@ test("verified product media rights trigger autonomous evaluation but revocation
 });
 
 
+
+test("product media identity review is admin-only, audited, and triggers evaluation only after verification", async () => {
+  const services = createInMemoryServices();
+  const productId = "00000000-0000-4000-8000-000000000201";
+  const assetId = "00000000-0000-4000-8000-000000000202";
+  const asset = {
+    id: assetId,
+    productId,
+    kind: "image",
+    bucket: "affiliate-media",
+    objectKey: `products/${productId}/openverse-image.jpg`,
+    mimeType: "image/jpeg",
+    byteSize: 2048,
+    sha256: "b".repeat(64),
+    sourceUrl: "https://images.openverse.org/example-image.jpg",
+    sourceProvider: "openverse",
+    sourcePublisher: "Openverse contributor",
+    rightsStatus: "unverified",
+    rightsBasis: null,
+    rightsEvidenceUrl: null,
+    rightsVerifiedAt: null,
+    identityStatus: "pending",
+    createdAt: new Date().toISOString()
+  };
+  const audit = {
+    id: "identity-audit-1",
+    assetId,
+    productId,
+    actorId: "admin-reviewer",
+    actorRole: "admin",
+    action: "verify",
+    reason: "Compared with the product listing; visual identity matches.",
+    previousIdentityStatus: "pending",
+    newIdentityStatus: "verified",
+    createdAt: new Date().toISOString()
+  };
+  let capturedReview: { actorId: string; actorRole: string; status: string; reason: string } | undefined;
+  let triggerCalls = 0;
+  services.autonomousScheduler.trigger = async () => {
+    triggerCalls += 1;
+    return undefined;
+  };
+  services.productMediaAssets = {
+    listByProduct: async () => [asset],
+    reviewIdentity: async (_assetId: string, _productId: string, input: { actorId: string; actorRole: "admin"; status: "verified" | "rejected"; reason: string }) => {
+      capturedReview = input;
+      return { ...asset, identityStatus: input.status, identityReviewedBy: input.actorId,
+        identityReviewedAt: new Date().toISOString(), identityReviewReason: input.reason };
+    },
+    listIdentityAudits: async () => [audit]
+  } as never;
+
+  const app = createApp(services, {
+    auth: { enabled: true, token: "identity-review-test-token", operatorId: "admin-reviewer", role: "admin" }
+  });
+  const adminHeaders = { authorization: "Bearer identity-review-test-token" };
+  try {
+    const unauthenticated = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/products/${productId}/media-assets/${assetId}/identity-review`,
+      payload: { status: "verified", reason: "Identity matches the product listing." }
+    });
+    assert.equal(unauthenticated.statusCode, 401);
+
+    const nonAdminApp = createApp(services, {
+      auth: { enabled: true, token: "identity-review-operator-token", operatorId: "operator-reviewer", role: "operator" }
+    });
+    try {
+      const forbidden = await nonAdminApp.inject({
+        method: "GET",
+        url: `/api/v1/products/${productId}/media-assets/${assetId}/identity-audits`,
+        headers: { authorization: "Bearer identity-review-operator-token" }
+      });
+      assert.equal(forbidden.statusCode, 403);
+    } finally {
+      await nonAdminApp.close();
+    }
+
+    const reviewed = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/products/${productId}/media-assets/${assetId}/identity-review`,
+      headers: adminHeaders,
+      payload: { status: "verified", reason: "Compared with the product listing; visual identity matches." }
+    });
+    assert.equal(reviewed.statusCode, 200);
+    assert.equal(reviewed.json().identityStatus, "verified");
+    assert.deepEqual(capturedReview, {
+      actorId: "admin-reviewer",
+      actorRole: "admin",
+      status: "verified",
+      reason: "Compared with the product listing; visual identity matches."
+    });
+    assert.equal(triggerCalls, 1);
+
+    const history = await app.inject({
+      method: "GET",
+      url: `/api/v1/products/${productId}/media-assets/${assetId}/identity-audits`,
+      headers: adminHeaders
+    });
+    assert.equal(history.statusCode, 200);
+    assert.equal(history.json().data[0].actorId, "admin-reviewer");
+    assert.equal(history.json().data[0].action, "verify");
+  } finally {
+    await app.close();
+  }
+});
+
 test("GET /api/v1/public/shop exposes product media only with current verified rights", async () => {
   const services = createInMemoryServices();
   const now = new Date().toISOString();
@@ -1334,7 +1441,12 @@ test("GET /api/v1/public/shop exposes product media only with current verified r
     rightsStatus: verified ? "verified" : "unverified",
     rightsBasis: verified ? "user_owned" : null,
     rightsEvidenceUrl: verified ? "https://rights.example.com/evidence" : null,
-    rightsVerifiedAt: verified ? verifiedAt : null, identityStatus, createdAt: verifiedAt
+    rightsVerifiedAt: verified ? verifiedAt : null, identityStatus, createdAt: verifiedAt,
+    ...(identityStatus === "verified" ? {
+      identityReviewedBy: "test-reviewer",
+      identityReviewedAt: verifiedAt,
+      identityReviewReason: "Fixture product identity checked against the linked listing."
+    } : {})
   });
   let mediaLookupCalls = 0;
   services.marketplace.listProducts = async () => products;
@@ -1345,7 +1457,7 @@ test("GET /api/v1/public/shop exposes product media only with current verified r
       mediaLookupCalls += 1;
       assert.deepEqual(productIds, products.map((product) => product.id));
       return [
-        mediaAsset("verified-image", products[0]!.id, "image", products[0]!.imageUrl!, true),
+        mediaAsset("verified-image", products[0]!.id, "image", products[0]!.imageUrl!, true, "verified"),
         mediaAsset("verified-video", products[0]!.id, "video", products[0]!.videoUrl!, true, "verified"),
         mediaAsset("unverified-image", products[1]!.id, "image", products[1]!.imageUrl!, false),
         mediaAsset("unverified-video", products[1]!.id, "video", products[1]!.videoUrl!, false),

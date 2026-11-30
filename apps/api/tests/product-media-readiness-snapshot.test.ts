@@ -10,6 +10,9 @@ test("publication readiness snapshot derives all gates from one batch asset read
     sha256: "a".repeat(64), sourceUrl: "https://media.example/video.mp4", sourcePublisher: "Publisher",
     rightsStatus: "verified", rightsBasis: "explicit_permission",
     rightsEvidenceUrl: "https://publisher.example/permission", rightsVerifiedAt: new Date().toISOString(),
+    identityStatus: "verified", identityReviewedBy: "test-reviewer",
+    identityReviewedAt: new Date().toISOString(),
+    identityReviewReason: "Fixture product identity checked against the linked listing.",
     createdAt: new Date().toISOString()
   };
   const unverifiedImage = {

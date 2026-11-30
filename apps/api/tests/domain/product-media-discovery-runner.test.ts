@@ -334,6 +334,10 @@ test("only treats media with complete verified rights evidence as publishable", 
     rightsBasis: "explicit_permission" as const,
     rightsEvidenceUrl: "https://publisher.example.test/permission",
     rightsVerifiedAt: "2026-11-02T00:00:00.000Z",
+    identityStatus: "verified",
+    identityReviewedBy: "test-reviewer",
+    identityReviewedAt: "2026-11-03T00:00:00.000Z",
+    identityReviewReason: "Fixture product identity checked against the linked listing.",
     createdAt: "2026-11-02T00:00:00.000Z"
   };
   const assets: ProductMediaAsset[] = [
@@ -375,6 +379,10 @@ test("only treats videos with verified rights evidence as publishable while pres
     rightsBasis: "license" as const,
     rightsEvidenceUrl: "https://publisher.example.test/license",
     rightsVerifiedAt: "2026-11-02T00:00:00.000Z",
+    identityStatus: "verified",
+    identityReviewedBy: "test-reviewer",
+    identityReviewedAt: "2026-11-03T00:00:00.000Z",
+    identityReviewReason: "Fixture product identity checked against the linked listing.",
     createdAt: "2026-11-02T00:00:00.000Z"
   };
   const assets: ProductMediaAsset[] = [
@@ -419,6 +427,10 @@ test("rejects future verification timestamps and credentialed evidence URLs duri
     rightsBasis: "explicit_permission" as const,
     rightsEvidenceUrl: "https://publisher.example.test/permission",
     rightsVerifiedAt: "2026-11-01T00:00:00.000Z",
+    identityStatus: "verified",
+    identityReviewedBy: "test-reviewer",
+    identityReviewedAt: "2026-11-03T00:00:00.000Z",
+    identityReviewReason: "Fixture product identity checked against the linked listing.",
     createdAt: "2026-11-02T00:00:00.000Z"
   };
   const assets: ProductMediaAsset[] = [
@@ -448,6 +460,9 @@ test("scores only current rights-verified persisted media for target platform re
     width: 1080, height: 1080, sha256: "hash", sourceUrl: "https://cdn.example.test/image.jpg",
     sourcePublisher: "Example", rightsStatus: "verified", rightsBasis: "user_owned",
     rightsEvidenceUrl: "https://example.test/rights", rightsVerifiedAt: new Date().toISOString(),
+    identityStatus: "verified", identityReviewedBy: "test-reviewer",
+    identityReviewedAt: new Date().toISOString(),
+    identityReviewReason: "Fixture product identity checked against the linked listing.",
     createdAt: new Date().toISOString()
   };
   const repository = {

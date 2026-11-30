@@ -77,6 +77,9 @@ test("autonomous orchestration is idempotent across retries", async () => {
         sha256: "verified-hash", sourceUrl: "https://cdn.example.test/verified.mp4",
         sourcePublisher: "Example", rightsStatus: "verified", rightsBasis: "user_owned",
         rightsEvidenceUrl: "https://example.test/rights", rightsVerifiedAt: new Date().toISOString(),
+        identityStatus: "verified", identityReviewedBy: "test-reviewer",
+        identityReviewedAt: new Date().toISOString(),
+        identityReviewReason: "Fixture product identity checked against the linked listing.",
         createdAt: new Date().toISOString()
       }];
     }
