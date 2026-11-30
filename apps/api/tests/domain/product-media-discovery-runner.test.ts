@@ -66,11 +66,15 @@ test("never fetches Shopee product HTML for media extraction", async () => {
     { maxImageBytes: 1024, maxVideoBytes: 1024 },
     (async () => { fetched = true; throw new Error("Shopee HTML fetch must not run"); }) as never
   );
+  const originalFlag = process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY;
+  process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY = "true";
   const result = await runner.discover({ ...product, productUrl: "https://shopee.co.id/product/123/456" }, true);
   assert.equal(fetched, false);
   assert.equal(result.pageFetched, false);
   assert.equal(result.hasVideo, false);
   assert.match(result.skipped[0]?.reason ?? "", /Shopee product-page media extraction is disabled/);
+  if (originalFlag === undefined) delete process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY;
+  else process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY = originalFlag;
 });
 
 test("ingests explicitly supplied Shopee catalog images without fetching product HTML", async () => {
