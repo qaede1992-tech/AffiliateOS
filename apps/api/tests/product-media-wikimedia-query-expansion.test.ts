@@ -15,3 +15,11 @@ test("does not broaden Commons queries for generic product names", () => {
     ["gsm collection cooper edition"]
   );
 });
+
+test("uses organizer and rack-specific Wikimedia queries for Indonesian lipstick racks", () => {
+  const queries = buildWikimediaCommonsQueries({ name: "Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006" });
+  assert.equal(queries.length, 3);
+  assert.match(queries[1] ?? "", /lipstick organizer rack/);
+  assert.match(queries[2] ?? "", /makeup organizer rack/);
+  assert.ok(!queries.some((query) => query === "cosmetics and skincare"));
+});
