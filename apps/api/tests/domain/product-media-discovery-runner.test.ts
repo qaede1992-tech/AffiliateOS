@@ -66,11 +66,15 @@ test("never fetches Shopee product HTML for media extraction", async () => {
     { maxImageBytes: 1024, maxVideoBytes: 1024 },
     (async () => { fetched = true; throw new Error("Shopee HTML fetch must not run"); }) as never
   );
+  const originalFlag = process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY;
+  process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY = "true";
   const result = await runner.discover({ ...product, productUrl: "https://shopee.co.id/product/123/456" }, true);
   assert.equal(fetched, false);
   assert.equal(result.pageFetched, false);
   assert.equal(result.hasVideo, false);
   assert.match(result.skipped[0]?.reason ?? "", /Shopee product-page media extraction is disabled/);
+  if (originalFlag === undefined) delete process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY;
+  else process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY = originalFlag;
 });
 
 test("ingests explicitly supplied Shopee catalog images without fetching product HTML", async () => {
@@ -1052,23 +1056,23 @@ test("uses Path 2 catalog discovery when explicit Shopee CDN media cannot be ing
   assert.equal(result.pageFetched, false);
   assert.equal(result.skipped.filter((item) => /Shopee-hosted media is not fetched automatically/.test(item.reason)).length, 2);
 });
-test("reports a successful public Shopee page fetch even when no media candidates are present", async () => {
+test("never fetches Shopee product HTML even when the legacy opt-in flag is enabled", async () => {
   const previous = process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY;
   process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY = "true";
   try {
-    const assets: ProductMediaAsset[] = [];
+    let fetchCalls = 0;
     const runner = new ProductMediaDiscoveryRunner(
       { bucketName: "affiliate-media", upload: async () => ({ bucket: "affiliate-media", key: "unused" }), remove: async () => {} } as never,
       {
-        async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
+        async listByProduct() { return []; },
         async findByProductAndHash() { return undefined; },
-        async save(asset: ProductMediaAsset) { assets.push(asset); return asset; }
+        async save(asset: ProductMediaAsset) { return asset; }
       },
       { maxImageBytes: 1024, maxVideoBytes: 1024 },
-      (async (url: string) => ({
-        url, status: 200, headers: { "content-type": "text/html" },
-        bytes: Buffer.from("<html><head><title>Product</title></head><body>No media metadata</body></html>")
-      })) as never
+      (async () => {
+        fetchCalls++;
+        throw new Error("Shopee product HTML must never be fetched for media extraction");
+      }) as never
     );
     const result = await runner.discover({
       ...product,
@@ -1076,41 +1080,35 @@ test("reports a successful public Shopee page fetch even when no media candidate
       name: "Rak Lipstick TOP006",
       productUrl: "https://shopee.co.id/product/1317227275/24238145197"
     }, true);
-    assert.equal(result.pageFetched, true);
+    assert.equal(fetchCalls, 0);
+    assert.equal(result.pageFetched, false);
     assert.equal(result.candidatesFound, 0);
     assert.equal(result.stored.length, 0);
-    assert.equal(result.skipped.some((item) => /extraction is disabled/.test(item.reason)), false);
+    assert.equal(result.skipped.some((item) => /extraction is disabled/.test(item.reason)), true);
   } finally {
     if (previous === undefined) delete process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY;
     else process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY = previous;
   }
 });
 
-test("extracts and stores public Shopee product photos when the opt-in flag is enabled", async () => {
+test("never downloads or stores Shopee product photos even when the legacy opt-in flag is enabled", async () => {
   const previous = process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY;
   process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY = "true";
   try {
+    let fetchCalls = 0;
     const assets: ProductMediaAsset[] = [];
-    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l0sAAAAASUVORK5CYII=", "base64");
-    const calls: string[] = [];
-    const html = '<script>window.__INITIAL_STATE__ = {"product":{"images":["0123456789abcdef0123456789abcdef"]}};</script>';
-    const fetcher = async (url: string) => {
-      calls.push(url);
-      if (url.includes("shopee.co.id/product/")) {
-        return { url, status: 200, headers: { "content-type": "text/html" }, bytes: Buffer.from(html) };
-      }
-      return { url, status: 200, headers: { "content-type": "image/png" }, bytes: png };
-    };
     const runner = new ProductMediaDiscoveryRunner(
-      { bucketName: "affiliate-media", upload: async (input: { key: string }) => ({ bucket: "affiliate-media", key: input.key }), remove: async () => {} } as never,
+      { bucketName: "affiliate-media", upload: async () => { throw new Error("Shopee media must not upload"); }, remove: async () => {} } as never,
       {
-        async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
-        async findByProductAndHash(id: string, hash: string) { return assets.find((asset) => asset.productId === id && asset.sha256 === hash); },
-        async findByProductAndSourceUrl(id: string, url: string) { return assets.find((asset) => asset.productId === id && asset.sourceUrl === url); },
+        async listByProduct() { return assets; },
+        async findByProductAndHash() { return undefined; },
         async save(asset: ProductMediaAsset) { assets.push(asset); return asset; }
       },
       { maxImageBytes: 1024, maxVideoBytes: 1024 },
-      fetcher as never
+      (async () => {
+        fetchCalls++;
+        throw new Error("Shopee product HTML or CDN media must never be fetched");
+      }) as never
     );
     const result = await runner.discover({
       ...product,
@@ -1118,15 +1116,12 @@ test("extracts and stores public Shopee product photos when the opt-in flag is e
       name: "Rak Lipstick TOP006",
       productUrl: "https://shopee.co.id/product/1317227275/24238145197"
     }, true);
-    assert.equal(result.pageFetched, true);
-    assert.equal(result.candidatesFound, 1);
-    assert.equal(result.stored.length, 1);
-    assert.equal(result.stored[0]?.kind, "image");
-    assert.equal(result.stored[0]?.rightsStatus, "unverified");
-    assert.deepEqual(calls, [
-      "https://shopee.co.id/product/1317227275/24238145197",
-      "https://down-id.img.susercontent.com/file/0123456789abcdef0123456789abcdef"
-    ]);
+    assert.equal(fetchCalls, 0);
+    assert.equal(assets.length, 0);
+    assert.equal(result.pageFetched, false);
+    assert.equal(result.candidatesFound, 0);
+    assert.equal(result.stored.length, 0);
+    assert.equal(result.skipped.some((item) => /extraction is disabled/.test(item.reason)), true);
   } finally {
     if (previous === undefined) delete process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY;
     else process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY = previous;

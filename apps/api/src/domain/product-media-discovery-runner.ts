@@ -336,7 +336,8 @@ export class ProductMediaDiscoveryRunner {
     // Public Shopee page extraction is opt-in and limited to bounded, public HTTPS
     // fetches. It does not bypass login, CAPTCHA, or other access controls.
     if (isShopeeHost(pageUrl.hostname)) {
-      const publicPageDiscoveryEnabled = process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY === "true";
+      // Shopee Affiliate terms prohibit automated extraction of Shopee creative/IP. Keep this hard-disabled; do not gate it on an environment flag.
+      const publicPageDiscoveryEnabled = false;
       let shopeePublicPageFetched = false;
 
       if (publicPageDiscoveryEnabled) {
