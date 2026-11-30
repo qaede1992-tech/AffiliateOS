@@ -18,6 +18,12 @@ export const hasVerifiedProductIdentity = (asset: ProductMediaAsset): boolean =>
   Boolean(asset.identityReviewReason?.trim());
 
 export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
+  // Product media must independently prove both legal usage rights and that
+  // the asset depicts the linked product. A valid license cannot establish
+  // product identity; require the audited human identity decision for every
+  // product-scoped asset, not only AI-edited derivatives.
+  if (!hasVerifiedProductIdentity(asset)) return false;
+
   if (
     asset.rightsStatus !== "verified" ||
     !asset.rightsBasis ||

@@ -61,6 +61,9 @@ const verifiedProductMediaAssets = {
       sha256: "verified-fixture", sourceUrl: "https://cdn.example.test/verified.mp4",
       sourcePublisher: "Example", rightsStatus: "verified", rightsBasis: "user_owned",
       rightsEvidenceUrl: "https://example.test/rights", rightsVerifiedAt: "2026-10-01T00:00:00.000Z",
+      identityStatus: "verified", identityReviewedBy: "test-reviewer",
+      identityReviewedAt: "2026-11-03T00:00:00.000Z",
+      identityReviewReason: "Fixture product identity checked against the linked listing.",
       createdAt: "2026-10-01T00:00:00.000Z"
     }];
   }
@@ -179,7 +182,7 @@ describe("campaign orchestrator", () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent();
     const mediaAssets = new StubMediaAssets();
-    const videoAsset = { id: "video-asset-1", productId: product.id, kind: "video", bucket: "affiliate-media", objectKey: `products/${product.id}/verified-hash.mp4`, mimeType: "video/mp4", byteSize: 1234, sha256: "abc", sourceUrl: "https://cdn.example.test/video.mp4", sourcePublisher: "Example", rightsStatus: "verified", rightsBasis: "user_owned", rightsEvidenceUrl: "https://example.test/rights", rightsVerifiedAt: "2026-10-01T00:00:00.000Z", createdAt: "2026-10-01T00:00:00.000Z" };
+    const videoAsset = { id: "video-asset-1", productId: product.id, kind: "video", bucket: "affiliate-media", objectKey: `products/${product.id}/verified-hash.mp4`, mimeType: "video/mp4", byteSize: 1234, sha256: "abc", sourceUrl: "https://cdn.example.test/video.mp4", sourcePublisher: "Example", rightsStatus: "verified", rightsBasis: "user_owned", rightsEvidenceUrl: "https://example.test/rights", rightsVerifiedAt: "2026-10-01T00:00:00.000Z", identityStatus: "verified", identityReviewedBy: "test-reviewer", identityReviewedAt: "2026-11-03T00:00:00.000Z", identityReviewReason: "Fixture product identity checked against the linked listing.", createdAt: "2026-10-01T00:00:00.000Z" };
     const unverifiedVideoAsset = { ...videoAsset, id: "video-unverified-first", objectKey: `products/${product.id}/unverified-first.mp4`, rightsStatus: "unverified", rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null, sourcePublisher: null };
     const productMediaAssets = { async listByProduct() { return [unverifiedVideoAsset, videoAsset]; } };
     const result = await new CampaignOrchestrator(

@@ -172,7 +172,11 @@ test("copies stored product video duration into content media metadata for TikTo
     width: 720, height: 1280, durationMs: 12501, hasAudio: false, sha256: "a".repeat(64),
     sourceUrl: "https://cdn.example.test/video.mp4", sourcePublisher: "Example",
     rightsStatus: "verified", rightsBasis: "user_owned", rightsEvidenceUrl: "https://example.test/rights",
-    rightsVerifiedAt: "2026-11-03T00:00:00.000Z", createdAt: "2026-11-03T00:00:00.000Z"
+    rightsVerifiedAt: "2026-11-03T00:00:00.000Z", createdAt: "2026-11-03T00:00:00.000Z",
+    identityStatus: "verified",
+    identityReviewedBy: "test-reviewer",
+    identityReviewedAt: "2026-11-03T00:00:00.000Z",
+    identityReviewReason: "Fixture product identity checked against the linked listing."
   } as any;
   const campaignService: any = {
     validateOfferForExecution: async () => offer,

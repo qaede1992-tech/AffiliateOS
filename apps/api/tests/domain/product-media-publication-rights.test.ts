@@ -31,6 +31,10 @@ const verified: ProductMediaAsset = {
   rightsBasis: "explicit_permission",
   rightsEvidenceUrl: "https://publisher.example.test/permission",
   rightsVerifiedAt: "2020-01-01T00:00:00.000Z",
+  identityStatus: "verified",
+  identityReviewedBy: "test-reviewer",
+  identityReviewedAt: "2026-11-03T00:00:00.000Z",
+  identityReviewReason: "Fixture product identity checked against the linked listing.",
   createdAt: "2026-11-02T00:00:00.000Z"
 };
 

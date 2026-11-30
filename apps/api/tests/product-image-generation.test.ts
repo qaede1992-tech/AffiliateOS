@@ -29,6 +29,10 @@ const makeReference = (overrides: Partial<ProductMediaAsset> = {}): ProductMedia
   rightsBasis: "user_owned",
   rightsEvidenceUrl: "https://evidence.example/ownership",
   rightsVerifiedAt: new Date(Date.now() - 1000).toISOString(),
+  identityStatus: "verified",
+  identityReviewedBy: "test-reviewer",
+  identityReviewedAt: "2026-11-03T00:00:00.000Z",
+  identityReviewReason: "Fixture product identity checked against the linked listing.",
   createdAt: new Date().toISOString(),
   ...overrides
 });

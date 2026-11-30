@@ -886,9 +886,6 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
     if (!repository?.listIdentityAudits) return reply.status(503).send({ error: "PRODUCT_MEDIA_IDENTITY_AUDIT_UNAVAILABLE", message: "Product media identity audit history is not configured." });
     const asset = (await repository.listByProduct(productId)).find((item) => item.id === assetId);
     if (!asset) return reply.status(404).send({ error: "PRODUCT_MEDIA_ASSET_NOT_FOUND", message: "Product media asset was not found." });
-    if (asset.sourceProvider !== "openai" || !asset.sourceUrl.startsWith("generated:openai-image-edit:")) {
-      return reply.status(409).send({ error: "PRODUCT_MEDIA_IDENTITY_REVIEW_NOT_APPLICABLE", message: "Identity review is only available for AI-edited product images." });
-    }
     return list(await repository.listIdentityAudits(productId, assetId));
   });
   app.patch("/api/v1/products/:productId/media-assets/:assetId/identity-review", adminGuard, async (request, reply) => {
@@ -899,9 +896,6 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
     if (!repository || !reviewIdentity) return reply.status(503).send({ error: "PRODUCT_MEDIA_IDENTITY_REVIEW_UNAVAILABLE", message: "Atomic product identity review and audit storage are not configured." });
     const asset = (await repository.listByProduct(productId)).find((item) => item.id === assetId);
     if (!asset) return reply.status(404).send({ error: "PRODUCT_MEDIA_ASSET_NOT_FOUND", message: "Product media asset was not found." });
-    if (asset.sourceProvider !== "openai" || !asset.sourceUrl.startsWith("generated:openai-image-edit:")) {
-      return reply.status(409).send({ error: "PRODUCT_MEDIA_IDENTITY_REVIEW_NOT_APPLICABLE", message: "Identity review is only available for AI-edited product images." });
-    }
     const actorId = request.auth?.operatorId;
     if (!actorId) return reply.status(403).send({ error: "FORBIDDEN", message: "An authenticated administrator is required." });
     const updated = await reviewIdentity.call(repository, assetId, productId, {

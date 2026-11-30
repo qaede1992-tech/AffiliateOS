@@ -39,6 +39,10 @@ const imageAsset: ProductMediaAsset = {
   rightsBasis: "user_owned",
   rightsEvidenceUrl: "https://publisher.example.test/rights",
   rightsVerifiedAt: "2026-11-02T00:00:00.000Z",
+  identityStatus: "verified",
+  identityReviewedBy: "test-reviewer",
+  identityReviewedAt: "2026-11-03T00:00:00.000Z",
+  identityReviewReason: "Fixture product identity checked against the linked listing.",
   createdAt: "2026-10-31T00:00:00.000Z"
 };
 

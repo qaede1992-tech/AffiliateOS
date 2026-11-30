@@ -45,7 +45,11 @@ const productMedia = (rightsStatus: ProductMediaAsset["rightsStatus"]): ProductM
   byteSize: 123, sha256: "a".repeat(64), sourceUrl: "https://cdn.example.com/video.mp4",
   sourcePublisher: "Verified publisher", rightsStatus, rightsBasis: "explicit_permission",
   rightsEvidenceUrl: "https://publisher.example.com/permission",
-  rightsVerifiedAt: "2026-11-02T00:00:00.000Z", createdAt: "2026-11-02T00:00:00.000Z"
+  rightsVerifiedAt: "2026-11-02T00:00:00.000Z", createdAt: "2026-11-02T00:00:00.000Z",
+  identityStatus: "verified",
+  identityReviewedBy: "test-reviewer",
+  identityReviewedAt: "2026-11-03T00:00:00.000Z",
+  identityReviewReason: "Fixture product identity checked against the linked listing."
 });
 
 async function setup(rightsStatus: ProductMediaAsset["rightsStatus"], configuredMedia: MediaAsset = media, credentialResolver?: SocialCredentialResolver, platform: "instagram" | "tiktok" = "instagram") {
