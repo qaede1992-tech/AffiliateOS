@@ -156,7 +156,7 @@ const reviewAsset = (overrides: Record<string, unknown> = {}) => ({
   byteSize: 128,
   sha256: "d".repeat(64),
   sourceUrl: "https://cdn.example.com/product.jpg",
-  sourcePublisher: null,
+  sourcePublisher: "Product owner",
   rightsStatus: "unverified",
   rightsBasis: null,
   rightsEvidenceUrl: null,
