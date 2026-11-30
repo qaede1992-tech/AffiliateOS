@@ -28,8 +28,11 @@ export const validateProductMediaRightsEvidenceBinding = (
 
   const publisher = review.sourcePublisher?.trim();
   if (!publisher) throw new Error("Rights verification requires the persisted source publisher.");
-  if (asset.sourcePublisher?.trim() &&
-      asset.sourcePublisher.trim().toLocaleLowerCase() !== publisher.toLocaleLowerCase()) {
+  const persistedPublisher = asset.sourcePublisher?.trim();
+  if (!persistedPublisher) {
+    throw new Error("Rights verification requires a source publisher persisted with this asset.");
+  }
+  if (persistedPublisher.toLocaleLowerCase() !== publisher.toLocaleLowerCase()) {
     throw new Error("Rights verification publisher does not match the asset's recorded provenance.");
   }
 
