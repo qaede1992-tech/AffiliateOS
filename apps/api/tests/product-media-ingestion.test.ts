@@ -216,7 +216,7 @@ const makeRightsReviewRepository = (initial: ReturnType<typeof reviewAsset> | un
 };
 
 test("rights verification atomically updates the asset and appends one provenance audit", async () => {
-  const fixture = makeRightsReviewRepository(reviewAsset());
+  const fixture = makeRightsReviewRepository(reviewAsset({ sourcePublisher: "Product owner" }));
   const reviewed = await fixture.repository.reviewRights(reviewAsset().id, productId, {
     status: "verified",
     rightsBasis: "explicit_permission",
