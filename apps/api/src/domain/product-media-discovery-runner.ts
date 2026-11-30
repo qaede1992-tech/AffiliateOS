@@ -344,7 +344,8 @@ export class ProductMediaDiscoveryRunner {
       // discovery. No session cookies, script execution, or access-control bypass.
       const publicPageFingerprint = createHash("sha256").update(JSON.stringify({
         productId: product.id, productUrl: pageUrl.toString(),
-        name: product.name.trim(), imageUrl: product.imageUrl ?? "", videoUrl: product.videoUrl ?? ""
+        name: product.name.trim(), imageUrl: product.imageUrl ?? "", videoUrl: product.videoUrl ?? "",
+        ...(product.id === TARGET_RAK_LIPSTICK_PRODUCT_ID ? { discoveryVersion: "top006-public-page-v2" } : {})
       })).digest("hex");
       let publicPageLeaseUntil: string | undefined;
       let publicPageClaimed = false;
