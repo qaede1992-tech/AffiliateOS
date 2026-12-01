@@ -147,13 +147,22 @@ export async function assertProductMediaRightsForPublication(
       : (await Promise.all(productIds.map((id) => repository.listByProduct(id)))).flat()
     : [];
 
-  // Several media files can belong to the same product. Reuse one live
-  // identity read per product during this dispatch check to avoid redundant DB work.
+  // Read current product identity in one batch for all linked products.
+  // This keeps the dispatch gate fail-closed without one database query per asset.
+  const currentIdentitySnapshots = repository?.getCurrentProductIdentitySnapshots && productIds.length > 0
+    ? await repository.getCurrentProductIdentitySnapshots(productIds)
+    : [];
+  const currentIdentityByProduct = new Map(currentIdentitySnapshots.map((item) => [item.productId, item.hash]));
   const identitySnapshotChecks = new Map<string, Promise<boolean>>();
   const isIdentitySnapshotCurrent = (asset: ProductMediaAsset): Promise<boolean> => {
     let check = identitySnapshotChecks.get(asset.productId);
     if (!check) {
-      check = hasCurrentProductIdentitySnapshot(asset, repository!);
+      const currentHash = currentIdentityByProduct.get(asset.productId);
+      check = currentHash !== undefined
+        ? Promise.resolve(hasVerifiedProductIdentity(asset) && currentHash === asset.productIdentitySnapshotHash)
+        : repository?.getCurrentProductIdentitySnapshots
+          ? Promise.resolve(false)
+          : hasCurrentProductIdentitySnapshot(asset, repository!);
       identitySnapshotChecks.set(asset.productId, check);
     }
     return check;
