@@ -51,7 +51,7 @@ test("Shopee catalog discovery never fetches the Shopee product page and saves l
         return new Response(JSON.stringify({
           results: [{
             title: "Acrylic Lipstick Organizer Rack",
-            url: "https://images.example.test/lipstick-organizer.jpg",
+            url: "https://images.wikimedia.org/lipstick-organizer.jpg",
             foreign_landing_url: "https://commons.wikimedia.org/wiki/File:Lipstick_Organizer.jpg",
             license: "by",
             license_version: "4.0",
