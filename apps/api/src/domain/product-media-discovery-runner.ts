@@ -328,7 +328,7 @@ export class ProductMediaDiscoveryRunner {
     const productIdsWithVideo = new Set(assets.filter((asset) =>
       asset.bucket === this.bucketName &&
       asset.kind === "video" &&
-      (!requireVerifiedRights || hasCurrentVerifiedRights(asset))
+      (!requireVerifiedRights || this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes))
     ).map((asset) => asset.productId));
     return uniqueProductIds.filter((productId) => productIdsWithVideo.has(productId));
   }
