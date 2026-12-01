@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import type { ProductMediaIdentitySnapshot } from "./product-media-identity-snapshot.js";
 import type { ProductMediaCandidate } from "./product-media-discovery.js";
 import { fetchPublicHttps } from "./public-https-fetch.js";
 import type { SafePublicHttpsFetchOptions } from "./public-https-fetch.js";
@@ -44,6 +45,8 @@ export interface ProductMediaAsset {
   identityReviewedBy?: string | null;
   identityReviewedAt?: string | null;
   identityReviewReason?: string | null;
+  productIdentitySnapshot?: ProductMediaIdentitySnapshot | null;
+  productIdentitySnapshotHash?: string | null;
   deletionStatus?: "active" | "pending_cleanup" | "cleanup_failed" | "deleted";
   deletedAt?: string | null;
   deletedBy?: string | null;
@@ -88,6 +91,8 @@ export interface ProductMediaIdentityReviewCommand {
   actorId: string;
   actorRole: "admin";
   reason: string;
+  productIdentitySnapshot?: ProductMediaIdentitySnapshot | null;
+  productIdentitySnapshotHash?: string | null;
 }
 
 export interface ProductMediaIdentityAudit {
@@ -100,6 +105,8 @@ export interface ProductMediaIdentityAudit {
   reason: string;
   previousIdentityStatus: string;
   newIdentityStatus: string;
+  productIdentitySnapshot?: ProductMediaIdentitySnapshot | null;
+  productIdentitySnapshotHash?: string | null;
   createdAt: string;
 }
 
@@ -150,6 +157,7 @@ export interface ProductMediaAssetRepository {
   /** Atomically persists an identity decision and its immutable audit record. */
   reviewIdentity?(assetId: string, productId: string, review: ProductMediaIdentityReviewCommand): Promise<ProductMediaAsset | undefined>;
   listIdentityAudits?(productId: string, assetId: string): Promise<ProductMediaIdentityAudit[]>;
+  getCurrentProductIdentitySnapshot?(productId: string): Promise<{ snapshot: ProductMediaIdentitySnapshot; hash: string } | undefined>;
 }
 
 export interface ProductMediaIngestionPolicy {
