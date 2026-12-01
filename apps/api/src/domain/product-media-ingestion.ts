@@ -91,6 +91,7 @@ export interface ProductMediaIdentityReviewCommand {
   actorId: string;
   actorRole: "admin";
   reason: string;
+  expectedProductIdentitySnapshotHash?: string;
 }
 
 export interface ProductMediaIdentityAudit {
