@@ -54,6 +54,7 @@ class StubMediaAssets {
   async findById(id: string) { return this.assets.find((asset) => asset.id === id); }
   async save(asset: any) { this.assets.push(asset); return asset; }
 }
+const verifiedProductIdentitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
 const verifiedProductMediaAssets = {
   async listByProduct() {
     return [{
@@ -65,8 +66,13 @@ const verifiedProductMediaAssets = {
       identityStatus: "verified", identityReviewedBy: "test-reviewer",
       identityReviewedAt: "2026-11-03T00:00:00.000Z",
       identityReviewReason: "Fixture product identity checked against the linked listing.",
+      productIdentitySnapshot: verifiedProductIdentitySnapshot,
+      productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(verifiedProductIdentitySnapshot),
       createdAt: "2026-10-01T00:00:00.000Z"
     }];
+  },
+  async getCurrentProductIdentitySnapshot() {
+    return { snapshot: verifiedProductIdentitySnapshot, hash: hashProductMediaIdentitySnapshot(verifiedProductIdentitySnapshot) };
   }
 };
 
