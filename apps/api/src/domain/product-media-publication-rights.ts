@@ -147,6 +147,18 @@ export async function assertProductMediaRightsForPublication(
       : (await Promise.all(productIds.map((id) => repository.listByProduct(id)))).flat()
     : [];
 
+  // Several media files can belong to the same product. Reuse one live
+  // identity read per product during this dispatch check to avoid redundant DB work.
+  const identitySnapshotChecks = new Map<string, Promise<boolean>>();
+  const isIdentitySnapshotCurrent = (asset: ProductMediaAsset): Promise<boolean> => {
+    let check = identitySnapshotChecks.get(asset.productId);
+    if (!check) {
+      check = hasCurrentProductIdentitySnapshot(asset, repository!);
+      identitySnapshotChecks.set(asset.productId, check);
+    }
+    return check;
+  };
+
   // Legacy content URLs remain compatible unless the URL is also registered
   // as a source for one of the linked products. Registered product-source URLs
   // must pass the same persisted provenance check as product-scoped objects.
@@ -155,7 +167,7 @@ export async function assertProductMediaRightsForPublication(
       linkedIds.has(asset.productId) && asset.sourceUrl === reference
     );
     if (matches.length === 0 && linkedIds.size === 0) continue;
-    if (matches.length !== 1 || (!hasCurrentVerifiedRights(matches[0]!) || !await hasCurrentProductIdentitySnapshot(matches[0]!, repository!))) {
+    if (matches.length !== 1 || (!hasCurrentVerifiedRights(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!))) {
       throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
     }
   }
@@ -172,7 +184,7 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!) || !await hasCurrentProductIdentitySnapshot(matches[0]!, repository)) {
+    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!)) {
       throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
     }
   }
@@ -183,7 +195,7 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!) || !await hasCurrentProductIdentitySnapshot(matches[0]!, repository)) {
+    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!)) {
       throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
     }
   }
