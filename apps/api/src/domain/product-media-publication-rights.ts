@@ -173,7 +173,7 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!)) {
+    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!) || !await hasCurrentProductIdentitySnapshot(matches[0]!, repository)) {
       throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
     }
   }
@@ -184,7 +184,7 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!)) {
+    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!) || !await hasCurrentProductIdentitySnapshot(matches[0]!, repository)) {
       throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
     }
   }
