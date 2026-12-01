@@ -18,20 +18,23 @@ export const hasVerifiedProductIdentity = (asset: ProductMediaAsset): boolean =>
     !asset.identityReviewedBy?.trim() ||
     !asset.identityReviewReason?.trim() ||
     asset.identityReviewReason.trim().length < 20 ||
-    !asset.identityReviewedAt ||
-    !isProductMediaIdentitySnapshot(asset.productIdentitySnapshot) ||
-    !asset.productIdentitySnapshotHash
+    !asset.identityReviewedAt
   ) return false;
   const reviewedAt = Date.parse(asset.identityReviewedAt);
-  return Number.isFinite(reviewedAt) && reviewedAt <= Date.now() &&
-    hashProductMediaIdentitySnapshot(asset.productIdentitySnapshot) === asset.productIdentitySnapshotHash;
+  return Number.isFinite(reviewedAt) && reviewedAt <= Date.now();
 };
+
+export const hasSnapshotBoundProductIdentity = (asset: ProductMediaAsset): boolean =>
+  hasVerifiedProductIdentity(asset) &&
+  isProductMediaIdentitySnapshot(asset.productIdentitySnapshot) &&
+  Boolean(asset.productIdentitySnapshotHash) &&
+  hashProductMediaIdentitySnapshot(asset.productIdentitySnapshot) === asset.productIdentitySnapshotHash;
 
 const hasCurrentProductIdentitySnapshot = async (
   asset: ProductMediaAsset,
   repository: ProductMediaAssetRepository
 ): Promise<boolean> => {
-  if (!hasVerifiedProductIdentity(asset) || !repository.getCurrentProductIdentitySnapshot) return false;
+  if (!hasSnapshotBoundProductIdentity(asset) || !repository.getCurrentProductIdentitySnapshot) return false;
   const current = await repository.getCurrentProductIdentitySnapshot(asset.productId);
   return Boolean(current &&
     current.hash === asset.productIdentitySnapshotHash);
