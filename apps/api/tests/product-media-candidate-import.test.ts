@@ -135,7 +135,7 @@ test("imports only an approved candidate for a recently selected active product"
   assert.equal(result.asset.rightsStatus, "unverified");
   assert.equal(result.asset.identityStatus, "verified");
   assert.equal(result.asset.identityReviewedBy, "admin-1");
-  assert.equal(result.asset.identityReviewReason, "Identity reviewed");
+  assert.equal(result.asset.identityReviewReason, "Identity reviewed against exact product listing.");
   assert.equal(identityReviewCalls(), 1);
   assert.equal(result.alreadyImported, false);
 });
