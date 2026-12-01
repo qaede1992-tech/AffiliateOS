@@ -158,6 +158,16 @@ export class ProductMediaDiscoveryRunner {
     return this.promoVideoRenderer.render(product);
   }
 
+  private async getCurrentIdentityHashes(productIds: string[]): Promise<Map<string, string>> {
+    if (!this.assets.getCurrentProductIdentitySnapshots || productIds.length === 0) return new Map();
+    const snapshots = await this.assets.getCurrentProductIdentitySnapshots(productIds);
+    return new Map(snapshots.map((item) => [item.productId, item.hash]));
+  }
+
+  private hasCurrentVerifiedIdentity(asset: ProductMediaAsset, hashes: Map<string, string>): boolean {
+    return hasCurrentVerifiedRights(asset) && hashes.get(asset.productId) === asset.productIdentitySnapshotHash;
+  }
+
   async hasStoredVideo(productId: string): Promise<boolean> {
     return (await this.assets.listByProduct(productId)).some((asset) => asset.bucket === this.bucketName && asset.kind === "video");
   }
@@ -189,6 +199,7 @@ export class ProductMediaDiscoveryRunner {
     const assets = this.assets.listByProducts
       ? await this.assets.listByProducts(uniqueProductIds)
       : (await Promise.all(uniqueProductIds.map((productId) => this.assets.listByProduct(productId)))).flat();
+    const currentIdentityHashes = await this.getCurrentIdentityHashes(uniqueProductIds);
     const uniquePlatforms = [...new Set(platforms.filter((platform) => platform === "instagram" || platform === "tiktok"))];
     const publishableMedia = new Set<string>();
     const publishableVideos = new Set<string>();
@@ -196,7 +207,7 @@ export class ProductMediaDiscoveryRunner {
 
     for (const asset of assets) {
       if (!uniqueProductIds.includes(asset.productId) || asset.bucket !== this.bucketName) continue;
-      const verified = hasCurrentVerifiedRights(asset);
+      const verified = this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes);
       if ((asset.kind === "image" || asset.kind === "video") && verified) {
         publishableMedia.add(asset.productId);
       }
@@ -211,7 +222,7 @@ export class ProductMediaDiscoveryRunner {
         asset.productId === productId &&
         asset.bucket === this.bucketName &&
         (asset.kind === "image" || asset.kind === "video") &&
-        hasCurrentVerifiedRights(asset)
+        this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes)
       );
       if (verifiedAssets.length === 0 || uniquePlatforms.length === 0) {
         mediaReadinessScores[productId] = 0;
@@ -246,10 +257,11 @@ export class ProductMediaDiscoveryRunner {
     const assets = this.assets.listByProducts
       ? await this.assets.listByProducts(uniqueProductIds)
       : (await Promise.all(uniqueProductIds.map((productId) => this.assets.listByProduct(productId)))).flat();
+    const currentIdentityHashes = await this.getCurrentIdentityHashes(uniqueProductIds);
     const ids = new Set(assets.filter((asset) =>
       asset.bucket === this.bucketName &&
       (asset.kind === "image" || asset.kind === "video") &&
-      hasCurrentVerifiedRights(asset)
+      this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes)
     ).map((asset) => asset.productId));
     return uniqueProductIds.filter((productId) => ids.has(productId));
   }
@@ -270,12 +282,13 @@ export class ProductMediaDiscoveryRunner {
     const assets = this.assets.listByProducts
       ? await this.assets.listByProducts(uniqueProductIds)
       : (await Promise.all(uniqueProductIds.map((productId) => this.assets.listByProduct(productId)))).flat();
+    const currentIdentityHashes = await this.getCurrentIdentityHashes(uniqueProductIds);
     for (const productId of uniqueProductIds) {
       const verified = assets.filter((asset) =>
         asset.productId === productId &&
         asset.bucket === this.bucketName &&
         (asset.kind === "image" || asset.kind === "video") &&
-        hasCurrentVerifiedRights(asset)
+        this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes)
       );
       if (verified.length === 0 || uniquePlatforms.length === 0) {
         result[productId] = 0;
@@ -311,6 +324,7 @@ export class ProductMediaDiscoveryRunner {
     const assets = this.assets.listByProducts
       ? await this.assets.listByProducts(uniqueProductIds)
       : (await Promise.all(uniqueProductIds.map((productId) => this.assets.listByProduct(productId)))).flat();
+    const currentIdentityHashes = await this.getCurrentIdentityHashes(uniqueProductIds);
     const productIdsWithVideo = new Set(assets.filter((asset) =>
       asset.bucket === this.bucketName &&
       asset.kind === "video" &&
