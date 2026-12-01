@@ -102,6 +102,27 @@ const command = {
 };
 
 
+test("identity reviews reject assets that are pending cleanup, cleanup failed, or deleted", async () => {
+  for (const deletionStatus of ["pending_cleanup", "cleanup_failed", "deleted"] as const) {
+    const fixture = makeFixture({
+      initialAsset: makeAsset({ deletionStatus }),
+      hideNonActiveAssets: true
+    });
+    const result = await fixture.repository.reviewIdentity(assetId, productId, {
+      actorId: "admin-1",
+      actorRole: "admin",
+      status: "verified",
+      reason: "Identity review must not mutate a non-active asset."
+    });
+    const snapshot = fixture.snapshot();
+
+    assert.equal(result, undefined, `expected ${deletionStatus} asset to be unavailable for identity review`);
+    assert.equal(snapshot.asset.identityStatus, undefined);
+    assert.equal(snapshot.updateCount, 0);
+    assert.equal(snapshot.audits.length, 0);
+  }
+});
+
 test("rights reviews reject assets that are pending cleanup, cleanup failed, or deleted", async () => {
   for (const deletionStatus of ["pending_cleanup", "cleanup_failed", "deleted"] as const) {
     const fixture = makeFixture({
