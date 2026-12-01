@@ -1,5 +1,6 @@
 import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, timestamp, uniqueIndex, uuid, varchar, real } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { ProductMediaIdentitySnapshot } from "../domain/product-media-identity-snapshot.js";
 
 const timestamps = { createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull(), updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull() };
 const metadata = jsonb("metadata").$type<Record<string, unknown>>().notNull().default({});
@@ -81,7 +82,7 @@ export const productMediaAssets = pgTable("product_media_assets", {
   identityReviewedBy: varchar("identity_reviewed_by", { length: 255 }),
   identityReviewedAt: timestamp("identity_reviewed_at", { withTimezone: true, mode: "string" }),
   identityReviewReason: varchar("identity_review_reason", { length: 1000 }),
-  productIdentitySnapshot: jsonb("product_identity_snapshot").$type<Record<string, unknown>>(),
+  productIdentitySnapshot: jsonb("product_identity_snapshot").$type<ProductMediaIdentitySnapshot>(),
   productIdentitySnapshotHash: varchar("product_identity_snapshot_hash", { length: 64 }),
   deletionStatus: varchar("deletion_status", { length: 24 }).notNull().default("active"),
   deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "string" }),
