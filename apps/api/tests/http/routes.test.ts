@@ -3,6 +3,7 @@ import test from "node:test";
 import { createApp, configuredCorsOrigin } from "../../src/app.js";
 import { createInMemoryServices } from "../../src/domain/container.js";
 import type { ProductMediaAssetRepository } from "../../src/domain/product-media-ingestion.js";
+import { buildProductMediaIdentitySnapshot, hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
 
 test("configured CORS origin rejects an unset production origin", () => {
   const previous = process.env.API_CORS_ORIGIN;
@@ -1431,10 +1432,20 @@ test("GET /api/v1/public/shop exposes product media only with current verified r
     destinationUrl: offer.affiliateUrl, code: `track-${index}`
   }));
   const verifiedAt = new Date(Date.now() - 60_000).toISOString();
+  const identitySnapshotFor = (productId: string) => {
+    const product = products.find((item) => item.id === productId)!;
+    return buildProductMediaIdentitySnapshot({
+      productName: product.name,
+      externalProductId: product.externalProductId,
+      discoverySignals: null
+    });
+  };
   const mediaAsset = (
     id: string, productId: string, kind: "image" | "video", sourceUrl: string, verified: boolean,
     identityStatus: "not_required" | "pending" | "verified" | "rejected" = "not_required"
-  ) => ({
+  ) => {
+    const snapshot = identityStatus === "verified" ? identitySnapshotFor(productId) : null;
+    return {
     id, productId, kind, bucket: "affiliate-media", objectKey: `products/${productId}/${id}.bin`,
     mimeType: kind === "image" ? "image/jpeg" : "video/mp4", byteSize: 1024, sha256: "a".repeat(64),
     sourceUrl, sourcePublisher: verified ? "Product owner" : null,
@@ -1445,9 +1456,12 @@ test("GET /api/v1/public/shop exposes product media only with current verified r
     ...(identityStatus === "verified" ? {
       identityReviewedBy: "test-reviewer",
       identityReviewedAt: verifiedAt,
-      identityReviewReason: "Fixture product identity checked against the linked listing."
+      identityReviewReason: "Fixture product identity checked against the linked listing.",
+      productIdentitySnapshot: snapshot,
+      productIdentitySnapshotHash: snapshot ? hashProductMediaIdentitySnapshot(snapshot) : null
     } : {})
-  });
+  };
+  };
   let mediaLookupCalls = 0;
   services.marketplace.listProducts = async () => products;
   services.marketplace.listAffiliateOffers = async () => offers as never;
@@ -1468,7 +1482,11 @@ test("GET /api/v1/public/shop exposes product media only with current verified r
         mediaAsset("pending-identity-image", products[4]!.id, "image", products[4]!.imageUrl!, true, "pending"),
         mediaAsset("rejected-identity-image", products[5]!.id, "image", products[5]!.imageUrl!, true, "rejected")
       ] as never;
-    }
+    },
+    getCurrentProductIdentitySnapshots: async (productIds: string[]) => productIds.map((productId) => {
+      const snapshot = identitySnapshotFor(productId);
+      return { productId, snapshot, hash: hashProductMediaIdentitySnapshot(snapshot) };
+    })
   } as never;
 
   const app = createApp(services);
