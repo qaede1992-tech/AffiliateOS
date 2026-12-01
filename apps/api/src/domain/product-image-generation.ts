@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "./product-media-ingestion.js";
 import { extractProductMediaTechnicalMetadata } from "./product-media-technical-metadata.js";
 import { isStructurallyValidMedia } from "./media-file-validation.js";
-import { hasCurrentVerifiedRights } from "./product-media-publication-rights.js";
+import { hasCurrentVerifiedRights, hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const LOCAL_IMAGE_OBJECT_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpg|png|webp)$/i;
@@ -169,6 +169,9 @@ export class ProductImageGenerationService {
     const productAssets = await this.assets.listByProduct(input.productId);
     const reference = productAssets.find((asset) => asset.id === input.referenceAssetId);
     if (!reference || reference.productId !== input.productId) throw new ProductImageGenerationError("Reference image does not belong to this product.", "REFERENCE_NOT_FOUND");
+    const currentIdentity = reference && this.assets.getCurrentProductIdentitySnapshot
+      ? await this.assets.getCurrentProductIdentitySnapshot(input.productId)
+      : undefined;
     const referenceKeyIsValid = reference?.storageBackend === "local_volume"
       ? LOCAL_IMAGE_OBJECT_KEY.test(reference.objectKey)
       : Boolean(reference?.objectKey.startsWith(`products/${input.productId}/`));
@@ -177,6 +180,9 @@ export class ProductImageGenerationService {
       reference.bucket !== this.storage.bucketName ||
       !referenceKeyIsValid ||
       !hasCurrentVerifiedRights(reference) ||
+      !hasSnapshotBoundProductIdentity(reference) ||
+      !currentIdentity ||
+      currentIdentity.hash !== reference.productIdentitySnapshotHash ||
       reference.rightsBasis !== "user_owned"
     ) {
       throw new ProductImageGenerationError(
