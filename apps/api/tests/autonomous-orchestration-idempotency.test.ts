@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { CampaignOrchestrator } from "../src/domain/campaign-orchestrator.js";
+import { hashProductMediaIdentitySnapshot } from "../src/domain/product-media-identity-snapshot.js";
 
 test("autonomous orchestration is idempotent across retries", async () => {
   const product = {
     id: "product-1",
     marketplaceId: "marketplace-1",
+    externalProductId: "external-1",
     name: "Test Product",
     status: "active",
     currency: "USD",
@@ -69,6 +71,7 @@ test("autonomous orchestration is idempotent across retries", async () => {
     }
   };
 
+  const identitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
   const productMediaAssets = {
     async listByProduct() {
       return [{
@@ -80,8 +83,13 @@ test("autonomous orchestration is idempotent across retries", async () => {
         identityStatus: "verified", identityReviewedBy: "test-reviewer",
         identityReviewedAt: new Date().toISOString(),
         identityReviewReason: "Fixture product identity checked against the linked listing.",
+        productIdentitySnapshot: identitySnapshot,
+        productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot),
         createdAt: new Date().toISOString()
       }];
+    },
+    async getCurrentProductIdentitySnapshot() {
+      return { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) };
     }
   };
   const orchestrator = new CampaignOrchestrator(
