@@ -28,6 +28,7 @@ export class ProductMediaDeletionCleanupWorker {
   private rerunRequested = false;
   private timer?: ReturnType<typeof setTimeout>;
   private activeRun?: Promise<void>;
+  private stopped = false;
 
   constructor(
     private readonly repository: ProductMediaDeletionCleanupRepository,
@@ -42,6 +43,7 @@ export class ProductMediaDeletionCleanupWorker {
   ) {}
 
   trigger(): Promise<void> {
+    if (this.stopped) return Promise.resolve();
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = undefined;
@@ -58,7 +60,18 @@ export class ProductMediaDeletionCleanupWorker {
     return task;
   }
 
+  async stop(): Promise<void> {
+    this.stopped = true;
+    this.rerunRequested = false;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+    await this.activeRun;
+  }
+
   private schedule(delayMs: number): void {
+    if (this.stopped) return;
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = undefined;
@@ -127,7 +140,7 @@ export class ProductMediaDeletionCleanupWorker {
       this.schedule(60_000);
     } finally {
       this.running = false;
-      if (this.rerunRequested) {
+      if (this.rerunRequested && !this.stopped) {
         this.rerunRequested = false;
         this.trigger();
       }
