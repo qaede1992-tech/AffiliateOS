@@ -325,7 +325,18 @@ export class ProductMediaDiscoveryRunner {
       throw new Error("Product must pass non-media affiliate eligibility before discovery.");
     }
     const existing = await this.assets.listByProduct(product.id);
-    if (existing.some((asset) => asset.bucket === this.bucketName && asset.kind === "video" && hasCurrentVerifiedRights(asset))) {
+    let currentIdentityHash: string | undefined;
+    try {
+      currentIdentityHash = (await this.assets.getCurrentProductIdentitySnapshot?.(product.id))?.hash;
+    } catch {
+      // A failed identity read must not let a stale asset suppress discovery.
+    }
+    if (currentIdentityHash && existing.some((asset) =>
+      asset.bucket === this.bucketName &&
+      asset.kind === "video" &&
+      hasCurrentVerifiedRights(asset) &&
+      asset.productIdentitySnapshotHash === currentIdentityHash
+    )) {
       return { productId: product.id, pageFetched: false, hasVideo: true, stored: existing, skipped };
     }
     let pageUrl: URL;
