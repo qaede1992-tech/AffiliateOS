@@ -172,6 +172,7 @@ const services = createServices(
     : undefined
 );
 const deletionAssets = persistence.repositories.productMediaAssets;
+let productMediaDeletionCleanupWorker: ProductMediaDeletionCleanupWorker | undefined;
 if (
   deletionAssets?.claimDeletionCleanupBatch &&
   deletionAssets.completeDeletionCleanup &&
@@ -179,7 +180,7 @@ if (
   deletionAssets.nextDeletionCleanupAt &&
   (mediaStorage || localProductMediaStorage)
 ) {
-  const cleanupWorker = new ProductMediaDeletionCleanupWorker({
+  productMediaDeletionCleanupWorker = new ProductMediaDeletionCleanupWorker({
     claimDeletionCleanupBatch: (input) => deletionAssets.claimDeletionCleanupBatch!(input),
     completeDeletionCleanup: (input) => deletionAssets.completeDeletionCleanup!(input),
     failDeletionCleanup: (input) => deletionAssets.failDeletionCleanup!(input),
@@ -190,9 +191,9 @@ if (
   }, {
     onError: (error) => console.error("Product media cleanup worker failed:", safeErrorType(error))
   });
-  services.productMediaDeletionCleanup = () => cleanupWorker.trigger();
+  services.productMediaDeletionCleanup = () => productMediaDeletionCleanupWorker?.trigger();
   // Recover queued cleanup after process restarts; the worker stops scheduling when idle.
-  cleanupWorker.trigger();
+  productMediaDeletionCleanupWorker.trigger();
 }
 
 // Local-volume preview URLs are issued only after the existing adminGuard has
@@ -295,6 +296,7 @@ try {
   await services.publicationScheduler.stop();
   await providerEventScheduler.stop();
   await shopeeIntakeRecoveryScheduler.stop();
+  await productMediaDeletionCleanupWorker?.stop();
   await persistence.close();
   process.exit(1);
 }
@@ -305,6 +307,7 @@ const shutdown = async () => {
   await services.publicationScheduler.stop();
   await providerEventScheduler.stop();
   await shopeeIntakeRecoveryScheduler.stop();
+  await productMediaDeletionCleanupWorker?.stop();
   await app.close();
   await persistence.close();
 };
