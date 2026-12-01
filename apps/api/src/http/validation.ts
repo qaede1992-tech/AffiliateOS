@@ -50,7 +50,7 @@ export const productMediaRightsParamsSchema = z.object({ productId: entityId, as
 export const deleteProductMediaSchema = z.object({ reason: nonEmptyText.max(1000) }).strict();
 export const productMediaCandidateListQuerySchema = z.object({ status: z.enum(["pending", "approved", "rejected"]).optional() });
 export const productMediaCandidateReviewParamsSchema = z.object({ productId: entityId, candidateId: entityId });
-export const reviewProductMediaCandidateSchema = z.object({ status: z.enum(["approved", "rejected"]), reason: nonEmptyText.max(1000) });
+export const reviewProductMediaCandidateSchema = z.object({ status: z.enum(["approved", "rejected"]), reason: nonEmptyText.min(20).max(1000) });
 const productMediaRightsEvidenceUrl = z.string().trim().url().max(2048).refine((value) => {
   try {
     const url = new URL(value);
