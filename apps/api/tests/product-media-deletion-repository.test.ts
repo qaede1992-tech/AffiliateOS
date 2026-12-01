@@ -40,6 +40,7 @@ const makeFixture = (options: {
   attached?: boolean;
   activeReservation?: boolean;
   initialAsset?: ReturnType<typeof makeAsset>;
+  hideNonActiveAssets?: boolean;
 } = {}) => {
   let currentAsset = structuredClone(options.initialAsset ?? makeAsset());
   const audits: Array<Record<string, unknown>> = [];
@@ -57,8 +58,13 @@ const makeFixture = (options: {
                 : table === publicationDispatchReservations && options.activeReservation
                   ? [{ id: "reservation-1" }]
                   : [];
-            const query = Promise.resolve(rows) as Promise<unknown[]> & { for: (_mode?: string) => Promise<unknown[]> };
-            query.for = async (_mode?: string) => rows;
+            const visibleRows = table === productMediaAssets
+              && options.hideNonActiveAssets
+              && currentAsset.deletionStatus !== "active"
+              ? []
+              : rows;
+            const query = Promise.resolve(visibleRows) as Promise<unknown[]> & { for: (_mode?: string) => Promise<unknown[]> };
+            query.for = async (_mode?: string) => visibleRows;
             return query;
           }
         })
@@ -94,6 +100,28 @@ const command = {
   actorRole: "admin" as const,
   reason: "Duplicate media asset confirmed by administrator."
 };
+
+
+test("rights reviews reject assets that are pending cleanup, cleanup failed, or deleted", async () => {
+  for (const deletionStatus of ["pending_cleanup", "cleanup_failed", "deleted"] as const) {
+    const fixture = makeFixture({
+      initialAsset: makeAsset({ deletionStatus }),
+      hideNonActiveAssets: true
+    });
+    const result = await fixture.repository.reviewRights(assetId, productId, {
+      actorId: "admin-1",
+      actorRole: "admin",
+      status: "revoked",
+      reason: "Rights review must not mutate a non-active asset."
+    });
+    const snapshot = fixture.snapshot();
+
+    assert.equal(result, undefined, `expected ${deletionStatus} asset to be unavailable for rights review`);
+    assert.equal(snapshot.asset.rightsStatus, "unverified");
+    assert.equal(snapshot.updateCount, 0);
+    assert.equal(snapshot.audits.length, 0);
+  }
+});
 
 test("requests deletion atomically tombstone the asset and append an audit snapshot", async () => {
   const fixture = makeFixture();
