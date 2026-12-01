@@ -521,15 +521,16 @@ export class ProductMediaDiscoveryRunner {
           let openverseFailure: string | undefined;
           let openverseFailureDetails: ReturnType<typeof getOpenverseHttpFailureDetails> = null;
           let openverseFallbackReason: "provider_error" | "empty_structured_identity" | undefined;
+          let wikimediaFallbackAttempted = false;
           let discoveryFailed = false;
           try {
             try {
               assertOpenverseAvailable();
               discovered = await searchOpenverseProductMedia(identity, { ...this.catalogSearchOptions, maxResults: 10 });
               recordOpenverseSuccess();
-              // Keep generic discovery to one provider request. Only spend a second
-              // catalog request when Openverse is empty and the CSV supplied a model
-              // or SKU that can make the Wikimedia query product-specific.
+              // Keep generic discovery to one provider request. Spend one bounded
+              // Wikimedia request only when Openverse is empty and the product has
+              // structured identifiers or a narrowly recognized product category/name.
               if (shouldSearchWikimediaVideoFallback(discovered, identity)) {
                 const primaryCount = discovered.length;
                 openverseFallbackReason = primaryCount === 0 ? "empty_structured_identity" : undefined;
@@ -542,6 +543,7 @@ export class ProductMediaDiscoveryRunner {
                   primaryCandidateCount: primaryCount
                 }));
                 try {
+                  wikimediaFallbackAttempted = true;
                   const fallbackCandidates = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10 });
                   if (primaryCount === 0) discoveryProvider = "wikimedia_commons";
                   discovered = mergeWikimediaVideoFallbackCandidates(discovered, fallbackCandidates, 10);
@@ -557,29 +559,47 @@ export class ProductMediaDiscoveryRunner {
                 }
               }
             } catch (error) {
-              openverseFailure = safeErrorType(error);
-              openverseFallbackReason = "provider_error";
-              openverseFailureDetails = getOpenverseHttpFailureDetails(error);
-              recordOpenverseFailure(openverseFailureDetails);
-              discoveryProvider = "wikimedia_commons";
-              console.warn(JSON.stringify({
-                event: "product_media_catalog_provider_fallback",
-                primaryProvider: "openverse",
-                fallbackProvider: "wikimedia_commons",
-                productId: product.id,
-                errorType: openverseFailure,
-                ...(openverseFailureDetails ? {
-                  failureDetails: {
-                    endpoint: openverseFailureDetails.endpoint,
-                    status: openverseFailureDetails.status,
-                    contentType: openverseFailureDetails.contentType,
-                    server: openverseFailureDetails.server,
-                    cloudflareRayPresent: openverseFailureDetails.cloudflareRayPresent,
-                    responseKind: openverseFailureDetails.responseKind
-                  }
-                } : {})
-              }));
-              discovered = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10 });
+              if (wikimediaFallbackAttempted) {
+                // The empty-Openverse fallback already ran and failed. Do not issue
+                // a second Wikimedia request in the same discovery cycle.
+                discoveryFailed = true;
+                catalogOutcome = "provider_error";
+                console.warn(JSON.stringify({
+                  event: "product_media_catalog_fallback_failed",
+                  provider: "wikimedia_commons",
+                  productId: product.id,
+                  errorType: safeErrorType(error)
+                }));
+                skipped.push({
+                  url: "https://commons.wikimedia.org/w/api.php",
+                  reason: "catalog_discovery_failed"
+                });
+              } else {
+                openverseFailure = safeErrorType(error);
+                openverseFallbackReason = "provider_error";
+                openverseFailureDetails = getOpenverseHttpFailureDetails(error);
+                recordOpenverseFailure(openverseFailureDetails);
+                discoveryProvider = "wikimedia_commons";
+                console.warn(JSON.stringify({
+                  event: "product_media_catalog_provider_fallback",
+                  primaryProvider: "openverse",
+                  fallbackProvider: "wikimedia_commons",
+                  productId: product.id,
+                  errorType: openverseFailure,
+                  ...(openverseFailureDetails ? {
+                    failureDetails: {
+                      endpoint: openverseFailureDetails.endpoint,
+                      status: openverseFailureDetails.status,
+                      contentType: openverseFailureDetails.contentType,
+                      server: openverseFailureDetails.server,
+                      cloudflareRayPresent: openverseFailureDetails.cloudflareRayPresent,
+                      responseKind: openverseFailureDetails.responseKind
+                    }
+                  } : {})
+                }));
+                wikimediaFallbackAttempted = true;
+                discovered = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10 });
+              }
             }
           } catch (error) {
             discoveryFailed = true;
