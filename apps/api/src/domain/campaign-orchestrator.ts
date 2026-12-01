@@ -122,7 +122,7 @@ export class CampaignOrchestrator {
         ? await this.productMediaAssets.getCurrentProductIdentitySnapshot(liveProduct.id)
         : undefined;
       if (!currentIdentity || !verifiedVideos.some((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)) {
-        throw new Error("A stored product video with current verified identity and rights is required before autonomous social campaign creation.");
+        throw new Error("A stored, validated product video is required before autonomous social campaign creation; its identity and rights must also be current.");
       }
     }
     if (input.scheduledAt && !this.distribution) throw new Error("Campaign orchestration requires a distribution engine when scheduledAt is provided.");
