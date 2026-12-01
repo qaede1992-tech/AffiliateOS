@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { buildProductMediaIdentitySnapshot, hashProductMediaIdentitySnapshot } from "../domain/product-media-identity-snapshot.js";
+import type { ProductMediaIdentitySnapshot } from "../domain/product-media-identity-snapshot.js";
 import { MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRecord, type ProductMediaCandidateRepository, type ProductMediaCandidateReviewAudit, type ProductMediaCandidateReviewCommand } from "../domain/product-media-candidate.js";
 import { products, productMediaCandidates, productMediaCandidateReviewAudits } from "./schema.js";
 
@@ -105,8 +106,8 @@ export class DrizzleProductMediaCandidateRepository implements ProductMediaCandi
       if (command.status === "approved" && existing.identityScore < MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE) return undefined;
       const reviewedAt = new Date().toISOString();
       const nextStatus = command.status;
-      let productIdentitySnapshot = null;
-      let productIdentitySnapshotHash = null;
+      let productIdentitySnapshot: ProductMediaIdentitySnapshot | null = null;
+      let productIdentitySnapshotHash: string | null = null;
       if (command.status === "approved") {
         const productRows = await tx.select({
           name: products.name,
