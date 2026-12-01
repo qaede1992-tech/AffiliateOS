@@ -297,6 +297,25 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
     return { snapshot, hash: hashProductMediaIdentitySnapshot(snapshot) };
   }
 
+  async getCurrentProductIdentitySnapshots(productIds: string[]) {
+    const uniqueIds = [...new Set(productIds)];
+    if (uniqueIds.length === 0) return [];
+    const rows = await this.db.select({
+      id: products.id,
+      name: products.name,
+      externalProductId: products.externalProductId,
+      discoverySignals: products.discoverySignals
+    }).from(products).where(inArray(products.id, uniqueIds));
+    return rows.map((product: { id: string; name: string; externalProductId: string; discoverySignals: Record<string, unknown> | null }) => {
+      const snapshot = buildProductMediaIdentitySnapshot({
+        productName: product.name,
+        externalProductId: product.externalProductId,
+        discoverySignals: product.discoverySignals
+      });
+      return { productId: product.id, snapshot, hash: hashProductMediaIdentitySnapshot(snapshot) };
+    });
+  }
+
   async listIdentityAudits(productId: string, assetId: string): Promise<ProductMediaIdentityAudit[]> {
     const rows = await this.db.select().from(productMediaIdentityAudits).where(and(
       eq(productMediaIdentityAudits.productId, productId),
