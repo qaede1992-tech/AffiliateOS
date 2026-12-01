@@ -24,7 +24,7 @@ const candidate: ProductMediaCandidateRecord = {
   licenseVersion: "4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/",
   sourcePublisher: "Wikimedia Commons", identityScore: 90, identityStatus: "strong_match",
   identityReasons: ["Product identity matches"], reviewStatus: "approved", rightsStatus: "unverified",
-  reviewedBy: "admin-1", reviewedAt: now.toISOString(), reviewReason: "Identity reviewed",
+  reviewedBy: "admin-1", reviewedAt: now.toISOString(), reviewReason: "Identity reviewed against exact product listing.",
   createdAt: now.toISOString(), updatedAt: now.toISOString()
 };
 
