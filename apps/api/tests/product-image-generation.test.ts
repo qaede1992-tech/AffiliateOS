@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { ProductImageGenerationError, ProductImageGenerationService } from "../src/domain/product-image-generation.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "../src/domain/product-media-ingestion.js";
 import { hasCurrentVerifiedRights } from "../src/domain/product-media-publication-rights.js";
+import { hashProductMediaIdentitySnapshot } from "../src/domain/product-media-identity-snapshot.js";
 
 const productId = "11111111-1111-4111-8111-111111111111";
 const referenceId = "22222222-2222-4222-8222-222222222222";
 const png = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/XioAAAAASUVORK5CYII=", "base64"));
 
+const identitySnapshot = { version: 1 as const, productName: "Reference product", externalProductId: "external-reference", brand: null, model: null, sku: null, variant: null };
 const makeReference = (overrides: Partial<ProductMediaAsset> = {}): ProductMediaAsset => ({
   id: referenceId,
   productId,
@@ -33,6 +35,8 @@ const makeReference = (overrides: Partial<ProductMediaAsset> = {}): ProductMedia
   identityReviewedBy: "test-reviewer",
   identityReviewedAt: "2026-11-03T00:00:00.000Z",
   identityReviewReason: "Fixture product identity checked against the linked listing.",
+  productIdentitySnapshot: identitySnapshot,
+  productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot),
   createdAt: new Date().toISOString(),
   ...overrides
 });
@@ -43,6 +47,9 @@ const makeHarness = (reference = makeReference()) => {
   const assets: ProductMediaAssetRepository = {
     async findByProductAndHash(_id, hash) { return saved.find((asset) => asset.sha256 === hash); },
     async listByProduct() { return [reference, ...saved]; },
+    async getCurrentProductIdentitySnapshot() {
+      return { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) };
+    },
     async save(asset) { saved.push(asset); return asset; }
   };
   const storage = {
