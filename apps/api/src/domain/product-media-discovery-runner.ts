@@ -6,7 +6,7 @@ import { ProductMediaIngestionService } from "./product-media-ingestion.js";
 import type { ProductMediaAssetRepository } from "./product-media-ingestion.js";
 import type { ProductMediaStorageClient } from "./supabase-storage.js";
 import { ProductPromoVideoRenderer, type ProductPromoVideoRenderResult } from "./product-promo-video-renderer.js";
-import { hasCurrentVerifiedRights } from "./product-media-publication-rights.js";
+import { hasCurrentVerifiedRights, hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
 import { evaluateProductMediaAssetReadiness } from "./media-readiness-evaluator.js";
 import { createHash, randomUUID } from "node:crypto";
 import { buildProductMediaSearchQuery, getOpenverseHttpFailureDetails, searchOpenverseProductMedia, type ProductMediaCatalogCandidate, type ProductMediaCatalogSearchOptions } from "./product-media-catalog-search.js";
@@ -165,7 +165,9 @@ export class ProductMediaDiscoveryRunner {
   }
 
   private hasCurrentVerifiedIdentity(asset: ProductMediaAsset, hashes: Map<string, string>): boolean {
-    return hasCurrentVerifiedRights(asset) && hashes.get(asset.productId) === asset.productIdentitySnapshotHash;
+    const currentHash = hashes.get(asset.productId);
+    return hasCurrentVerifiedRights(asset) && hasSnapshotBoundProductIdentity(asset) &&
+      Boolean(currentHash) && currentHash === asset.productIdentitySnapshotHash;
   }
 
   async hasStoredVideo(productId: string): Promise<boolean> {
@@ -354,6 +356,7 @@ export class ProductMediaDiscoveryRunner {
       asset.bucket === this.bucketName &&
       asset.kind === "video" &&
       hasCurrentVerifiedRights(asset) &&
+      hasSnapshotBoundProductIdentity(asset) &&
       asset.productIdentitySnapshotHash === currentIdentityHash
     )) {
       return { productId: product.id, pageFetched: false, hasVideo: true, stored: existing, skipped };
