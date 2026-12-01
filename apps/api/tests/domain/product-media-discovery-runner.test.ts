@@ -4,12 +4,31 @@ import type { Product } from "@affiliateos/shared";
 import { ProductMediaDiscoveryRunner } from "../../src/domain/product-media-discovery-runner.js";
 import { resetOpenverseCircuitForTests } from "../../src/domain/openverse-provider-circuit.js";
 import type { ProductMediaAsset } from "../../src/domain/product-media-ingestion.js";
+import { hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
 
 const product: Product = {
   id: "11111111-1111-4111-8111-111111111111", marketplaceId: "market-1", externalProductId: "external-1",
   name: "Demo product", priceCents: 1000, currency: "IDR", reviewCount: 10, soldCount: 100,
   productUrl: "https://shop.example.test/product/1", status: "active",
   createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-01T00:00:00.000Z"
+};
+
+const identitySnapshotFor = (productId: string) => ({
+  version: 1 as const,
+  productName: "Fixture product",
+  externalProductId: productId,
+  brand: null,
+  model: null,
+  sku: null,
+  variant: null
+});
+const withIdentitySnapshot = (asset: ProductMediaAsset): ProductMediaAsset => {
+  const productIdentitySnapshot = identitySnapshotFor(asset.productId);
+  return {
+    ...asset,
+    productIdentitySnapshot,
+    productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(productIdentitySnapshot)
+  };
 };
 
 const mp4 = new Uint8Array([
@@ -345,16 +364,23 @@ test("only treats media with complete verified rights evidence as publishable", 
     createdAt: "2026-11-02T00:00:00.000Z"
   };
   const assets: ProductMediaAsset[] = [
-    { ...baseAsset, productId: productIds[0]!, rightsStatus: "unverified" },
-    { ...baseAsset, productId: productIds[1]!, rightsStatus: "revoked" },
-    { ...baseAsset, productId: productIds[2]!, rightsStatus: "verified" },
-    { ...baseAsset, productId: productIds[3]!, rightsStatus: "verified", rightsEvidenceUrl: null },
-    { ...baseAsset, productId: productIds[4]!, rightsStatus: "verified", sourcePublisher: null },
-    { ...baseAsset, productId: productIds[5]!, rightsStatus: "verified", sourcePublisher: "   " }
+    withIdentitySnapshot({ ...baseAsset, productId: productIds[0]!, rightsStatus: "unverified" }),
+    withIdentitySnapshot({ ...baseAsset, productId: productIds[1]!, rightsStatus: "revoked" }),
+    withIdentitySnapshot({ ...baseAsset, productId: productIds[2]!, rightsStatus: "verified" }),
+    withIdentitySnapshot({ ...baseAsset, productId: productIds[3]!, rightsStatus: "verified", rightsEvidenceUrl: null }),
+    withIdentitySnapshot({ ...baseAsset, productId: productIds[4]!, rightsStatus: "verified", sourcePublisher: null }),
+    withIdentitySnapshot({ ...baseAsset, productId: productIds[5]!, rightsStatus: "verified", sourcePublisher: "   " })
   ];
   const repository = {
     async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
     async listByProducts(ids: string[]) { return assets.filter((asset) => ids.includes(asset.productId)); },
+    async getCurrentProductIdentitySnapshots(ids: string[]) {
+      return assets.filter((asset) => ids.includes(asset.productId)).map((asset) => ({
+        productId: asset.productId,
+        snapshot: asset.productIdentitySnapshot!,
+        hash: asset.productIdentitySnapshotHash!
+      }));
+    },
     async findByProductAndHash() { return undefined; },
     async save(asset: ProductMediaAsset) { return asset; }
   };
@@ -390,13 +416,20 @@ test("only treats videos with verified rights evidence as publishable while pres
     createdAt: "2026-11-02T00:00:00.000Z"
   };
   const assets: ProductMediaAsset[] = [
-    { ...shared, productId: productIds[0]!, rightsStatus: "unverified" },
-    { ...shared, productId: productIds[1]!, rightsStatus: "verified" },
-    { ...shared, productId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", rightsStatus: "verified", sourcePublisher: null }
+    withIdentitySnapshot({ ...shared, productId: productIds[0]!, rightsStatus: "unverified" }),
+    withIdentitySnapshot({ ...shared, productId: productIds[1]!, rightsStatus: "verified" }),
+    withIdentitySnapshot({ ...shared, productId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", rightsStatus: "verified", sourcePublisher: null })
   ];
   const repository = {
     async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
     async listByProducts(ids: string[]) { return assets.filter((asset) => ids.includes(asset.productId)); },
+    async getCurrentProductIdentitySnapshots(ids: string[]) {
+      return assets.filter((asset) => ids.includes(asset.productId)).map((asset) => ({
+        productId: asset.productId,
+        snapshot: asset.productIdentitySnapshot!,
+        hash: asset.productIdentitySnapshotHash!
+      }));
+    },
     async findByProductAndHash() { return undefined; },
     async save(asset: ProductMediaAsset) { return asset; }
   };
@@ -438,9 +471,9 @@ test("rejects future verification timestamps and credentialed evidence URLs duri
     createdAt: "2026-11-02T00:00:00.000Z"
   };
   const assets: ProductMediaAsset[] = [
-    { ...base, productId: productIds[0]!, rightsVerifiedAt: new Date(Date.now() + 60_000).toISOString() },
-    { ...base, productId: productIds[1]!, rightsEvidenceUrl: "https://reviewer:secret@publisher.example.test/permission" },
-    { ...base, productId: productIds[2]!, rightsBasis: "unsupported" as ProductMediaAsset["rightsBasis"] }
+    withIdentitySnapshot({ ...base, productId: productIds[0]!, rightsVerifiedAt: new Date(Date.now() + 60_000).toISOString() }),
+    withIdentitySnapshot({ ...base, productId: productIds[1]!, rightsEvidenceUrl: "https://reviewer:secret@publisher.example.test/permission" }),
+    withIdentitySnapshot({ ...base, productId: productIds[2]!, rightsBasis: "unsupported" as ProductMediaAsset["rightsBasis"] })
   ];
   const repository = {
     async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
