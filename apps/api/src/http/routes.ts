@@ -425,8 +425,14 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
   app.post("/api/v1/conversions/:conversionId/attribution", writeGuard, async (request, reply) => { const params = conversionIdSchema.parse(request.params); const attribution = await services.attribution.create(params.conversionId, createConversionAttributionSchema.parse(request.body)); return reply.status(201).send(attribution); }); app.get("/api/v1/conversions/:conversionId/attribution", async (request) => { const { conversionId } = conversionIdSchema.parse(request.params); const attribution = await services.attribution.get(conversionId); return attribution ?? { conversionId, attributed: false }; });
   app.get<{ Reply: ListResponse<Commission> }>("/api/v1/commissions", async () => list(await services.commissions.list())); app.post("/api/v1/product-opportunities/score", writeGuard, async (request) => {
     const input = scoreProductSchema.parse(request.body);
-    const assets = services.productMediaAssets
-      ? (await services.productMediaAssets.listByProduct(input.product.id)).filter(hasCurrentVerifiedRights)
+    const mediaRepository = services.productMediaAssets;
+    const currentIdentity = mediaRepository?.getCurrentProductIdentitySnapshot
+      ? await mediaRepository.getCurrentProductIdentitySnapshot(input.product.id)
+      : undefined;
+    const assets = mediaRepository && currentIdentity
+      ? (await mediaRepository.listByProduct(input.product.id)).filter((asset) =>
+          hasCurrentVerifiedRights(asset) && asset.productIdentitySnapshotHash === currentIdentity.hash
+        )
       : [];
     const platformScores = (["instagram", "tiktok"] as const).map((platform) => {
       if (assets.length === 0) return 0;
@@ -589,6 +595,10 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
     const mediaAssets = mediaRepository && typeof mediaRepository.listByProducts === "function" && productsWithMedia.length > 0
       ? await mediaRepository.listByProducts(productsWithMedia.map((product) => product.id))
       : [];
+    const currentIdentitySnapshots = mediaRepository?.getCurrentProductIdentitySnapshots && productsWithMedia.length > 0
+      ? await mediaRepository.getCurrentProductIdentitySnapshots(productsWithMedia.map((product) => product.id))
+      : [];
+    const currentIdentityByProduct = new Map(currentIdentitySnapshots.map((item) => [item.productId, item.hash]));
     const getVerifiedMediaUrl = (product: PublicShopCatalogItem, kind: "image" | "video"): string | undefined => {
       const rawUrl = kind === "image" ? product.imageUrl : product.videoUrl;
       const safeUrl = toPublicHttpsMediaUrl(rawUrl ?? undefined);
@@ -598,7 +608,8 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
       );
       if (matchingAssets.length !== 1) return undefined;
       const asset = matchingAssets[0];
-      if (!asset || asset.kind !== kind || !hasCurrentVerifiedRights(asset)) return undefined;
+      if (!asset || asset.kind !== kind || !hasCurrentVerifiedRights(asset) ||
+          currentIdentityByProduct.get(product.id) !== asset.productIdentitySnapshotHash) return undefined;
       if (asset.identityStatus !== "not_required" && asset.identityStatus !== "verified") return undefined;
       return safeUrl;
     };
