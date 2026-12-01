@@ -491,6 +491,7 @@ test("rejects future verification timestamps and credentialed evidence URLs duri
 });
 
 test("scores only current rights-verified persisted media for target platform readiness", async () => {
+  const snapshot = identitySnapshotFor(product.id);
   const asset: ProductMediaAsset = {
     id: "asset-1", productId: product.id, kind: "image", bucket: "affiliate-media",
     objectKey: `products/${product.id}/image.jpg`, mimeType: "image/jpeg", byteSize: 1024,
@@ -500,10 +501,15 @@ test("scores only current rights-verified persisted media for target platform re
     identityStatus: "verified", identityReviewedBy: "test-reviewer",
     identityReviewedAt: new Date().toISOString(),
     identityReviewReason: "Fixture product identity checked against the linked listing.",
+    productIdentitySnapshot: snapshot,
+    productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(snapshot),
     createdAt: new Date().toISOString()
   };
   const repository = {
     async listByProduct() { return [asset]; },
+    async getCurrentProductIdentitySnapshots() {
+      return [{ productId: product.id, snapshot, hash: hashProductMediaIdentitySnapshot(snapshot) }];
+    },
     async findByProductAndHash() { return asset; },
     async save(value: ProductMediaAsset) { return value; }
   };
