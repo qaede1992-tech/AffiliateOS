@@ -127,6 +127,15 @@ export class ProductMediaCandidateImportService {
     // asset-level identity audit so the publication gate can verify it without
     // treating catalog metadata or a license as proof of product identity.
     const ensureCandidateIdentityReview = async (asset: ProductMediaAsset): Promise<ProductMediaAsset> => {
+      if (!isProductMediaIdentitySnapshot(candidate.reviewedProductIdentitySnapshot) ||
+          !candidate.reviewedProductIdentitySnapshotHash ||
+          hashProductMediaIdentitySnapshot(candidate.reviewedProductIdentitySnapshot) !== candidate.reviewedProductIdentitySnapshotHash) {
+        throw new ProductMediaCandidateImportError(
+          "MEDIA_CANDIDATE_IDENTITY_SNAPSHOT_MISSING",
+          "The approved candidate has no valid product-identity snapshot. Re-review the candidate before importing it.",
+          409
+        );
+      }
       if (asset.identityStatus === "rejected") {
         throw new ProductMediaCandidateImportError(
           "MEDIA_ASSET_IDENTITY_REJECTED",
@@ -157,7 +166,8 @@ export class ProductMediaCandidateImportService {
         status: "verified",
         actorId: candidate.reviewedBy!,
         actorRole: "admin",
-        reason: candidate.reviewReason!
+        reason: candidate.reviewReason!,
+        expectedProductIdentitySnapshotHash: candidate.reviewedProductIdentitySnapshotHash!
       });
       const reviewedAt = reviewed?.identityReviewedAt ? Date.parse(reviewed.identityReviewedAt) : Number.NaN;
       if (!reviewed || reviewed.identityStatus !== "verified" ||
