@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ProductMediaAsset } from "../src/domain/product-media-ingestion.js";
-import { hasCurrentVerifiedRights } from "../src/domain/product-media-publication-rights.js";
+import { hasCurrentVerifiedRights, hasSnapshotBoundProductIdentity } from "../src/domain/product-media-publication-rights.js";
 import { hashProductMediaIdentitySnapshot } from "../src/domain/product-media-identity-snapshot.js";
 
 const identitySnapshot = { version: 1 as const, productName: "Demo product", externalProductId: "external-1", brand: null, model: null, sku: null, variant: null };
@@ -68,7 +68,8 @@ test("blocks identity marked verified without complete human audit fields", () =
   const missingSnapshot = verifiedAsset();
   missingSnapshot.productIdentitySnapshot = null;
   missingSnapshot.productIdentitySnapshotHash = null;
-  assert.equal(hasCurrentVerifiedRights(missingSnapshot), false);
+  assert.equal(hasCurrentVerifiedRights(missingSnapshot), true);
+  assert.equal(hasSnapshotBoundProductIdentity(missingSnapshot), false);
 });
 
 test("blocks product identity approval when rights evidence is not verified", () => {
