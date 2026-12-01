@@ -81,6 +81,8 @@ export const productMediaAssets = pgTable("product_media_assets", {
   identityReviewedBy: varchar("identity_reviewed_by", { length: 255 }),
   identityReviewedAt: timestamp("identity_reviewed_at", { withTimezone: true, mode: "string" }),
   identityReviewReason: varchar("identity_review_reason", { length: 1000 }),
+  productIdentitySnapshot: jsonb("product_identity_snapshot").$type<Record<string, unknown>>(),
+  productIdentitySnapshotHash: varchar("product_identity_snapshot_hash", { length: 64 }),
   deletionStatus: varchar("deletion_status", { length: 24 }).notNull().default("active"),
   deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "string" }),
   deletedBy: varchar("deleted_by", { length: 255 }),
@@ -130,6 +132,8 @@ export const productMediaIdentityAudits = pgTable("product_media_identity_audits
   reason: varchar("reason", { length: 1000 }).notNull(),
   previousIdentityStatus: varchar("previous_identity_status", { length: 20 }).notNull(),
   newIdentityStatus: varchar("new_identity_status", { length: 20 }).notNull(),
+  productIdentitySnapshot: jsonb("product_identity_snapshot").$type<Record<string, unknown>>(),
+  productIdentitySnapshotHash: varchar("product_identity_snapshot_hash", { length: 64 }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow()
 }, (table) => [
   index("product_media_identity_audits_asset_created_idx").on(table.assetId, table.createdAt.desc()),
