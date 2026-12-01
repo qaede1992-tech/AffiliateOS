@@ -11,11 +11,17 @@ const VERIFIED_BASES = new Set([
 ]);
 
 /** Product identity is an independent human review, never implied by a media license. */
-export const hasVerifiedProductIdentity = (asset: ProductMediaAsset): boolean =>
-  asset.identityStatus === "verified" &&
-  Boolean(asset.identityReviewedBy?.trim()) &&
-  Boolean(asset.identityReviewedAt) &&
-  Boolean(asset.identityReviewReason?.trim());
+export const hasVerifiedProductIdentity = (asset: ProductMediaAsset): boolean => {
+  if (
+    asset.identityStatus !== "verified" ||
+    !asset.identityReviewedBy?.trim() ||
+    !asset.identityReviewReason?.trim() ||
+    asset.identityReviewReason.trim().length < 20 ||
+    !asset.identityReviewedAt
+  ) return false;
+  const reviewedAt = Date.parse(asset.identityReviewedAt);
+  return Number.isFinite(reviewedAt) && reviewedAt <= Date.now();
+};
 
 export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
   // Product media must independently prove both legal usage rights and that
