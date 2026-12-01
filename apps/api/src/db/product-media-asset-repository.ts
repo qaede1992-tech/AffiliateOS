@@ -210,6 +210,11 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
   }
 
   async reviewIdentity(assetId: string, productId: string, review: ProductMediaIdentityReviewCommand): Promise<ProductMediaAsset | undefined> {
+    const actorId = review.actorId.trim();
+    const reason = review.reason.trim();
+    if (!actorId || actorId.length > 255 || review.actorRole !== "admin" || reason.length < 20 || reason.length > 1000) {
+      throw new Error("A valid administrator and a specific identity review reason of at least 20 characters are required.");
+    }
     return this.db.transaction(async (tx: DatabaseExecutor) => {
       const existingRows = await tx.select().from(productMediaAssets).where(and(
         eq(productMediaAssets.id, assetId),
