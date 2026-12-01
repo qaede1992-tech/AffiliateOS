@@ -1,6 +1,7 @@
 import type { MediaAsset } from "./media-asset.js";
 import type { PublicationOperation } from "./publication-operation.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "./product-media-ingestion.js";
+import { hashProductMediaIdentitySnapshot, isProductMediaIdentitySnapshot } from "./product-media-identity-snapshot.js";
 
 const VERIFIED_BASES = new Set([
   "explicit_permission",
@@ -17,10 +18,24 @@ export const hasVerifiedProductIdentity = (asset: ProductMediaAsset): boolean =>
     !asset.identityReviewedBy?.trim() ||
     !asset.identityReviewReason?.trim() ||
     asset.identityReviewReason.trim().length < 20 ||
-    !asset.identityReviewedAt
+    !asset.identityReviewedAt ||
+    !isProductMediaIdentitySnapshot(asset.productIdentitySnapshot) ||
+    !asset.productIdentitySnapshotHash
   ) return false;
   const reviewedAt = Date.parse(asset.identityReviewedAt);
-  return Number.isFinite(reviewedAt) && reviewedAt <= Date.now();
+  return Number.isFinite(reviewedAt) && reviewedAt <= Date.now() &&
+    hashProductMediaIdentitySnapshot(asset.productIdentitySnapshot) === asset.productIdentitySnapshotHash;
+};
+
+const hasCurrentProductIdentitySnapshot = async (
+  asset: ProductMediaAsset,
+  repository: ProductMediaAssetRepository
+): Promise<boolean> => {
+  if (!hasVerifiedProductIdentity(asset) || !repository.getCurrentProductIdentitySnapshot) return false;
+  const current = await repository.getCurrentProductIdentitySnapshot(asset.productId);
+  return Boolean(current &&
+    current.hash === asset.productIdentitySnapshotHash &&
+    JSON.stringify(current.snapshot) === JSON.stringify(asset.productIdentitySnapshot));
 };
 
 export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
@@ -141,7 +156,7 @@ export async function assertProductMediaRightsForPublication(
       linkedIds.has(asset.productId) && asset.sourceUrl === reference
     );
     if (matches.length === 0 && linkedIds.size === 0) continue;
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!)) {
+    if (matches.length !== 1 || (!hasCurrentVerifiedRights(matches[0]!) || !await hasCurrentProductIdentitySnapshot(matches[0]!, repository!))) {
       throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
     }
   }
