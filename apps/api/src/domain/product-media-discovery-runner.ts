@@ -39,6 +39,9 @@ export const isReviewableProductMediaCandidate = (
   candidate.identityStatus !== "rejected" &&
   candidate.identityScore >= MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE;
 
+const isLipstickOrganizerName = (name: string | null | undefined): boolean =>
+  Boolean(name && /\b(?:rak|holder|organizer|organiser|stand|storage|tray)\b.{0,40}\b(?:lipstick|makeup|cosmetic)\b|\b(?:lipstick|makeup|cosmetic)\b.{0,40}\b(?:rak|holder|organizer|organiser|stand|storage|tray)\b/i.test(name));
+
 const hasRecognizedProductCategoryInName = (name: string | null | undefined): boolean => {
   if (!name?.trim()) return false;
   const tokens = new Set(name.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "")
@@ -46,8 +49,7 @@ const hasRecognizedProductCategoryInName = (name: string | null | undefined): bo
   // Deliberately small allow-list: only clear product-type nouns that can
   // narrow a Commons fallback. Do not treat arbitrary descriptive names as
   // category evidence, which would broaden provider traffic for every SKU.
-  const lipstickOrganizer = /\b(?:rak|holder|organizer|organiser|stand|storage|tray)\b.{0,40}\b(?:lipstick|makeup|cosmetic)\b|\b(?:lipstick|makeup|cosmetic)\b.{0,40}\b(?:rak|holder|organizer|organiser|stand|storage|tray)\b/i.test(name);
-  return lipstickOrganizer || ["crisper", "tray", "basket", "air", "fryer"].some((token) => tokens.has(token));
+  return isLipstickOrganizerName(name) || ["crisper", "tray", "basket", "air", "fryer"].some((token) => tokens.has(token));
 };
 
 const TARGET_RAK_LIPSTICK_PRODUCT_ID = "225b1671-ee54-4bcb-ac32-e2bc0198c123";
@@ -61,7 +63,7 @@ export const getProductMediaDiscoveryStrategyVersion = (
   if (productId === TARGET_RAK_LIPSTICK_PRODUCT_ID && /\brak\b/i.test(name ?? "") && /\blipstick\b/i.test(name ?? "")) {
     return "shopee-rak-lipstick-v2";
   }
-  return hasRecognizedProductCategoryInName(name) ? "wikimedia-name-category-v3" : null;
+  return hasRecognizedProductCategoryInName(name) && !isLipstickOrganizerName(name) ? "wikimedia-name-category-v3" : null;
 };
 
 export const shouldSearchWikimediaVideoFallback = (
