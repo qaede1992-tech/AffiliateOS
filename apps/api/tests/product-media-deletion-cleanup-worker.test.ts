@@ -103,3 +103,38 @@ test("routes local-volume assets only to the local storage adapter", async () =>
   assert.equal(repo.completed.length, 1);
   assert.equal(repo.failed.length, 0);
 });
+
+
+test("stop waits for an active cleanup batch and prevents later triggers", async () => {
+  let releaseClaim!: () => void;
+  let claimStarted!: () => void;
+  const started = new Promise<void>((resolve) => { claimStarted = resolve; });
+  const gate = new Promise<void>((resolve) => { releaseClaim = resolve; });
+  let claimCount = 0;
+  const repo = {
+    claimDeletionCleanupBatch: async () => {
+      claimCount += 1;
+      claimStarted();
+      await gate;
+      return [];
+    },
+    completeDeletionCleanup: async () => true,
+    failDeletionCleanup: async () => true,
+    nextDeletionCleanupAt: async () => undefined
+  };
+  const worker = new ProductMediaDeletionCleanupWorker(repo, {});
+
+  const active = worker.trigger();
+  await started;
+  let stopped = false;
+  const stopping = worker.stop().then(() => { stopped = true; });
+  await Promise.resolve();
+  assert.equal(stopped, false);
+
+  releaseClaim();
+  await Promise.all([active, stopping]);
+  assert.equal(stopped, true);
+
+  await worker.trigger();
+  assert.equal(claimCount, 1);
+});
