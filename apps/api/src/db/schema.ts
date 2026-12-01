@@ -191,6 +191,8 @@ export const productMediaCandidates = pgTable("product_media_candidates", {
   reviewedBy: varchar("reviewed_by", { length: 255 }),
   reviewedAt: timestamp("reviewed_at", { withTimezone: true, mode: "string" }),
   reviewReason: varchar("review_reason", { length: 1000 }),
+  reviewedProductIdentitySnapshot: jsonb("reviewed_product_identity_snapshot").$type<ProductMediaIdentitySnapshot>(),
+  reviewedProductIdentitySnapshotHash: varchar("reviewed_product_identity_snapshot_hash", { length: 64 }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow()
 }, (table) => [
@@ -211,6 +213,8 @@ export const productMediaCandidateReviewAudits = pgTable("product_media_candidat
   reason: varchar("reason", { length: 1000 }).notNull(),
   previousStatus: varchar("previous_status", { length: 20 }).notNull(),
   newStatus: varchar("new_status", { length: 20 }).notNull(),
+  productIdentitySnapshot: jsonb("product_identity_snapshot").$type<ProductMediaIdentitySnapshot>(),
+  productIdentitySnapshotHash: varchar("product_identity_snapshot_hash", { length: 64 }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow()
 }, (table) => [
   index("product_media_candidate_review_audits_candidate_created_idx").on(table.candidateId, table.createdAt.desc()),
