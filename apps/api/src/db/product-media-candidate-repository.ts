@@ -95,6 +95,11 @@ export class DrizzleProductMediaCandidateRepository implements ProductMediaCandi
   }
 
   async review(candidateId: string, productId: string, command: ProductMediaCandidateReviewCommand): Promise<ProductMediaCandidateRecord | undefined> {
+    const actorId = command.actorId.trim();
+    const reason = command.reason.trim();
+    if (!actorId || actorId.length > 255 || command.actorRole !== "admin" || reason.length < 20 || reason.length > 1000) {
+      throw new Error("A valid administrator and a specific candidate identity review reason of at least 20 characters are required.");
+    }
     return this.db.transaction(async (tx: DatabaseExecutor) => {
       const rows = await tx.select().from(productMediaCandidates).where(and(
         eq(productMediaCandidates.id, candidateId),
@@ -125,9 +130,9 @@ export class DrizzleProductMediaCandidateRepository implements ProductMediaCandi
       }
       const updatedRows = await tx.update(productMediaCandidates).set({
         reviewStatus: nextStatus,
-        reviewedBy: command.actorId,
+        reviewedBy: actorId,
         reviewedAt,
-        reviewReason: command.reason,
+        reviewReason: reason,
         reviewedProductIdentitySnapshot: productIdentitySnapshot,
         reviewedProductIdentitySnapshotHash: productIdentitySnapshotHash,
         updatedAt: reviewedAt
@@ -142,10 +147,10 @@ export class DrizzleProductMediaCandidateRepository implements ProductMediaCandi
         id: randomUUID(),
         candidateId,
         productId,
-        actorId: command.actorId,
+        actorId,
         actorRole: command.actorRole,
         action: nextStatus === "approved" ? "approve" : "reject",
-        reason: command.reason,
+        reason,
         previousStatus: "pending",
         newStatus: nextStatus,
         productIdentitySnapshot,
