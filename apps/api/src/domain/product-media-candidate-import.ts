@@ -3,10 +3,11 @@ import type { AutonomousDecisionAuditReader } from "./autonomous-decision-audit.
 import type { PreMediaEligibilityRepository } from "./pre-media-eligibility.js";
 import { MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRecord, type ProductMediaCandidateRepository } from "./product-media-candidate.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository, ProductMediaIngestionService } from "./product-media-ingestion.js";
+import { hashProductMediaIdentitySnapshot, isProductMediaIdentitySnapshot } from "./product-media-identity-snapshot.js";
 
 export class ProductMediaCandidateImportError extends Error {
   constructor(
-    readonly code: "CANDIDATE_NOT_FOUND" | "CANDIDATE_NOT_APPROVED" | "PRODUCT_NOT_ELIGIBLE" | "PRODUCT_NOT_RECENTLY_SELECTED" | "AFFILIATE_OFFER_UNAVAILABLE" | "MEDIA_ASSET_RIGHTS_REVOKED" | "MEDIA_ASSET_IDENTITY_REJECTED" | "MEDIA_IMPORT_FAILED",
+    readonly code: "CANDIDATE_NOT_FOUND" | "CANDIDATE_NOT_APPROVED" | "PRODUCT_NOT_ELIGIBLE" | "PRODUCT_NOT_RECENTLY_SELECTED" | "AFFILIATE_OFFER_UNAVAILABLE" | "MEDIA_ASSET_RIGHTS_REVOKED" | "MEDIA_ASSET_IDENTITY_REJECTED" | "MEDIA_CANDIDATE_IDENTITY_SNAPSHOT_MISSING" | "MEDIA_IMPORT_FAILED",
     message: string,
     readonly statusCode: number
   ) {
