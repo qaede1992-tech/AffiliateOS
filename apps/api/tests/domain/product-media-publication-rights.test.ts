@@ -49,6 +49,24 @@ test("allows product-scoped media only when the exact stored object has verified
   await assert.doesNotReject(assertProductMediaRightsForPublication([media], [productId], repository(verified)));
 });
 
+test("blocks product media with invalid or incomplete identity review evidence", async () => {
+  const invalidIdentityAssets: ProductMediaAsset[] = [
+    { ...verified, identityStatus: "pending" },
+    { ...verified, identityStatus: "not_required" },
+    { ...verified, identityStatus: "rejected" },
+    { ...verified, identityReviewedBy: "   " },
+    { ...verified, identityReviewedAt: "not-a-date" },
+    { ...verified, identityReviewedAt: new Date(Date.now() + 60_000).toISOString() },
+    { ...verified, identityReviewReason: "looks similar" }
+  ];
+  for (const asset of invalidIdentityAssets) {
+    await assert.rejects(
+      assertProductMediaRightsForPublication([media], [productId], repository(asset)),
+      /rights are missing, ambiguous, unverified, or revoked/
+    );
+  }
+});
+
 test("blocks product media when the rights repository is unavailable", async () => {
   await assert.rejects(
     assertProductMediaRightsForPublication([media], [productId]),
