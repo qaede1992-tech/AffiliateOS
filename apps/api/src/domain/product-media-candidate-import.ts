@@ -7,7 +7,7 @@ import { hashProductMediaIdentitySnapshot, isProductMediaIdentitySnapshot } from
 
 export class ProductMediaCandidateImportError extends Error {
   constructor(
-    readonly code: "CANDIDATE_NOT_FOUND" | "CANDIDATE_NOT_APPROVED" | "PRODUCT_NOT_ELIGIBLE" | "PRODUCT_NOT_RECENTLY_SELECTED" | "AFFILIATE_OFFER_UNAVAILABLE" | "MEDIA_ASSET_RIGHTS_REVOKED" | "MEDIA_ASSET_IDENTITY_REJECTED" | "MEDIA_CANDIDATE_IDENTITY_SNAPSHOT_MISSING" | "MEDIA_IMPORT_FAILED",
+    readonly code: "CANDIDATE_NOT_FOUND" | "CANDIDATE_NOT_APPROVED" | "PRODUCT_NOT_ELIGIBLE" | "PRODUCT_NOT_RECENTLY_SELECTED" | "AFFILIATE_OFFER_UNAVAILABLE" | "MEDIA_ASSET_RIGHTS_REVOKED" | "MEDIA_ASSET_IDENTITY_REJECTED" | "MEDIA_CANDIDATE_IDENTITY_SNAPSHOT_MISSING" | "MEDIA_CANDIDATE_IDENTITY_STALE" | "MEDIA_IMPORT_FAILED",
     message: string,
     readonly statusCode: number
   ) {
@@ -163,13 +163,25 @@ export class ProductMediaCandidateImportService {
           503
         );
       }
-      const reviewed = await reviewIdentity.call(assets, asset.id, productId, {
-        status: "verified",
-        actorId: candidate.reviewedBy!,
-        actorRole: "admin",
-        reason: candidate.reviewReason!,
-        expectedProductIdentitySnapshotHash: candidate.reviewedProductIdentitySnapshotHash!
-      });
+      let reviewed: ProductMediaAsset | undefined;
+      try {
+        reviewed = await reviewIdentity.call(assets, asset.id, productId, {
+          status: "verified",
+          actorId: candidate.reviewedBy!,
+          actorRole: "admin",
+          reason: candidate.reviewReason!,
+          expectedProductIdentitySnapshotHash: candidate.reviewedProductIdentitySnapshotHash!
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("Product identity changed after candidate approval")) {
+          throw new ProductMediaCandidateImportError(
+            "MEDIA_CANDIDATE_IDENTITY_STALE",
+            "Product identity changed after this candidate was approved. Review the candidate again before importing its media.",
+            409
+          );
+        }
+        throw error;
+      }
       const reviewedAt = reviewed?.identityReviewedAt ? Date.parse(reviewed.identityReviewedAt) : Number.NaN;
       if (!reviewed || reviewed.identityStatus !== "verified" ||
           !reviewed.identityReviewedBy?.trim() || !Number.isFinite(reviewedAt) || reviewedAt > Date.now() ||
