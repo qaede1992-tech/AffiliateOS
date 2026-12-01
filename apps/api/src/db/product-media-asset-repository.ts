@@ -250,9 +250,9 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
       const reviewedAt = new Date().toISOString();
       const updatedRows = await tx.update(productMediaAssets).set({
         identityStatus: review.status,
-        identityReviewedBy: review.actorId,
+        identityReviewedBy: actorId,
         identityReviewedAt: reviewedAt,
-        identityReviewReason: review.reason,
+        identityReviewReason: reason,
         productIdentitySnapshot,
         productIdentitySnapshotHash
       }).where(and(
@@ -267,10 +267,10 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
         id: randomUUID(),
         assetId,
         productId,
-        actorId: review.actorId,
+        actorId,
         actorRole: review.actorRole,
         action: review.status === "verified" ? "verify" : "reject",
-        reason: review.reason,
+        reason,
         previousIdentityStatus: existing.identityStatus,
         newIdentityStatus: updated.identityStatus,
         productIdentitySnapshot,
