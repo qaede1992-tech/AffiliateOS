@@ -74,7 +74,9 @@ test("blocks product media with invalid or incomplete identity review evidence",
     { ...verified, identityReviewedBy: "   " },
     { ...verified, identityReviewedAt: "not-a-date" },
     { ...verified, identityReviewedAt: new Date(Date.now() + 60_000).toISOString() },
-    { ...verified, identityReviewReason: "looks similar" }
+    { ...verified, identityReviewReason: "looks similar" },
+    { ...verified, productIdentitySnapshot: null, productIdentitySnapshotHash: null },
+    { ...verified, productIdentitySnapshotHash: "f".repeat(64) }
   ];
   for (const asset of invalidIdentityAssets) {
     await assert.rejects(
@@ -82,6 +84,19 @@ test("blocks product media with invalid or incomplete identity review evidence",
       /rights are missing, ambiguous, unverified, or revoked/
     );
   }
+});
+
+test("uses a canonical hash regardless of JSON object key order", async () => {
+  const reordered = {
+    variant: null,
+    sku: null,
+    model: "TOP006",
+    brand: null,
+    externalProductId: "TOP006",
+    productName: "Test product",
+    version: 1 as const
+  };
+  assert.equal(hashProductMediaIdentitySnapshot(reordered), hashProductMediaIdentitySnapshot(identitySnapshot));
 });
 
 test("blocks product media when the current product identity differs from the reviewed snapshot", async () => {
