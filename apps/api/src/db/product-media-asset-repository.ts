@@ -139,7 +139,8 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
     return this.db.transaction(async (tx: DatabaseExecutor) => {
       const existingRows = await tx.select().from(productMediaAssets).where(and(
         eq(productMediaAssets.id, assetId),
-        eq(productMediaAssets.productId, productId)
+        eq(productMediaAssets.productId, productId),
+        eq(productMediaAssets.deletionStatus, "active")
       )).limit(1).for("update");
       const existing = existingRows[0];
       if (!existing) return undefined;
@@ -161,7 +162,8 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
 
       const updatedRows = await tx.update(productMediaAssets).set(rightsUpdate).where(and(
         eq(productMediaAssets.id, assetId),
-        eq(productMediaAssets.productId, productId)
+        eq(productMediaAssets.productId, productId),
+        eq(productMediaAssets.deletionStatus, "active")
       )).returning();
       const updated = updatedRows[0];
       if (!updated) return undefined;
