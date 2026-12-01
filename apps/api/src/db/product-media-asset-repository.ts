@@ -215,7 +215,9 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
       )).limit(1).for("update");
       const existing = existingRows[0];
       if (!existing) return undefined;
-      if (existing.sourceProvider !== "openai" || !existing.sourceUrl.startsWith("generated:openai-image-edit:")) return undefined;
+      // Identity is a publication gate for every product-scoped asset, not only AI-edited derivatives.
+      // Catalog-imported assets receive their initial audited decision from the approved candidate;
+      // admins may also review any asset directly through this route.
 
       const reviewedAt = new Date().toISOString();
       const updatedRows = await tx.update(productMediaAssets).set({
