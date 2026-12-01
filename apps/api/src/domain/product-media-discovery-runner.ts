@@ -46,7 +46,7 @@ const hasRecognizedProductCategoryInName = (name: string | null | undefined): bo
   // Deliberately small allow-list: only clear product-type nouns that can
   // narrow a Commons fallback. Do not treat arbitrary descriptive names as
   // category evidence, which would broaden provider traffic for every SKU.
-  const lipstickOrganizer = /\\b(?:rak|holder|organizer|organiser|stand|storage|tray)\\b.{0,40}\\b(?:lipstick|makeup|cosmetic)\\b|\\b(?:lipstick|makeup|cosmetic)\\b.{0,40}\\b(?:rak|holder|organizer|organiser|stand|storage|tray)\\b/i.test(name);
+  const lipstickOrganizer = /\b(?:rak|holder|organizer|organiser|stand|storage|tray)\b.{0,40}\b(?:lipstick|makeup|cosmetic)\b|\b(?:lipstick|makeup|cosmetic)\b.{0,40}\b(?:rak|holder|organizer|organiser|stand|storage|tray)\b/i.test(name);
   return lipstickOrganizer || ["crisper", "tray", "basket", "air", "fryer"].some((token) => tokens.has(token));
 };
 
