@@ -57,6 +57,7 @@ function makeService(overrides: {
   preMediaEvidence?: { id: string; cycleId: string; productId: string; marketplaceId: string; offerId?: string; eligible: boolean; score: number; policy: Record<string, unknown>; reasons: string[]; createdAt: string };
 } = {}) {
   let ingestionCalls = 0;
+  let identityReviewCalls = 0;
   let productLookups = 0;
   let offerLookups = 0;
   let ingestedCandidate: { kind: "image" | "video"; url: string } | undefined;
@@ -67,7 +68,19 @@ function makeService(overrides: {
       findBySourceCandidateId: async () => existing,
       findByProductAndHash: async () => undefined,
       listByProduct: async () => [],
-      save: async (value: ProductMediaAsset) => value
+      save: async (value: ProductMediaAsset) => value,
+      reviewIdentity: async (assetId: string, requestedProductId: string, review: { status: "verified" | "rejected"; actorId: string; actorRole: "admin"; reason: string }) => {
+        if (!existing || requestedProductId !== productId || existing.id !== assetId) return undefined;
+        identityReviewCalls++;
+        existing = {
+          ...existing,
+          identityStatus: review.status,
+          identityReviewedBy: review.actorId,
+          identityReviewedAt: now.toISOString(),
+          identityReviewReason: review.reason
+        };
+        return existing;
+      }
     },
     ingestion: {
       ingest: async (input: { candidates: Array<{ kind: "image" | "video"; url: string }> }) => {
@@ -105,17 +118,21 @@ function makeService(overrides: {
     },
     now: () => now
   });
-  return { service, ingestionCalls: () => ingestionCalls, ingestedCandidate: () => ingestedCandidate, productLookups: () => productLookups, offerLookups: () => offerLookups };
+  return { service, ingestionCalls: () => ingestionCalls, identityReviewCalls: () => identityReviewCalls, ingestedCandidate: () => ingestedCandidate, productLookups: () => productLookups, offerLookups: () => offerLookups };
 }
 
 test("imports only an approved candidate for a recently selected active product", async () => {
-  const { service, ingestionCalls, productLookups, offerLookups } = makeService();
+  const { service, ingestionCalls, identityReviewCalls, productLookups, offerLookups } = makeService();
   const result = await service.importApprovedCandidate(productId, candidateId);
   assert.equal(productLookups(), 1, "candidate import should fetch only its product by id");
   assert.equal(offerLookups(), 1, "candidate import should fetch only the eligible offer by id");
   assert.equal(ingestionCalls(), 1);
   assert.equal(result.asset.sourceCandidateId, candidateId);
   assert.equal(result.asset.rightsStatus, "unverified");
+  assert.equal(result.asset.identityStatus, "verified");
+  assert.equal(result.asset.identityReviewedBy, "admin-1");
+  assert.equal(result.asset.identityReviewReason, "Identity reviewed");
+  assert.equal(identityReviewCalls(), 1);
   assert.equal(result.alreadyImported, false);
 });
 
@@ -140,11 +157,23 @@ test("rejects an inactive or unavailable affiliate offer", async () => {
   assert.equal(ingestionCalls(), 0);
 });
 
-test("returns an existing source-linked asset without downloading it again", async () => {
-  const { service, ingestionCalls } = makeService({ existingAsset: asset });
+test("returns an existing source-linked asset without downloading it again and repairs its audited identity binding", async () => {
+  const { service, ingestionCalls, identityReviewCalls } = makeService({ existingAsset: asset });
   const result = await service.importApprovedCandidate(productId, candidateId);
   assert.equal(result.alreadyImported, true);
   assert.equal(result.asset.id, asset.id);
+  assert.equal(result.asset.identityStatus, "verified");
+  assert.equal(result.asset.identityReviewedBy, "admin-1");
+  assert.equal(identityReviewCalls(), 1);
+  assert.equal(ingestionCalls(), 0);
+});
+
+test("does not overwrite an explicit product identity rejection when importing an approved candidate", async () => {
+  const rejectedAsset = { ...asset, identityStatus: "rejected" as const };
+  const { service, ingestionCalls, identityReviewCalls } = makeService({ existingAsset: rejectedAsset });
+  await assert.rejects(() => service.importApprovedCandidate(productId, candidateId),
+    (error: unknown) => error instanceof ProductMediaCandidateImportError && error.code === "MEDIA_ASSET_IDENTITY_REJECTED");
+  assert.equal(identityReviewCalls(), 0);
   assert.equal(ingestionCalls(), 0);
 });
 
