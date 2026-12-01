@@ -145,11 +145,11 @@ export class ProductMediaCandidateImportService {
         );
       }
       const identityReviewedAt = asset.identityReviewedAt ? Date.parse(asset.identityReviewedAt) : Number.NaN;
+      const identityReviewReason = asset.identityReviewReason?.trim() ?? "";
       const identityAlreadyVerified = asset.identityStatus === "verified" &&
         Boolean(asset.identityReviewedBy?.trim()) &&
         Number.isFinite(identityReviewedAt) && identityReviewedAt <= Date.now() &&
-        Boolean(asset.identityReviewReason?.trim()) &&
-        asset.identityReviewReason.trim().length >= 20 &&
+        identityReviewReason.length >= 20 &&
         isProductMediaIdentitySnapshot(asset.productIdentitySnapshot) &&
         Boolean(asset.productIdentitySnapshotHash) &&
         hashProductMediaIdentitySnapshot(asset.productIdentitySnapshot) === asset.productIdentitySnapshotHash;
