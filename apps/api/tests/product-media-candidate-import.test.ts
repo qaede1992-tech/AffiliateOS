@@ -4,6 +4,7 @@ import type { AffiliateOffer, Product } from "@affiliateos/shared";
 import type { ProductMediaAsset } from "../src/domain/product-media-ingestion.js";
 import type { ProductMediaCandidateRecord } from "../src/domain/product-media-candidate.js";
 import { ProductMediaCandidateImportError, ProductMediaCandidateImportService } from "../src/domain/product-media-candidate-import.js";
+import { hashProductMediaIdentitySnapshot } from "../src/domain/product-media-identity-snapshot.js";
 
 const productId = "11111111-1111-4111-8111-111111111111";
 const candidateId = "22222222-2222-4222-8222-222222222222";
@@ -35,6 +36,7 @@ const offer: AffiliateOffer = {
   affiliateLinkStatus: "active", status: "active", createdAt: now.toISOString(), updatedAt: now.toISOString()
 };
 
+const productIdentitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
 const asset: ProductMediaAsset = {
   id: "66666666-6666-4666-8666-666666666666", productId, kind: "image",
   bucket: "product-media", objectKey: `products/${productId}/sample.jpg`, mimeType: "image/jpeg",
@@ -77,7 +79,9 @@ function makeService(overrides: {
           identityStatus: review.status,
           identityReviewedBy: review.actorId,
           identityReviewedAt: now.toISOString(),
-          identityReviewReason: review.reason
+          identityReviewReason: review.reason,
+          productIdentitySnapshot,
+          productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(productIdentitySnapshot)
         };
         return existing;
       }
