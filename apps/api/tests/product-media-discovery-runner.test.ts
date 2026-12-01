@@ -15,7 +15,8 @@ test("Shopee catalog discovery never fetches the Shopee product page and saves l
     id: "225b1671-ee54-4bcb-ac32-e2bc0198c123",
     name: "Rak Lipstick",
     productUrl: "https://shopee.co.id/product/123/456",
-    imageUrl: null,
+    // Shopee-owned CDN media is not downloaded; it must not suppress external catalog discovery.
+    imageUrl: "https://down-id.img.susercontent.com/file/unauthorized-example.jpg",
     videoUrl: null,
     category: null,
     status: "active",
@@ -76,6 +77,7 @@ test("Shopee catalog discovery never fetches the Shopee product page and saves l
   assert.equal(saved[0]?.rightsStatus, "unverified");
   assert.equal(saved[0]?.identityStatus, "review_required");
   assert.ok(result.skipped.some((item) => item.reason.includes("Shopee product-page media extraction is disabled")));
+  assert.ok(result.skipped.some((item) => item.reason.includes("Shopee-hosted media is not fetched automatically")));
 });
 
 
