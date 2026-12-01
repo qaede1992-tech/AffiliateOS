@@ -3,6 +3,7 @@ import test from "node:test";
 import type { MediaAsset } from "../../src/domain/media-asset.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "../../src/domain/product-media-ingestion.js";
 import { assertProductMediaRightsForPublication } from "../../src/domain/product-media-publication-rights.js";
+import { hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
 
 const productId = "33333333-3333-4333-8333-333333333333";
 const media: MediaAsset = {
@@ -15,6 +16,15 @@ const media: MediaAsset = {
   byteSize: 123,
   createdAt: "2026-11-02T00:00:00.000Z",
   updatedAt: "2026-11-02T00:00:00.000Z"
+};
+const identitySnapshot = {
+  version: 1 as const,
+  productName: "Test product",
+  externalProductId: "TOP006",
+  brand: null,
+  model: "TOP006",
+  sku: null,
+  variant: null
 };
 const verified: ProductMediaAsset = {
   id: "44444444-4444-4444-8444-444444444444",
@@ -35,6 +45,8 @@ const verified: ProductMediaAsset = {
   identityReviewedBy: "test-reviewer",
   identityReviewedAt: "2026-11-03T00:00:00.000Z",
   identityReviewReason: "Fixture product identity checked against the linked listing.",
+  productIdentitySnapshot: identitySnapshot,
+  productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot),
   createdAt: "2026-11-02T00:00:00.000Z"
 };
 
@@ -42,6 +54,11 @@ const repository = (...assets: ProductMediaAsset[]): ProductMediaAssetRepository
   async findByProductAndHash() { return undefined; },
   async listByProduct(id) { return assets.filter((asset) => asset.productId === id); },
   async listByProducts(ids) { return assets.filter((asset) => ids.includes(asset.productId)); },
+  async getCurrentProductIdentitySnapshot(id) {
+    const asset = assets.find((item) => item.productId === id);
+    if (!asset?.productIdentitySnapshot || !asset.productIdentitySnapshotHash) return undefined;
+    return { snapshot: asset.productIdentitySnapshot, hash: asset.productIdentitySnapshotHash };
+  },
   async save(asset) { return asset; }
 });
 
@@ -65,6 +82,20 @@ test("blocks product media with invalid or incomplete identity review evidence",
       /rights are missing, ambiguous, unverified, or revoked/
     );
   }
+});
+
+test("blocks product media when the current product identity differs from the reviewed snapshot", async () => {
+  const staleRepository = {
+    ...repository(verified),
+    async getCurrentProductIdentitySnapshot() {
+      const changed = { ...identitySnapshot, variant: "different variant" };
+      return { snapshot: changed, hash: hashProductMediaIdentitySnapshot(changed) };
+    }
+  } as ProductMediaAssetRepository;
+  await assert.rejects(
+    assertProductMediaRightsForPublication([media], [productId], staleRepository),
+    /rights are missing, ambiguous, unverified, or revoked/
+  );
 });
 
 test("blocks product media when the rights repository is unavailable", async () => {
