@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { buildProductMediaIdentitySnapshot, hashProductMediaIdentitySnapshot } from "../domain/product-media-identity-snapshot.js";
 import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { ProductMediaDeletionBlockedError } from "../domain/product-media-ingestion.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository, ProductMediaRightsAudit, ProductMediaRightsReviewCommand, ProductMediaIdentityAudit, ProductMediaIdentityReviewCommand, ProductMediaDeletionRequestCommand } from "../domain/product-media-ingestion.js";
-import { mediaAssets, productMediaAssets, productMediaRightsAudits, productMediaIdentityAudits, productMediaDeletionAudits, publicationDispatchReservations } from "./schema.js";
+import { mediaAssets, products, productMediaAssets, productMediaRightsAudits, productMediaIdentityAudits, productMediaDeletionAudits, publicationDispatchReservations } from "./schema.js";
 import { validateProductMediaRightsEvidenceBinding } from "../domain/product-media-rights-evidence-binding.js";
 
 type DatabaseExecutor = any;
@@ -44,6 +45,8 @@ const toAsset = (row: typeof productMediaAssets.$inferSelect): ProductMediaAsset
   identityReviewedBy: row.identityReviewedBy,
   identityReviewedAt: row.identityReviewedAt,
   identityReviewReason: row.identityReviewReason,
+  productIdentitySnapshot: row.productIdentitySnapshot as ProductMediaAsset["productIdentitySnapshot"],
+  productIdentitySnapshotHash: row.productIdentitySnapshotHash,
   deletionStatus: row.deletionStatus as ProductMediaAsset["deletionStatus"],
   deletedAt: row.deletedAt,
   deletedBy: row.deletedBy,
@@ -223,6 +226,23 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
       )).limit(1).for("update");
       const existing = existingRows[0];
       if (!existing) return undefined;
+      const productRows = await tx.select({
+        name: products.name,
+        externalProductId: products.externalProductId,
+        discoverySignals: products.discoverySignals
+      }).from(products).where(eq(products.id, productId)).limit(1);
+      const product = productRows[0];
+      if (!product) return undefined;
+      const productIdentitySnapshot = review.status === "verified"
+        ? buildProductMediaIdentitySnapshot({
+            productName: product.name,
+            externalProductId: product.externalProductId,
+            discoverySignals: product.discoverySignals
+          })
+        : null;
+      const productIdentitySnapshotHash = productIdentitySnapshot
+        ? hashProductMediaIdentitySnapshot(productIdentitySnapshot)
+        : null;
       // Identity is a publication gate for every product-scoped asset, not only AI-edited derivatives.
       // Catalog-imported assets receive their initial audited decision from the approved candidate;
       // admins may also review any asset directly through this route.
@@ -232,7 +252,9 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
         identityStatus: review.status,
         identityReviewedBy: review.actorId,
         identityReviewedAt: reviewedAt,
-        identityReviewReason: review.reason
+        identityReviewReason: review.reason,
+        productIdentitySnapshot,
+        productIdentitySnapshotHash
       }).where(and(
         eq(productMediaAssets.id, assetId),
         eq(productMediaAssets.productId, productId),
@@ -251,10 +273,28 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
         reason: review.reason,
         previousIdentityStatus: existing.identityStatus,
         newIdentityStatus: updated.identityStatus,
+        productIdentitySnapshot,
+        productIdentitySnapshotHash,
         createdAt: reviewedAt
       });
       return toAsset(updated);
     });
+  }
+
+  async getCurrentProductIdentitySnapshot(productId: string) {
+    const rows = await this.db.select({
+      name: products.name,
+      externalProductId: products.externalProductId,
+      discoverySignals: products.discoverySignals
+    }).from(products).where(eq(products.id, productId)).limit(1);
+    const product = rows[0];
+    if (!product) return undefined;
+    const snapshot = buildProductMediaIdentitySnapshot({
+      productName: product.name,
+      externalProductId: product.externalProductId,
+      discoverySignals: product.discoverySignals
+    });
+    return { snapshot, hash: hashProductMediaIdentitySnapshot(snapshot) };
   }
 
   async listIdentityAudits(productId: string, assetId: string): Promise<ProductMediaIdentityAudit[]> {
@@ -272,6 +312,8 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
       reason: row.reason,
       previousIdentityStatus: row.previousIdentityStatus,
       newIdentityStatus: row.newIdentityStatus,
+      productIdentitySnapshot: row.productIdentitySnapshot as ProductMediaIdentityAudit["productIdentitySnapshot"],
+      productIdentitySnapshotHash: row.productIdentitySnapshotHash,
       createdAt: row.createdAt
     }));
   }
