@@ -8,7 +8,7 @@ import type { ScoredOpportunity } from "./opportunity-scoring.js";
 import type { AutonomousRunService } from "./autonomous-run-service.js";
 import type { MediaAssetRepository } from "./media-asset.js";
 import type { ProductMediaAssetRepository } from "./product-media-ingestion.js";
-import { hasCurrentVerifiedRights } from "./product-media-publication-rights.js";
+import { hasCurrentVerifiedRights, hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
 
 export type CampaignOrchestratorInput = {
   opportunity: ScoredOpportunity;
@@ -115,8 +115,14 @@ export class CampaignOrchestrator {
         throw new Error("Product media rights repository is required before autonomous social campaign creation.");
       }
       const storedProductMedia = await this.productMediaAssets.listByProduct(liveProduct.id);
-      if (!storedProductMedia.some((asset) => asset.kind === "video" && hasCurrentVerifiedRights(asset))) {
-        throw new Error("A stored, validated product video is required before autonomous social campaign creation.");
+      const verifiedVideos = storedProductMedia.filter((asset) =>
+        asset.kind === "video" && hasCurrentVerifiedRights(asset) && hasSnapshotBoundProductIdentity(asset)
+      );
+      const currentIdentity = verifiedVideos.length > 0 && this.productMediaAssets.getCurrentProductIdentitySnapshot
+        ? await this.productMediaAssets.getCurrentProductIdentitySnapshot(liveProduct.id)
+        : undefined;
+      if (!currentIdentity || !verifiedVideos.some((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)) {
+        throw new Error("A stored product video with current verified identity and rights is required before autonomous social campaign creation.");
       }
     }
     if (input.scheduledAt && !this.distribution) throw new Error("Campaign orchestration requires a distribution engine when scheduledAt is provided.");
@@ -286,8 +292,16 @@ export class CampaignOrchestrator {
 
     if (this.productMediaAssets) {
       const productAssets = await this.productMediaAssets.listByProduct(product.id);
-      // Never attach an asset that the final publisher rights gate will reject.
-      const publishableAssets = productAssets.filter(hasCurrentVerifiedRights);
+      // Never attach an asset whose reviewed product identity is missing or stale.
+      const snapshotBoundAssets = productAssets.filter((asset) =>
+        hasCurrentVerifiedRights(asset) && hasSnapshotBoundProductIdentity(asset)
+      );
+      const currentIdentity = snapshotBoundAssets.length > 0 && this.productMediaAssets.getCurrentProductIdentitySnapshot
+        ? await this.productMediaAssets.getCurrentProductIdentitySnapshot(product.id)
+        : undefined;
+      const publishableAssets = currentIdentity
+        ? snapshotBoundAssets.filter((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)
+        : [];
       const preferredKind = publishableAssets.some((asset) => asset.kind === "video") ? "video" : "image";
       const stored = publishableAssets.find((asset) => asset.kind === preferredKind);
       if (stored && this.mediaAssets) {
