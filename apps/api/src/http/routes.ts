@@ -21,7 +21,7 @@ import { ProductIllustrativeImageGenerationError } from "../domain/product-illus
 import { parseShopeeAffiliateCsv } from "../domain/shopee-affiliate-csv.js";
 import { Readable } from "node:stream";
 import { evaluateProductMediaAssetReadiness } from "../domain/media-readiness-evaluator.js";
-import { hasCurrentVerifiedRights } from "../domain/product-media-publication-rights.js";
+import { hasCurrentVerifiedRights, hasSnapshotBoundProductIdentity } from "../domain/product-media-publication-rights.js";
 import { IllustrativeProductVideoPreviewError } from "../domain/illustrative-product-video-preview.js";
 const list = <T>(data: T[]): ListResponse<T> => ({ data });
 const toPublicHttpsMediaUrl = (value?: string): string | undefined => {
@@ -431,7 +431,7 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
       : undefined;
     const assets = mediaRepository && currentIdentity
       ? (await mediaRepository.listByProduct(input.product.id)).filter((asset) =>
-          hasCurrentVerifiedRights(asset) && asset.productIdentitySnapshotHash === currentIdentity.hash
+          hasCurrentVerifiedRights(asset) && hasSnapshotBoundProductIdentity(asset) && asset.productIdentitySnapshotHash === currentIdentity.hash
         )
       : [];
     const platformScores = (["instagram", "tiktok"] as const).map((platform) => {
@@ -608,7 +608,8 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
       );
       if (matchingAssets.length !== 1) return undefined;
       const asset = matchingAssets[0];
-      if (!asset || asset.kind !== kind || !hasCurrentVerifiedRights(asset) ||
+      if (!asset || asset.kind !== kind || !hasCurrentVerifiedRights(asset) || !hasSnapshotBoundProductIdentity(asset) ||
+          !currentIdentityByProduct.get(product.id) ||
           currentIdentityByProduct.get(product.id) !== asset.productIdentitySnapshotHash) return undefined;
       if (asset.identityStatus !== "not_required" && asset.identityStatus !== "verified") return undefined;
       return safeUrl;
