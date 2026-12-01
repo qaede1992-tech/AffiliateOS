@@ -62,5 +62,7 @@ export interface ProductMediaCandidateReviewAudit {
   reason: string;
   previousStatus: "pending";
   newStatus: "approved" | "rejected";
+  productIdentitySnapshot?: ProductMediaIdentitySnapshot | null;
+  productIdentitySnapshotHash?: string | null;
   createdAt: string;
 }
