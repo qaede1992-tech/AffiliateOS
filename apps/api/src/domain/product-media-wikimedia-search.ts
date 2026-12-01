@@ -170,14 +170,22 @@ const WIKIMEDIA_LISTING_NOISE = new Set([
 ]);
 
 const meaningfulWikimediaTitleTokens = (value: string): string[] => {
-  const tokens = value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+  const tokens = value.normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
     .toLowerCase().match(/[a-z0-9]+/g) ?? [];
-  return [...new Set(tokens.filter((token) =>
+  const meaningful = [...new Set(tokens.filter((token) =>
     !WIKIMEDIA_LISTING_NOISE.has(token) &&
-    !/^\d+(?:in\d+)?$/i.test(token) &&
-    !/^\d+pcs$/i.test(token) &&
-    !/^\d+(?:kg|g|mg|ml|l|cm|mm|inch|inches|w|v|mah)$/i.test(token)
-  ))].slice(0, 5);
+    !/^\\d+(?:in\\d+)?$/i.test(token) &&
+    !/^\\d+pcs$/i.test(token) &&
+    !/^\\d+(?:kg|g|mg|ml|l|cm|mm|inch|inches|w|v|mah)$/i.test(token)
+  ))];
+  // Keep compact model-like codes even when they occur at the end of a long
+  // marketplace title. They improve query precision but do not prove identity.
+  const modelLike = meaningful.filter((token) =>
+    /^[a-z]{1,8}\\d{2,}[a-z0-9]*$/i.test(token) ||
+    /^\\d{2,}[a-z]{1,8}[a-z0-9]*$/i.test(token)
+  );
+  const descriptive = meaningful.filter((token) => !modelLike.includes(token)).slice(0, 5);
+  return [...new Set([...descriptive, ...modelLike])].slice(0, 8);
 };
 
 /** Build a small number of identity-bearing Commons queries without marketplace listing noise. */
