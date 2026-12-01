@@ -17,6 +17,8 @@ const product: Product = {
   status: "active", createdAt: now.toISOString(), updatedAt: now.toISOString()
 };
 
+const productIdentitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
+
 const candidate: ProductMediaCandidateRecord = {
   id: candidateId, productId, provider: "wikimedia_commons", candidateHash: "a".repeat(64),
   query: "sample product", title: "Sample image", mediaKind: "image", imageUrl: "https://upload.wikimedia.org/sample.jpg", videoUrl: null,
@@ -26,6 +28,8 @@ const candidate: ProductMediaCandidateRecord = {
   sourcePublisher: "Wikimedia Commons", identityScore: 90, identityStatus: "strong_match",
   identityReasons: ["Product identity matches"], reviewStatus: "approved", rightsStatus: "unverified",
   reviewedBy: "admin-1", reviewedAt: now.toISOString(), reviewReason: "Identity reviewed against exact product listing.",
+  reviewedProductIdentitySnapshot: productIdentitySnapshot,
+  reviewedProductIdentitySnapshotHash: hashProductMediaIdentitySnapshot(productIdentitySnapshot),
   createdAt: now.toISOString(), updatedAt: now.toISOString()
 };
 
@@ -36,7 +40,6 @@ const offer: AffiliateOffer = {
   affiliateLinkStatus: "active", status: "active", createdAt: now.toISOString(), updatedAt: now.toISOString()
 };
 
-const productIdentitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
 const asset: ProductMediaAsset = {
   id: "66666666-6666-4666-8666-666666666666", productId, kind: "image",
   bucket: "product-media", objectKey: `products/${productId}/sample.jpg`, mimeType: "image/jpeg",
@@ -71,8 +74,9 @@ function makeService(overrides: {
       findByProductAndHash: async () => undefined,
       listByProduct: async () => [],
       save: async (value: ProductMediaAsset) => value,
-      reviewIdentity: async (assetId: string, requestedProductId: string, review: { status: "verified" | "rejected"; actorId: string; actorRole: "admin"; reason: string }) => {
+      reviewIdentity: async (assetId: string, requestedProductId: string, review: { status: "verified" | "rejected"; actorId: string; actorRole: "admin"; reason: string; expectedProductIdentitySnapshotHash?: string }) => {
         if (!existing || requestedProductId !== productId || existing.id !== assetId) return undefined;
+        assert.equal(review.expectedProductIdentitySnapshotHash, candidate.reviewedProductIdentitySnapshotHash);
         identityReviewCalls++;
         existing = {
           ...existing,
