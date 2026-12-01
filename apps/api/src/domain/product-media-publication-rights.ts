@@ -34,8 +34,7 @@ const hasCurrentProductIdentitySnapshot = async (
   if (!hasVerifiedProductIdentity(asset) || !repository.getCurrentProductIdentitySnapshot) return false;
   const current = await repository.getCurrentProductIdentitySnapshot(asset.productId);
   return Boolean(current &&
-    current.hash === asset.productIdentitySnapshotHash &&
-    JSON.stringify(current.snapshot) === JSON.stringify(asset.productIdentitySnapshot));
+    current.hash === asset.productIdentitySnapshotHash);
 };
 
 export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
