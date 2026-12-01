@@ -139,7 +139,10 @@ export class ProductMediaCandidateImportService {
         Boolean(asset.identityReviewedBy?.trim()) &&
         Number.isFinite(identityReviewedAt) && identityReviewedAt <= Date.now() &&
         Boolean(asset.identityReviewReason?.trim()) &&
-        asset.identityReviewReason.trim().length >= 20;
+        asset.identityReviewReason.trim().length >= 20 &&
+        isProductMediaIdentitySnapshot(asset.productIdentitySnapshot) &&
+        Boolean(asset.productIdentitySnapshotHash) &&
+        hashProductMediaIdentitySnapshot(asset.productIdentitySnapshot) === asset.productIdentitySnapshotHash;
       if (identityAlreadyVerified) return asset;
 
       const reviewIdentity = assets.reviewIdentity;
@@ -159,7 +162,10 @@ export class ProductMediaCandidateImportService {
       const reviewedAt = reviewed?.identityReviewedAt ? Date.parse(reviewed.identityReviewedAt) : Number.NaN;
       if (!reviewed || reviewed.identityStatus !== "verified" ||
           !reviewed.identityReviewedBy?.trim() || !Number.isFinite(reviewedAt) || reviewedAt > Date.now() ||
-          !reviewed.identityReviewReason?.trim() || reviewed.identityReviewReason.trim().length < 20) {
+          !reviewed.identityReviewReason?.trim() || reviewed.identityReviewReason.trim().length < 20 ||
+          !isProductMediaIdentitySnapshot(reviewed.productIdentitySnapshot) ||
+          !reviewed.productIdentitySnapshotHash ||
+          hashProductMediaIdentitySnapshot(reviewed.productIdentitySnapshot) !== reviewed.productIdentitySnapshotHash) {
         throw new ProductMediaCandidateImportError(
           "MEDIA_IMPORT_FAILED",
           "The approved candidate could not be linked to an audited product-identity decision on its imported asset.",
