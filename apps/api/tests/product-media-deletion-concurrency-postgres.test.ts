@@ -7,19 +7,34 @@ const databaseUrl = process.env.DATABASE_URL;
 const delay = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 async function expectBlockedUntilCommit(
+  pool: Pool,
   deletionClient: PoolClient,
+  referenceClient: PoolClient,
   operation: () => Promise<unknown>,
   expectedError: RegExp
 ): Promise<void> {
+  const pidResult = await referenceClient.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+  const referencePid = pidResult.rows[0]?.pid;
+  assert.ok(referencePid, "reference connection must expose its PostgreSQL backend PID");
   const pending = operation().then(
     () => ({ ok: true as const }),
     (error: unknown) => ({ ok: false as const, error: error as Error })
   );
-  const early = await Promise.race([
-    pending,
-    delay(100).then(() => "blocked" as const)
-  ]);
-  assert.equal(early, "blocked", "reference trigger must wait for the deletion transaction's row lock");
+
+  const deadline = Date.now() + 5_000;
+  let isWaitingForLock = false;
+  while (Date.now() < deadline) {
+    const activity = await pool.query<{ wait_event_type: string | null }>(
+      "SELECT wait_event_type FROM pg_stat_activity WHERE pid = $1 AND state = 'active'",
+      [referencePid]
+    );
+    if (activity.rows[0]?.wait_event_type === "Lock") {
+      isWaitingForLock = true;
+      break;
+    }
+    await delay(20);
+  }
+  assert.equal(isWaitingForLock, true, "reference query must be observed waiting on the deletion transaction's row lock");
   await deletionClient.query("COMMIT");
   const result = await pending;
   assert.equal(result.ok, false, "reference operation must be rejected after tombstone commits");
@@ -92,9 +107,12 @@ test("PostgreSQL reference triggers serialize concurrent media attachment and re
       [assetId]
     );
     await expectBlockedUntilCommit(
+      pool,
       deletionClient,
+      referenceClient,
       () => referenceClient.query(
-        `INSERT INTO public.media_assets (id, content_id, kind, source, reference, created_at, updated_at)
+        `/* deletion-race-media-attachment */
+         INSERT INTO public.media_assets (id, content_id, kind, source, reference, created_at, updated_at)
          VALUES ($1, $2, 'image', 'object-storage', $3, $4, $4)`,
         [randomUUID(), contentId, `${bucket}/${objectKey}`, timestamp]
       ),
@@ -110,9 +128,12 @@ test("PostgreSQL reference triggers serialize concurrent media attachment and re
       [assetId]
     );
     await expectBlockedUntilCommit(
+      pool,
       deletionClient,
+      referenceClient,
       () => referenceClient.query(
-        `UPDATE public.publication_dispatch_reservations
+        `/* deletion-race-reservation-activation */
+         UPDATE public.publication_dispatch_reservations
          SET state = 'reserved',
              snapshot = $2::jsonb,
              updated_at = now()
