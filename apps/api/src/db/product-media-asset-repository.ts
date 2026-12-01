@@ -243,6 +243,10 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
       const productIdentitySnapshotHash = productIdentitySnapshot
         ? hashProductMediaIdentitySnapshot(productIdentitySnapshot)
         : null;
+      if (review.expectedProductIdentitySnapshotHash &&
+          productIdentitySnapshotHash !== review.expectedProductIdentitySnapshotHash) {
+        throw new Error("Product identity changed after candidate approval; review the candidate again before importing media.");
+      }
       // Identity is a publication gate for every product-scoped asset, not only AI-edited derivatives.
       // Catalog-imported assets receive their initial audited decision from the approved candidate;
       // admins may also review any asset directly through this route.
