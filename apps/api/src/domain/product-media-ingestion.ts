@@ -156,6 +156,7 @@ export interface ProductMediaAssetRepository {
   reviewIdentity?(assetId: string, productId: string, review: ProductMediaIdentityReviewCommand): Promise<ProductMediaAsset | undefined>;
   listIdentityAudits?(productId: string, assetId: string): Promise<ProductMediaIdentityAudit[]>;
   getCurrentProductIdentitySnapshot?(productId: string): Promise<{ snapshot: ProductMediaIdentitySnapshot; hash: string } | undefined>;
+  getCurrentProductIdentitySnapshots?(productIds: string[]): Promise<Array<{ productId: string; snapshot: ProductMediaIdentitySnapshot; hash: string }>>;
 }
 
 export interface ProductMediaIngestionPolicy {
