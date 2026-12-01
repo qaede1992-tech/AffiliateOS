@@ -3,7 +3,7 @@ import test from "node:test";
 import type { Product } from "@affiliateos/shared";
 import type { ProductMediaAssetRepository } from "../src/domain/product-media-ingestion.js";
 import { resetOpenverseCircuitForTests } from "../src/domain/openverse-provider-circuit.js";
-import { ProductMediaDiscoveryRunner } from "../src/domain/product-media-discovery-runner.js";
+import { ProductMediaDiscoveryRunner, shouldSearchWikimediaVideoFallback } from "../src/domain/product-media-discovery-runner.js";
 import type { ProductMediaCandidateRepository } from "../src/domain/product-media-candidate.js";
 import type { ProductMediaStorageClient } from "../src/domain/supabase-storage.js";
 import { fetchPublicHttps } from "../src/domain/public-https-fetch.js";
@@ -75,4 +75,11 @@ test("Shopee catalog discovery never fetches the Shopee product page and saves l
   assert.equal(saved[0]?.rightsStatus, "unverified");
   assert.equal(saved[0]?.identityStatus, "review_required");
   assert.ok(result.skipped.some((item) => item.reason.includes("Shopee product-page media extraction is disabled")));
+});
+
+
+test("empty catalog results for a lipstick organizer trigger the narrow Wikimedia fallback", () => {
+  assert.equal(shouldSearchWikimediaVideoFallback([], { name: "Rak Lipstick" }), true);
+  assert.equal(shouldSearchWikimediaVideoFallback([], { name: "Lipstick" }), false);
+  assert.equal(shouldSearchWikimediaVideoFallback([], { name: "General product listing" }), false);
 });
