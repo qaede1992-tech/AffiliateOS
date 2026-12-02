@@ -581,7 +581,12 @@ export class ProductMediaDiscoveryRunner {
                 }));
                 try {
                   wikimediaFallbackAttempted = true;
-                  const fallbackCandidates = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10, maxRequests: Math.min(2, buildWikimediaCommonsQueries(identity).length || 1), fetchImpl: this.wikimediaFetchImpl });
+                  const fallbackCandidates = await searchWikimediaCommonsProductMedia(identity, {
+                    maxResults: 10,
+                    maxRequests: primaryCount === 0 ? Math.min(2, buildWikimediaCommonsQueries(identity).length || 1) : 1,
+                    stopAfterFirstNonEmpty: primaryCount === 0,
+                    fetchImpl: this.wikimediaFetchImpl
+                  });
                   if (primaryCount === 0) discoveryProvider = "wikimedia_commons";
                   discovered = mergeWikimediaVideoFallbackCandidates(discovered, fallbackCandidates, 10);
                 } catch (fallbackError) {
@@ -635,7 +640,12 @@ export class ProductMediaDiscoveryRunner {
                   } : {})
                 }));
                 wikimediaFallbackAttempted = true;
-                discovered = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10, maxRequests: Math.min(2, buildWikimediaCommonsQueries(identity).length || 1), fetchImpl: this.wikimediaFetchImpl });
+                discovered = await searchWikimediaCommonsProductMedia(identity, {
+                  maxResults: 10,
+                  maxRequests: Math.min(2, buildWikimediaCommonsQueries(identity).length || 1),
+                  stopAfterFirstNonEmpty: true,
+                  fetchImpl: this.wikimediaFetchImpl
+                });
               }
             }
           } catch (error) {
