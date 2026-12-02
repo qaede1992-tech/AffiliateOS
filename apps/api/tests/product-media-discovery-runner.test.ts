@@ -255,7 +255,7 @@ test("Openverse 403 still permits all three bounded Wikimedia lipstick-organizer
 
     const result = await runner.discover(product, true);
     assert.deepEqual(wikimediaQueries, [
-      "Rak Lipstick Rak Tempat Lipstick Rak Meja Lipstick Top006",
+      "rak lipstick tempat meja slot top006",
       "lipstick organizer rack",
       "makeup organizer rack"
     ]);
