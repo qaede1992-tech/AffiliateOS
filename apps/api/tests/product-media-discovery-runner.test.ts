@@ -95,11 +95,11 @@ test("Wikimedia discovery queries preserve trailing model-like product codes", (
   assert.ok(queries[0]?.includes("top006"));
   assert.equal(
     getProductMediaDiscoveryStrategyVersion("Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006"),
-    "wikimedia-lipstick-organizer-v2"
+    "wikimedia-lipstick-organizer-v3"
   );
 });
  
-test("Wikimedia tries one narrow category fallback when the precise product query returns no results", async () => {
+test("Wikimedia tries bounded category fallbacks until a lipstick organizer candidate is found", async () => {
   resetOpenverseCircuitForTests();
   const product = {
     id: "225b1671-ee54-4bcb-ac32-e2bc0198c123",
@@ -118,7 +118,7 @@ test("Wikimedia tries one narrow category fallback when the precise product quer
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
     const query = url.searchParams.get("gsrsearch") ?? "";
     wikimediaQueries.push(query);
-    if (wikimediaQueries.length === 1) {
+    if (wikimediaQueries.length < 3) {
       return new Response(JSON.stringify({ query: { pages: [] } }), {
         status: 200,
         headers: { "content-type": "application/json" }
@@ -171,12 +171,13 @@ test("Wikimedia tries one narrow category fallback when the precise product quer
     );
 
     const result = await runner.discover(product, true);
-    assert.equal(wikimediaQueries.length, 2);
+    assert.equal(wikimediaQueries.length, 3);
     assert.ok(wikimediaQueries[0]?.includes("top006"));
     assert.equal(wikimediaQueries[1], "lipstick organizer rack");
+    assert.equal(wikimediaQueries[2], "makeup organizer rack");
     assert.equal(result.candidatesFound, 1);
     assert.equal(saved.length, 1);
-    assert.equal(saved[0]?.query, "lipstick organizer rack");
+    assert.equal(saved[0]?.query, "makeup organizer rack");
     assert.equal(saved[0]?.reviewStatus, "pending");
     assert.equal(saved[0]?.rightsStatus, "unverified");
   } finally {

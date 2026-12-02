@@ -55,7 +55,7 @@ const hasRecognizedProductCategoryInName = (name: string | null | undefined): bo
 export const getProductMediaDiscoveryStrategyVersion = (
   name: string | null | undefined
 ): string | null =>
-  isLipstickOrganizerName(name) ? "wikimedia-lipstick-organizer-v2"
+  isLipstickOrganizerName(name) ? "wikimedia-lipstick-organizer-v3"
     : hasRecognizedProductCategoryInName(name) ? "wikimedia-name-category-v3" : null;
 
 export const shouldSearchWikimediaVideoFallback = (
@@ -559,7 +559,7 @@ export class ProductMediaDiscoveryRunner {
           let openverseFallbackReason: "provider_error" | "empty_structured_identity" | undefined;
           let wikimediaFallbackAttempted = false;
           let discoveryFailed = false;
-          // Use at most one additional, narrow category query after the precise product-name query.
+          // Use at most two additional, narrow category queries after the precise product-name query.
           // Structured model/SKU searches remain a single request; generic products remain bounded.
           try {
             try {
@@ -584,7 +584,7 @@ export class ProductMediaDiscoveryRunner {
                   wikimediaFallbackAttempted = true;
                   const fallbackCandidates = await searchWikimediaCommonsProductMedia(identity, {
                     maxResults: 10,
-                    maxRequests: primaryCount === 0 ? Math.min(2, buildWikimediaCommonsQueries(identity).length || 1) : 1,
+                    maxRequests: primaryCount === 0 ? Math.min(3, buildWikimediaCommonsQueries(identity).length || 1) : 1,
                     stopAfterFirstNonEmpty: primaryCount === 0,
                     fetchImpl: this.wikimediaFetchImpl
                   });
