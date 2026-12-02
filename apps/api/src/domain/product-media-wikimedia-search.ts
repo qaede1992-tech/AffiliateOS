@@ -43,6 +43,7 @@ export interface WikimediaCommonsSearchOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   maxResults?: number;
+  maxRequests?: number;
   userAgent?: string;
 }
 
@@ -260,6 +261,11 @@ export async function searchWikimediaCommonsProductMedia(
     throw new Error("maxResults must be an integer between 1 and 20.");
   }
 
+  const maxRequests = options.maxRequests ?? 1;
+  if (!Number.isSafeInteger(maxRequests) || maxRequests < 1 || maxRequests > 3) {
+    throw new Error("maxRequests must be an integer between 1 and 3.");
+  }
+
   const fetchImpl = options.fetchImpl ?? fetch;
   const identityText = [identity.brand, identity.name, identity.model, identity.sku, identity.variant]
     .filter((part): part is string => typeof part === "string" && part.trim().length > 0).join(" ");
@@ -272,7 +278,7 @@ export async function searchWikimediaCommonsProductMedia(
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 8_000);
   try {
     const candidates = new Map<string, ProductMediaCatalogCandidate>();
-    for (const query of queries) {
+    for (const query of queries.slice(0, maxRequests)) {
       const endpoint = new URL("https://commons.wikimedia.org/w/api.php");
       for (const [key, value] of Object.entries({
         action: "query",
