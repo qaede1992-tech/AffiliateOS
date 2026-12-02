@@ -6,7 +6,7 @@ import type { ProductMediaAsset, ProductMediaAssetRepository, ProductMediaIngest
 
 export class ProductMediaCandidateImportError extends Error {
   constructor(
-    readonly code: "CANDIDATE_NOT_FOUND" | "CANDIDATE_NOT_APPROVED" | "PRODUCT_NOT_ELIGIBLE" | "PRODUCT_NOT_RECENTLY_SELECTED" | "AFFILIATE_OFFER_UNAVAILABLE" | "MEDIA_ASSET_RIGHTS_REVOKED" | "MEDIA_IMPORT_FAILED",
+    readonly code: "CANDIDATE_NOT_FOUND" | "CANDIDATE_NOT_APPROVED" | "PRODUCT_NOT_ELIGIBLE" | "PRODUCT_NOT_RECENTLY_SELECTED" | "AFFILIATE_OFFER_UNAVAILABLE" | "MEDIA_ASSET_RIGHTS_REVOKED" | "MEDIA_ASSET_IDENTITY_REJECTED" | "MEDIA_IMPORT_FAILED",
     message: string,
     readonly statusCode: number
   ) {
@@ -122,13 +122,57 @@ export class ProductMediaCandidateImportService {
       throw new ProductMediaCandidateImportError("CANDIDATE_NOT_APPROVED", "The candidate media kind and URL fields are inconsistent.", 409);
     }
 
+    // Candidate approval is the audited human identity decision for this exact
+    // provider result. Mirror that decision onto the imported asset through the
+    // asset-level identity audit so the publication gate can verify it without
+    // treating catalog metadata or a license as proof of product identity.
+    const ensureCandidateIdentityReview = async (asset: ProductMediaAsset): Promise<ProductMediaAsset> => {
+      if (asset.identityStatus === "rejected") {
+        throw new ProductMediaCandidateImportError(
+          "MEDIA_ASSET_IDENTITY_REJECTED",
+          "This product media asset has an explicit identity rejection and cannot be re-approved by re-importing its candidate.",
+          409
+        );
+      }
+      const identityAlreadyVerified = asset.identityStatus === "verified" &&
+        Boolean(asset.identityReviewedBy?.trim()) &&
+        Boolean(asset.identityReviewedAt) &&
+        Boolean(asset.identityReviewReason?.trim());
+      if (identityAlreadyVerified) return asset;
+
+      const reviewIdentity = assets.reviewIdentity;
+      if (!reviewIdentity) {
+        throw new ProductMediaCandidateImportError(
+          "MEDIA_IMPORT_FAILED",
+          "Audited product-media identity review storage is not configured.",
+          503
+        );
+      }
+      const reviewed = await reviewIdentity.call(assets, asset.id, productId, {
+        status: "verified",
+        actorId: candidate.reviewedBy!,
+        actorRole: "admin",
+        reason: candidate.reviewReason!
+      });
+      if (!reviewed || reviewed.identityStatus !== "verified" ||
+          !reviewed.identityReviewedBy?.trim() || !reviewed.identityReviewedAt ||
+          !reviewed.identityReviewReason?.trim()) {
+        throw new ProductMediaCandidateImportError(
+          "MEDIA_IMPORT_FAILED",
+          "The approved candidate could not be linked to an audited product-identity decision on its imported asset.",
+          503
+        );
+      }
+      return reviewed;
+    };
+
     // Idempotency must not bypass current product/selection/offer eligibility.
     const existing = await assets.findBySourceCandidateId?.(candidate.id);
     if (existing) {
       if (existing.rightsStatus === "revoked") {
         throw new ProductMediaCandidateImportError("MEDIA_ASSET_RIGHTS_REVOKED", "This candidate was already imported, but the asset rights have been revoked. Review the asset rights before using it.", 409);
       }
-      return { asset: existing, alreadyImported: true };
+      return { asset: await ensureCandidateIdentityReview(existing), alreadyImported: true };
     }
 
     const result = await ingestion.ingest({
@@ -161,6 +205,6 @@ export class ProductMediaCandidateImportService {
         422
       );
     }
-    return { asset: imported, alreadyImported: false };
+    return { asset: await ensureCandidateIdentityReview(imported), alreadyImported: false };
   }
 }
