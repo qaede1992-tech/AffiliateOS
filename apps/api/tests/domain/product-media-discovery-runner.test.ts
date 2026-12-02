@@ -766,7 +766,7 @@ test("stale pending media candidates do not suppress discovery for changed produ
   assert.equal(result.candidatesFound, 0);
 });
 
-test("versions the pending-candidate guard for the targeted Shopee Rak Lipstick search strategy", async () => {
+test("uses the canonical query for pending-candidate suppression on the targeted Shopee Rak Lipstick", async () => {
   let checkedQuery = "";
   let providerCalls = 0;
   const targetProduct = {
@@ -800,7 +800,7 @@ test("versions the pending-candidate guard for the targeted Shopee Rak Lipstick 
 
   await runner.discover(targetProduct, true);
   assert.equal(checkedQuery, targetProduct.name, "pending-review lookup must use the canonical query without a strategy suffix");
-  assert.equal(providerCalls, 1, "old pending candidates must not block one bounded re-discovery");
+  assert.equal(providerCalls, 0, "a pending candidate for the canonical query must suppress duplicate provider calls");
 });
 
 test("uses Wikimedia fallback on empty Openverse results only when model or SKU is available", async () => {
