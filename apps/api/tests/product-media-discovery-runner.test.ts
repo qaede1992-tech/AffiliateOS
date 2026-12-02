@@ -261,7 +261,7 @@ test("Openverse 403 still permits all three bounded Wikimedia lipstick-organizer
     ]);
     assert.equal(result.candidatesFound, 1);
     assert.equal(saved.length, 1);
-    assert.equal(saved[0]?.query, "makeup organizer rack");
+    assert.equal(saved[0]?.query, "lipstick storage rack");
     assert.equal(saved[0]?.reviewStatus, "pending");
     assert.equal(saved[0]?.rightsStatus, "unverified");
   } finally {
