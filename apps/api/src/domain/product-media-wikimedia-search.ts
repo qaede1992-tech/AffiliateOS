@@ -204,7 +204,8 @@ export const buildWikimediaCommonsQueries = (identity: ProductMediaSearchIdentit
     const terms = [...explicitIdentifiers, identity.variant?.trim(), matchedCategory?.query]
       .filter((part): part is string => typeof part === "string" && part.length > 0);
     const primaryQuery = terms.join(" ").slice(0, 200);
-    return [...new Set([primaryQuery, ...(matchedCategory?.queries?.slice(1) ?? [])])];
+    // Structured identifiers must stay bound to one precise query; category fallbacks could return unrelated products.
+    return [primaryQuery];
   }
 
   const titleTerms = meaningfulWikimediaTitleTokens(source);
