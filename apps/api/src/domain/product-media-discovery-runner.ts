@@ -135,7 +135,8 @@ export class ProductMediaDiscoveryRunner {
     private readonly fetcher: typeof fetchPublicHttps = fetchPublicHttps,
     private readonly catalogCandidates?: ProductMediaCandidateRepository,
     private readonly catalogSearchOptions: ProductMediaCatalogSearchOptions = {},
-    private readonly discoveryAttempts?: ProductMediaDiscoveryAttemptRepository
+    private readonly discoveryAttempts?: ProductMediaDiscoveryAttemptRepository,
+    private readonly wikimediaFetchImpl: typeof fetch = fetch
   ) {
     this.bucketName = storage.bucketName;
     this.ingestion = new ProductMediaIngestionService(storage, assets, policy, fetcher);
@@ -578,7 +579,7 @@ export class ProductMediaDiscoveryRunner {
                 }));
                 try {
                   wikimediaFallbackAttempted = true;
-                  const fallbackCandidates = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10, fetchImpl: this.catalogSearchOptions.fetchImpl });
+                  const fallbackCandidates = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10, fetchImpl: this.wikimediaFetchImpl });
                   if (primaryCount === 0) discoveryProvider = "wikimedia_commons";
                   discovered = mergeWikimediaVideoFallbackCandidates(discovered, fallbackCandidates, 10);
                 } catch (fallbackError) {
