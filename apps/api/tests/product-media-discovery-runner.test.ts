@@ -4,7 +4,7 @@ import type { Product } from "@affiliateos/shared";
 import type { ProductMediaAssetRepository } from "../src/domain/product-media-ingestion.js";
 import { resetOpenverseCircuitForTests } from "../src/domain/openverse-provider-circuit.js";
 import { buildWikimediaCommonsQueries, resetWikimediaProviderCircuitForTests } from "../src/domain/product-media-wikimedia-search.js";
-import { ProductMediaDiscoveryRunner, shouldSearchWikimediaVideoFallback } from "../src/domain/product-media-discovery-runner.js";
+import { ProductMediaDiscoveryRunner, getProductMediaDiscoveryStrategyVersion, shouldSearchWikimediaVideoFallback } from "../src/domain/product-media-discovery-runner.js";
 import type { ProductMediaCandidateRepository } from "../src/domain/product-media-candidate.js";
 import type { ProductMediaStorageClient } from "../src/domain/supabase-storage.js";
 import { fetchPublicHttps } from "../src/domain/public-https-fetch.js";
@@ -88,11 +88,16 @@ test("empty catalog results for a lipstick organizer trigger the narrow Wikimedi
   assert.equal(shouldSearchWikimediaVideoFallback([], { name: "General product listing" }), false);
 });
 
-test("Wikimedia discovery queries preserve trailing model-like product codes", () => {
-  const queries = buildWikimediaCommonsQueries({
-    name: "Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006"
-  });
-  assert.ok(queries[0]?.includes("top006"));
+test("Wikimedia lipstick organizer search prioritizes English product-type terms over Indonesian listing noise", () => {
+  const name = "Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006";
+  const queries = buildWikimediaCommonsQueries({ name });
+  assert.equal(queries[0], "lipstick organizer rack");
+  assert.equal(getProductMediaDiscoveryStrategyVersion(name), "wikimedia-lipstick-organizer-en-v1");
+});
+
+test("unrelated product categories keep their existing model-code query strategy", () => {
+  const queries = buildWikimediaCommonsQueries({ name: "Storage Tray Model AB120" });
+  assert.ok(queries[0]?.includes("ab120"));
 });
  
 test("a failed Wikimedia fallback after empty Openverse results is not retried in the same discovery cycle", async () => {
