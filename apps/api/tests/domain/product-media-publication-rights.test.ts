@@ -99,6 +99,23 @@ test("uses a canonical hash regardless of JSON object key order", async () => {
   assert.equal(hashProductMediaIdentitySnapshot(reordered), hashProductMediaIdentitySnapshot(identitySnapshot));
 });
 
+test("batch identity lookup rejects an asset whose stored snapshot does not match its hash", async () => {
+  const tampered = {
+    ...verified,
+    productIdentitySnapshot: { ...identitySnapshot, variant: "tampered after review" }
+  };
+  const batchRepository = {
+    ...repository(tampered),
+    async getCurrentProductIdentitySnapshots() {
+      return [{ productId, snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }];
+    }
+  } as ProductMediaAssetRepository;
+  await assert.rejects(
+    assertProductMediaRightsForPublication([media], [productId], batchRepository),
+    /rights are missing, ambiguous, unverified, or revoked/
+  );
+});
+
 test("blocks product media when the current product identity differs from the reviewed snapshot", async () => {
   const staleRepository = {
     ...repository(verified),
