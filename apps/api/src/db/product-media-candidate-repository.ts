@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { buildProductMediaIdentitySnapshot, hashProductMediaIdentitySnapshot } from "../domain/product-media-identity-snapshot.js";
+import type { ProductMediaIdentitySnapshot } from "../domain/product-media-identity-snapshot.js";
 import { MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRecord, type ProductMediaCandidateRepository, type ProductMediaCandidateReviewAudit, type ProductMediaCandidateReviewCommand } from "../domain/product-media-candidate.js";
-import { productMediaCandidates, productMediaCandidateReviewAudits } from "./schema.js";
+import { products, productMediaCandidates, productMediaCandidateReviewAudits } from "./schema.js";
 
 type DatabaseExecutor = any;
 type CandidateRow = typeof productMediaCandidates.$inferSelect;
@@ -15,6 +17,8 @@ const toCandidate = (row: CandidateRow): ProductMediaCandidateRecord => ({
   identityReasons: row.identityReasons, reviewStatus: row.reviewStatus as ProductMediaCandidateRecord["reviewStatus"],
   rightsStatus: row.rightsStatus as ProductMediaCandidateRecord["rightsStatus"],
   reviewedBy: row.reviewedBy, reviewedAt: row.reviewedAt, reviewReason: row.reviewReason,
+  reviewedProductIdentitySnapshot: row.reviewedProductIdentitySnapshot as ProductMediaCandidateRecord["reviewedProductIdentitySnapshot"],
+  reviewedProductIdentitySnapshotHash: row.reviewedProductIdentitySnapshotHash,
   createdAt: row.createdAt, updatedAt: row.updatedAt
 });
 
@@ -91,6 +95,11 @@ export class DrizzleProductMediaCandidateRepository implements ProductMediaCandi
   }
 
   async review(candidateId: string, productId: string, command: ProductMediaCandidateReviewCommand): Promise<ProductMediaCandidateRecord | undefined> {
+    const actorId = command.actorId.trim();
+    const reason = command.reason.trim();
+    if (!actorId || actorId.length > 255 || command.actorRole !== "admin" || reason.length < 20 || reason.length > 1000) {
+      throw new Error("A valid administrator and a specific candidate identity review reason of at least 20 characters are required.");
+    }
     return this.db.transaction(async (tx: DatabaseExecutor) => {
       const rows = await tx.select().from(productMediaCandidates).where(and(
         eq(productMediaCandidates.id, candidateId),
@@ -102,11 +111,30 @@ export class DrizzleProductMediaCandidateRepository implements ProductMediaCandi
       if (command.status === "approved" && existing.identityScore < MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE) return undefined;
       const reviewedAt = new Date().toISOString();
       const nextStatus = command.status;
+      let productIdentitySnapshot: ProductMediaIdentitySnapshot | null = null;
+      let productIdentitySnapshotHash: string | null = null;
+      if (command.status === "approved") {
+        const productRows = await tx.select({
+          name: products.name,
+          externalProductId: products.externalProductId,
+          discoverySignals: products.discoverySignals
+        }).from(products).where(eq(products.id, productId)).limit(1);
+        const product = productRows[0];
+        if (!product) return undefined;
+        productIdentitySnapshot = buildProductMediaIdentitySnapshot({
+          productName: product.name,
+          externalProductId: product.externalProductId,
+          discoverySignals: product.discoverySignals
+        });
+        productIdentitySnapshotHash = hashProductMediaIdentitySnapshot(productIdentitySnapshot);
+      }
       const updatedRows = await tx.update(productMediaCandidates).set({
         reviewStatus: nextStatus,
-        reviewedBy: command.actorId,
+        reviewedBy: actorId,
         reviewedAt,
-        reviewReason: command.reason,
+        reviewReason: reason,
+        reviewedProductIdentitySnapshot: productIdentitySnapshot,
+        reviewedProductIdentitySnapshotHash: productIdentitySnapshotHash,
         updatedAt: reviewedAt
       }).where(and(
         eq(productMediaCandidates.id, candidateId),
@@ -119,12 +147,14 @@ export class DrizzleProductMediaCandidateRepository implements ProductMediaCandi
         id: randomUUID(),
         candidateId,
         productId,
-        actorId: command.actorId,
+        actorId,
         actorRole: command.actorRole,
         action: nextStatus === "approved" ? "approve" : "reject",
-        reason: command.reason,
+        reason,
         previousStatus: "pending",
         newStatus: nextStatus,
+        productIdentitySnapshot,
+        productIdentitySnapshotHash,
         createdAt: reviewedAt
       });
       return toCandidate(updated);
@@ -140,6 +170,8 @@ export class DrizzleProductMediaCandidateRepository implements ProductMediaCandi
       id: row.id, candidateId: row.candidateId, productId: row.productId, actorId: row.actorId,
       actorRole: "admin", action: row.action as ProductMediaCandidateReviewAudit["action"],
       reason: row.reason, previousStatus: "pending", newStatus: row.newStatus as ProductMediaCandidateReviewAudit["newStatus"],
+      productIdentitySnapshot: row.productIdentitySnapshot as ProductMediaCandidateReviewAudit["productIdentitySnapshot"],
+      productIdentitySnapshotHash: row.productIdentitySnapshotHash,
       createdAt: row.createdAt
     }));
   }

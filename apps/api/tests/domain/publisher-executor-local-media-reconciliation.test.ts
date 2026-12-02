@@ -2,6 +2,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { Content, SocialAccount } from "@affiliateos/shared";
 import { PublisherExecutor } from "../../src/domain/publisher-executor.js";
+import { hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
 import type { SocialPublisher } from "../../src/domain/distribution-engine.js";
 import type { MediaAsset, MediaAssetRepository } from "../../src/domain/media-asset.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "../../src/domain/product-media-ingestion.js";
@@ -33,6 +34,7 @@ describe("PublisherExecutor local media reconciliation", () => {
       reference: `local-volume/products/${productId}/media.mp4`,
       mimeType: "video/mp4", byteSize: 4, createdAt: timestamp, updatedAt: timestamp
     };
+    const identitySnapshot = { version: 1 as const, productName: "Demo product", externalProductId: "external-1", brand: null, model: null, sku: null, variant: null };
     const productMedia: ProductMediaAsset = {
       id: productMediaId, productId, kind: "video", bucket: "local-volume", storageBackend: "local_volume",
       objectKey: `products/${productId}/media.mp4`, mimeType: "video/mp4", byteSize: 4,
@@ -40,7 +42,10 @@ describe("PublisherExecutor local media reconciliation", () => {
       sourcePublisher: "Example publisher", rightsStatus: "verified", rightsBasis: "license",
       rightsEvidenceUrl: "https://media.example/license", rightsVerifiedAt: timestamp,
       identityStatus: "verified", identityReviewedBy: "admin-1", identityReviewedAt: timestamp,
-      identityReviewReason: "The product identity was independently reviewed.", createdAt: timestamp
+      identityReviewReason: "The product identity was independently reviewed.",
+      productIdentitySnapshot: identitySnapshot,
+      productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot),
+      createdAt: timestamp
     };
 
     const contentService = {
@@ -57,7 +62,10 @@ describe("PublisherExecutor local media reconciliation", () => {
       listByContent: async () => []
     } as unknown as ContentProductRepository;
     const productMediaAssets = {
-      listByProduct: async (id: string) => id === productId ? [productMedia] : []
+      listByProduct: async (id: string) => id === productId ? [productMedia] : [],
+      getCurrentProductIdentitySnapshot: async (id: string) => id === productId
+        ? { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }
+        : undefined
     } as unknown as ProductMediaAssetRepository;
 
     let checkedAssets: MediaAsset[] | undefined;

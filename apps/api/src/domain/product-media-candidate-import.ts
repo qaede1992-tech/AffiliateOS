@@ -3,10 +3,11 @@ import type { AutonomousDecisionAuditReader } from "./autonomous-decision-audit.
 import type { PreMediaEligibilityRepository } from "./pre-media-eligibility.js";
 import { MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRecord, type ProductMediaCandidateRepository } from "./product-media-candidate.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository, ProductMediaIngestionService } from "./product-media-ingestion.js";
+import { hashProductMediaIdentitySnapshot, isProductMediaIdentitySnapshot } from "./product-media-identity-snapshot.js";
 
 export class ProductMediaCandidateImportError extends Error {
   constructor(
-    readonly code: "CANDIDATE_NOT_FOUND" | "CANDIDATE_NOT_APPROVED" | "PRODUCT_NOT_ELIGIBLE" | "PRODUCT_NOT_RECENTLY_SELECTED" | "AFFILIATE_OFFER_UNAVAILABLE" | "MEDIA_ASSET_RIGHTS_REVOKED" | "MEDIA_ASSET_IDENTITY_REJECTED" | "MEDIA_IMPORT_FAILED",
+    readonly code: "CANDIDATE_NOT_FOUND" | "CANDIDATE_NOT_APPROVED" | "PRODUCT_NOT_ELIGIBLE" | "PRODUCT_NOT_RECENTLY_SELECTED" | "AFFILIATE_OFFER_UNAVAILABLE" | "MEDIA_ASSET_RIGHTS_REVOKED" | "MEDIA_ASSET_IDENTITY_REJECTED" | "MEDIA_CANDIDATE_IDENTITY_SNAPSHOT_MISSING" | "MEDIA_CANDIDATE_IDENTITY_STALE" | "MEDIA_IMPORT_FAILED",
     message: string,
     readonly statusCode: number
   ) {
@@ -127,6 +128,15 @@ export class ProductMediaCandidateImportService {
     // asset-level identity audit so the publication gate can verify it without
     // treating catalog metadata or a license as proof of product identity.
     const ensureCandidateIdentityReview = async (asset: ProductMediaAsset): Promise<ProductMediaAsset> => {
+      if (!isProductMediaIdentitySnapshot(candidate.reviewedProductIdentitySnapshot) ||
+          !candidate.reviewedProductIdentitySnapshotHash ||
+          hashProductMediaIdentitySnapshot(candidate.reviewedProductIdentitySnapshot) !== candidate.reviewedProductIdentitySnapshotHash) {
+        throw new ProductMediaCandidateImportError(
+          "MEDIA_CANDIDATE_IDENTITY_SNAPSHOT_MISSING",
+          "The approved candidate has no valid product-identity snapshot. Re-review the candidate before importing it.",
+          409
+        );
+      }
       if (asset.identityStatus === "rejected") {
         throw new ProductMediaCandidateImportError(
           "MEDIA_ASSET_IDENTITY_REJECTED",
@@ -134,10 +144,15 @@ export class ProductMediaCandidateImportService {
           409
         );
       }
+      const identityReviewedAt = asset.identityReviewedAt ? Date.parse(asset.identityReviewedAt) : Number.NaN;
+      const identityReviewReason = asset.identityReviewReason?.trim() ?? "";
       const identityAlreadyVerified = asset.identityStatus === "verified" &&
         Boolean(asset.identityReviewedBy?.trim()) &&
-        Boolean(asset.identityReviewedAt) &&
-        Boolean(asset.identityReviewReason?.trim());
+        Number.isFinite(identityReviewedAt) && identityReviewedAt <= Date.now() &&
+        identityReviewReason.length >= 20 &&
+        isProductMediaIdentitySnapshot(asset.productIdentitySnapshot) &&
+        Boolean(asset.productIdentitySnapshotHash) &&
+        hashProductMediaIdentitySnapshot(asset.productIdentitySnapshot) === asset.productIdentitySnapshotHash;
       if (identityAlreadyVerified) return asset;
 
       const reviewIdentity = assets.reviewIdentity;
@@ -148,15 +163,32 @@ export class ProductMediaCandidateImportService {
           503
         );
       }
-      const reviewed = await reviewIdentity.call(assets, asset.id, productId, {
-        status: "verified",
-        actorId: candidate.reviewedBy!,
-        actorRole: "admin",
-        reason: candidate.reviewReason!
-      });
+      let reviewed: ProductMediaAsset | undefined;
+      try {
+        reviewed = await reviewIdentity.call(assets, asset.id, productId, {
+          status: "verified",
+          actorId: candidate.reviewedBy!,
+          actorRole: "admin",
+          reason: candidate.reviewReason!,
+          expectedProductIdentitySnapshotHash: candidate.reviewedProductIdentitySnapshotHash!
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("Product identity changed after candidate approval")) {
+          throw new ProductMediaCandidateImportError(
+            "MEDIA_CANDIDATE_IDENTITY_STALE",
+            "Product identity changed after this candidate was approved. Review the candidate again before importing its media.",
+            409
+          );
+        }
+        throw error;
+      }
+      const reviewedAt = reviewed?.identityReviewedAt ? Date.parse(reviewed.identityReviewedAt) : Number.NaN;
       if (!reviewed || reviewed.identityStatus !== "verified" ||
-          !reviewed.identityReviewedBy?.trim() || !reviewed.identityReviewedAt ||
-          !reviewed.identityReviewReason?.trim()) {
+          !reviewed.identityReviewedBy?.trim() || !Number.isFinite(reviewedAt) || reviewedAt > Date.now() ||
+          !reviewed.identityReviewReason?.trim() || reviewed.identityReviewReason.trim().length < 20 ||
+          !isProductMediaIdentitySnapshot(reviewed.productIdentitySnapshot) ||
+          !reviewed.productIdentitySnapshotHash ||
+          hashProductMediaIdentitySnapshot(reviewed.productIdentitySnapshot) !== reviewed.productIdentitySnapshotHash) {
         throw new ProductMediaCandidateImportError(
           "MEDIA_IMPORT_FAILED",
           "The approved candidate could not be linked to an audited product-identity decision on its imported asset.",

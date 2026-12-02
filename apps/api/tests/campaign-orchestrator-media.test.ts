@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CampaignOrchestrator } from "../src/domain/campaign-orchestrator.js";
 import { InMemoryMediaAssetRepository } from "../src/domain/repository.js";
+import { hashProductMediaIdentitySnapshot } from "../src/domain/product-media-identity-snapshot.js";
 
 test("autonomous orchestration persists a marketplace product image for Instagram content", async () => {
   const product = {
@@ -153,7 +154,7 @@ test("autonomous orchestration falls back to a marketplace product image for Tik
 
 test("copies stored product video duration into content media metadata for TikTok readiness", async () => {
   const product = {
-    id: "product-stored-video-1", marketplaceId: "shopee", name: "Stored Video Product",
+    id: "product-stored-video-1", marketplaceId: "shopee", externalProductId: "external-stored-video-1", name: "Stored Video Product",
     description: "Product description", currency: "IDR", priceCents: 150000,
     productUrl: "https://example.test/product", status: "active"
   } as any;
@@ -166,6 +167,7 @@ test("copies stored product video duration into content media metadata for TikTo
   const links: any[] = [];
   const contents: any[] = [];
   const mediaAssets = new InMemoryMediaAssetRepository();
+  const identitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
   const storedProductVideo = {
     id: "product-media-video-1", productId: product.id, kind: "video", bucket: "affiliate-media",
     objectKey: `products/${product.id}/video.mp4`, mimeType: "video/mp4", byteSize: 1024,
@@ -176,7 +178,9 @@ test("copies stored product video duration into content media metadata for TikTo
     identityStatus: "verified",
     identityReviewedBy: "test-reviewer",
     identityReviewedAt: "2026-11-03T00:00:00.000Z",
-    identityReviewReason: "Fixture product identity checked against the linked listing."
+    identityReviewReason: "Fixture product identity checked against the linked listing.",
+    productIdentitySnapshot: identitySnapshot,
+    productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot)
   } as any;
   const campaignService: any = {
     validateOfferForExecution: async () => offer,
@@ -199,7 +203,10 @@ test("copies stored product video duration into content media metadata for TikTo
       return updated;
     }
   };
-  const productMediaAssets: any = { listByProduct: async () => [storedProductVideo] };
+  const productMediaAssets: any = {
+    listByProduct: async () => [storedProductVideo],
+    getCurrentProductIdentitySnapshot: async () => ({ snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) })
+  };
   const orchestrator = new CampaignOrchestrator(
     campaignService, trackingService, contentService, undefined, undefined, undefined,
     mediaAssets, undefined, productMediaAssets

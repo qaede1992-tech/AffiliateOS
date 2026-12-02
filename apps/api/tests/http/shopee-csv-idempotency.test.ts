@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createApp } from "../../src/app.js";
+import { buildProductMediaSearchQuery } from "../../src/domain/product-media-catalog-search.js";
+import { buildWikimediaCommonsQueries } from "../../src/domain/product-media-wikimedia-search.js";
+import { ProductMediaDiscoveryRunner } from "../../src/domain/product-media-discovery-runner.js";
 
 test("Shopee CSV import is idempotent when the same export is submitted twice", async () => {
   const app = createApp();
@@ -226,6 +229,53 @@ test("Shopee CSV import carries brand, model, SKU, and variant into product disc
       sku: "SKU-AP-1000-BLK",
       variant: "Hitam 1 Liter",
     });
+    const persistedIdentity = {
+      name: product.name,
+      category: product.category,
+      ...product.discoverySignals.productIdentity,
+    };
+    const openverseQuery = buildProductMediaSearchQuery(persistedIdentity);
+    const wikimediaQueries = buildWikimediaCommonsQueries(persistedIdentity);
+    assert.match(openverseQuery, /AquaPro.*AP-1000.*SKU-AP-1000-BLK.*Hitam 1 Liter/);
+    assert.deepEqual(wikimediaQueries, ["AquaPro AP-1000 SKU-AP-1000-BLK Hitam 1 Liter water bottle"]);
+
+    const outboundRequests: URL[] = [];
+    const savedCandidates: unknown[] = [];
+    const providerFetch: typeof fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : input.toString());
+      outboundRequests.push(url);
+      const body = url.hostname === "commons.wikimedia.org"
+        ? { query: { pages: [] } }
+        : { results: [] };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const runner = new ProductMediaDiscoveryRunner(
+      { bucketName: "affiliate-media", upload: async () => ({ bucket: "affiliate-media", key: "unused" }), remove: async () => {} } as never,
+      {
+        async listByProduct() { return []; },
+        async findByProductAndHash() { return undefined; },
+        async save(asset: never) { return asset; }
+      },
+      { maxImageBytes: 1024, maxVideoBytes: 1024 },
+      undefined,
+      {
+        async hasPendingByProductAndQuery() { return false; },
+        async listPendingByProduct() { return []; },
+        async saveMany(candidates: unknown[]) { savedCandidates.push(...candidates); return candidates; }
+      } as never,
+      { fetchImpl: providerFetch },
+      undefined,
+      providerFetch
+    );
+    await runner.discover(product, true);
+    const openverseRequest = outboundRequests.find((url) => url.hostname === "api.openverse.org");
+    const wikimediaRequest = outboundRequests.find((url) => url.hostname === "commons.wikimedia.org");
+    assert.ok(openverseRequest, "the persisted CSV product must reach Openverse");
+    assert.match(openverseRequest.searchParams.get("q") ?? "", /AquaPro.*AP-1000.*SKU-AP-1000-BLK.*Hitam 1 Liter/);
+    assert.ok(wikimediaRequest, "empty Openverse results must reach the bounded Wikimedia fallback");
+    assert.equal(wikimediaRequest.searchParams.get("gsrsearch"), wikimediaQueries[0]);
+    assert.equal(outboundRequests.length, 2, "one Openverse request and one Wikimedia request are allowed per discovery cycle");
+    assert.equal(savedCandidates.length, 0, "empty provider responses must not create unreviewable media candidates");
   } finally {
     await app.close();
   }

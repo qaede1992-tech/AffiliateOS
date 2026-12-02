@@ -6,11 +6,11 @@ import { ProductMediaIngestionService } from "./product-media-ingestion.js";
 import type { ProductMediaAssetRepository } from "./product-media-ingestion.js";
 import type { ProductMediaStorageClient } from "./supabase-storage.js";
 import { ProductPromoVideoRenderer, type ProductPromoVideoRenderResult } from "./product-promo-video-renderer.js";
-import { hasCurrentVerifiedRights } from "./product-media-publication-rights.js";
+import { hasCurrentVerifiedRights, hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
 import { evaluateProductMediaAssetReadiness } from "./media-readiness-evaluator.js";
 import { createHash, randomUUID } from "node:crypto";
 import { buildProductMediaSearchQuery, getOpenverseHttpFailureDetails, searchOpenverseProductMedia, type ProductMediaCatalogCandidate, type ProductMediaCatalogSearchOptions } from "./product-media-catalog-search.js";
-import { searchWikimediaCommonsProductMedia } from "./product-media-wikimedia-search.js";
+import { buildWikimediaCommonsQueries, searchWikimediaCommonsProductMedia } from "./product-media-wikimedia-search.js";
 import { assertOpenverseAvailable, recordOpenverseFailure, recordOpenverseSuccess } from "./openverse-provider-circuit.js";
 import { MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRepository } from "./product-media-candidate.js";
 import type { ProductMediaDiscoveryAttemptRepository, ProductMediaDiscoveryOutcome } from "./product-media-discovery-attempt.js";
@@ -52,19 +52,10 @@ const hasRecognizedProductCategoryInName = (name: string | null | undefined): bo
   return isLipstickOrganizerName(name) || ["crisper", "tray", "basket", "air", "fryer"].some((token) => tokens.has(token));
 };
 
-const TARGET_RAK_LIPSTICK_PRODUCT_ID = "225b1671-ee54-4bcb-ac32-e2bc0198c123";
-
 export const getProductMediaDiscoveryStrategyVersion = (
-  name: string | null | undefined,
-  productId?: string
-): string | null => {
-  // Invalidate the stale cooldown for the single verified staging test product only.
-  // Other products with similar names retain their existing fingerprint and lease.
-  if (productId === TARGET_RAK_LIPSTICK_PRODUCT_ID && /\brak\b/i.test(name ?? "") && /\blipstick\b/i.test(name ?? "")) {
-    return "shopee-rak-lipstick-v2";
-  }
-  return hasRecognizedProductCategoryInName(name) && !isLipstickOrganizerName(name) ? "wikimedia-name-category-v3" : null;
-};
+  name: string | null | undefined
+): string | null =>
+  hasRecognizedProductCategoryInName(name) && !isLipstickOrganizerName(name) ? "wikimedia-name-category-v3" : null;
 
 export const shouldSearchWikimediaVideoFallback = (
   candidates: ProductMediaCatalogCandidate[],
@@ -144,7 +135,8 @@ export class ProductMediaDiscoveryRunner {
     private readonly fetcher: typeof fetchPublicHttps = fetchPublicHttps,
     private readonly catalogCandidates?: ProductMediaCandidateRepository,
     private readonly catalogSearchOptions: ProductMediaCatalogSearchOptions = {},
-    private readonly discoveryAttempts?: ProductMediaDiscoveryAttemptRepository
+    private readonly discoveryAttempts?: ProductMediaDiscoveryAttemptRepository,
+    private readonly wikimediaFetchImpl: typeof fetch = fetch
   ) {
     this.bucketName = storage.bucketName;
     this.ingestion = new ProductMediaIngestionService(storage, assets, policy, fetcher);
@@ -156,6 +148,18 @@ export class ProductMediaDiscoveryRunner {
 
   async generatePromoVideo(product: Product): Promise<ProductPromoVideoRenderResult> {
     return this.promoVideoRenderer.render(product);
+  }
+
+  private async getCurrentIdentityHashes(productIds: string[]): Promise<Map<string, string>> {
+    if (!this.assets.getCurrentProductIdentitySnapshots || productIds.length === 0) return new Map();
+    const snapshots = await this.assets.getCurrentProductIdentitySnapshots(productIds);
+    return new Map(snapshots.map((item) => [item.productId, item.hash]));
+  }
+
+  private hasCurrentVerifiedIdentity(asset: ProductMediaAsset, hashes: Map<string, string>): boolean {
+    const currentHash = hashes.get(asset.productId);
+    return hasCurrentVerifiedRights(asset) && hasSnapshotBoundProductIdentity(asset) &&
+      Boolean(currentHash) && currentHash === asset.productIdentitySnapshotHash;
   }
 
   async hasStoredVideo(productId: string): Promise<boolean> {
@@ -189,6 +193,7 @@ export class ProductMediaDiscoveryRunner {
     const assets = this.assets.listByProducts
       ? await this.assets.listByProducts(uniqueProductIds)
       : (await Promise.all(uniqueProductIds.map((productId) => this.assets.listByProduct(productId)))).flat();
+    const currentIdentityHashes = await this.getCurrentIdentityHashes(uniqueProductIds);
     const uniquePlatforms = [...new Set(platforms.filter((platform) => platform === "instagram" || platform === "tiktok"))];
     const publishableMedia = new Set<string>();
     const publishableVideos = new Set<string>();
@@ -196,7 +201,7 @@ export class ProductMediaDiscoveryRunner {
 
     for (const asset of assets) {
       if (!uniqueProductIds.includes(asset.productId) || asset.bucket !== this.bucketName) continue;
-      const verified = hasCurrentVerifiedRights(asset);
+      const verified = this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes);
       if ((asset.kind === "image" || asset.kind === "video") && verified) {
         publishableMedia.add(asset.productId);
       }
@@ -211,7 +216,7 @@ export class ProductMediaDiscoveryRunner {
         asset.productId === productId &&
         asset.bucket === this.bucketName &&
         (asset.kind === "image" || asset.kind === "video") &&
-        hasCurrentVerifiedRights(asset)
+        this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes)
       );
       if (verifiedAssets.length === 0 || uniquePlatforms.length === 0) {
         mediaReadinessScores[productId] = 0;
@@ -246,10 +251,11 @@ export class ProductMediaDiscoveryRunner {
     const assets = this.assets.listByProducts
       ? await this.assets.listByProducts(uniqueProductIds)
       : (await Promise.all(uniqueProductIds.map((productId) => this.assets.listByProduct(productId)))).flat();
+    const currentIdentityHashes = await this.getCurrentIdentityHashes(uniqueProductIds);
     const ids = new Set(assets.filter((asset) =>
       asset.bucket === this.bucketName &&
       (asset.kind === "image" || asset.kind === "video") &&
-      hasCurrentVerifiedRights(asset)
+      this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes)
     ).map((asset) => asset.productId));
     return uniqueProductIds.filter((productId) => ids.has(productId));
   }
@@ -270,12 +276,13 @@ export class ProductMediaDiscoveryRunner {
     const assets = this.assets.listByProducts
       ? await this.assets.listByProducts(uniqueProductIds)
       : (await Promise.all(uniqueProductIds.map((productId) => this.assets.listByProduct(productId)))).flat();
+    const currentIdentityHashes = await this.getCurrentIdentityHashes(uniqueProductIds);
     for (const productId of uniqueProductIds) {
       const verified = assets.filter((asset) =>
         asset.productId === productId &&
         asset.bucket === this.bucketName &&
         (asset.kind === "image" || asset.kind === "video") &&
-        hasCurrentVerifiedRights(asset)
+        this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes)
       );
       if (verified.length === 0 || uniquePlatforms.length === 0) {
         result[productId] = 0;
@@ -311,10 +318,11 @@ export class ProductMediaDiscoveryRunner {
     const assets = this.assets.listByProducts
       ? await this.assets.listByProducts(uniqueProductIds)
       : (await Promise.all(uniqueProductIds.map((productId) => this.assets.listByProduct(productId)))).flat();
+    const currentIdentityHashes = await this.getCurrentIdentityHashes(uniqueProductIds);
     const productIdsWithVideo = new Set(assets.filter((asset) =>
       asset.bucket === this.bucketName &&
       asset.kind === "video" &&
-      (!requireVerifiedRights || hasCurrentVerifiedRights(asset))
+      (!requireVerifiedRights || this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes))
     ).map((asset) => asset.productId));
     return uniqueProductIds.filter((productId) => productIdsWithVideo.has(productId));
   }
@@ -325,7 +333,24 @@ export class ProductMediaDiscoveryRunner {
       throw new Error("Product must pass non-media affiliate eligibility before discovery.");
     }
     const existing = await this.assets.listByProduct(product.id);
-    if (existing.some((asset) => asset.bucket === this.bucketName && asset.kind === "video" && hasCurrentVerifiedRights(asset))) {
+    const hasVerifiedExistingVideo = existing.some((asset) =>
+      asset.bucket === this.bucketName && asset.kind === "video" && hasCurrentVerifiedRights(asset)
+    );
+    let currentIdentityHash: string | undefined;
+    if (hasVerifiedExistingVideo && this.assets.getCurrentProductIdentitySnapshot) {
+      try {
+        currentIdentityHash = (await this.assets.getCurrentProductIdentitySnapshot(product.id))?.hash;
+      } catch {
+        // A failed identity read must not let a stale asset suppress discovery.
+      }
+    }
+    if (currentIdentityHash && existing.some((asset) =>
+      asset.bucket === this.bucketName &&
+      asset.kind === "video" &&
+      hasCurrentVerifiedRights(asset) &&
+      hasSnapshotBoundProductIdentity(asset) &&
+      asset.productIdentitySnapshotHash === currentIdentityHash
+    )) {
       return { productId: product.id, pageFetched: false, hasVideo: true, stored: existing, skipped };
     }
     let pageUrl: URL;
@@ -349,7 +374,6 @@ export class ProductMediaDiscoveryRunner {
       const publicPageFingerprint = createHash("sha256").update(JSON.stringify({
         productId: product.id, productUrl: pageUrl.toString(),
         name: product.name.trim(), imageUrl: product.imageUrl ?? "", videoUrl: product.videoUrl ?? "",
-        ...(product.id === TARGET_RAK_LIPSTICK_PRODUCT_ID ? { discoveryVersion: "top006-public-page-v2" } : {})
       })).digest("hex");
       let publicPageLeaseUntil: string | undefined;
       let publicPageClaimed = false;
@@ -454,15 +478,18 @@ export class ProductMediaDiscoveryRunner {
         // when a targeted product search strategy changes. This lets the narrow
         // allow-listed cohort re-discover after query improvements without allowing
         // stale pending candidates from the previous strategy to suppress it.
-        const strategyVersion = getProductMediaDiscoveryStrategyVersion(product.name, product.id);
-        const query = strategyVersion ? `${identityQuery} [${strategyVersion}]` : identityQuery;
+        const strategyVersion = getProductMediaDiscoveryStrategyVersion(product.name);
+        const pendingQueries = [...new Set([
+          identityQuery,
+          ...buildWikimediaCommonsQueries(identity).map((providerQuery) => providerQuery.slice(0, 200))
+        ].filter((providerQuery) => providerQuery.length > 0))];
         const fingerprint = createHash("sha256").update(JSON.stringify({
           name: product.name.trim(),
           category: product.category?.trim() ?? "",
           productUrl: product.productUrl,
           imageUrl: product.imageUrl ?? "",
           videoUrl: product.videoUrl ?? "",
-          query,
+          query: identityQuery,
           ...(strategyVersion ? { strategyVersion } : {})
         })).digest("hex");
         // A pending candidate already represents completed discovery work. Re-querying
@@ -472,13 +499,21 @@ export class ProductMediaDiscoveryRunner {
         let candidateLookupFailed = false;
         try {
           if (this.catalogCandidates) {
-            // Only a pending candidate for the same canonical product identity query
-            // suppresses discovery. Stale candidates must not block updated metadata.
+            // Suppress repeat work when either provider already has a pending candidate.
+            // Persisted candidate queries are provider-specific; checking only the
+            // Openverse query would repeatedly call Wikimedia while its result awaits review.
+            // A changed identity produces different provider queries and is not blocked.
             if (this.catalogCandidates.hasPendingByProductAndQuery) {
-              hasPendingCandidate = await this.catalogCandidates.hasPendingByProductAndQuery(product.id, query);
+              for (const providerQuery of pendingQueries) {
+                if (await this.catalogCandidates.hasPendingByProductAndQuery(product.id, providerQuery)) {
+                  hasPendingCandidate = true;
+                  break;
+                }
+              }
             } else {
               const pendingCandidates = await this.catalogCandidates.listPendingByProduct(product.id, 100);
-              hasPendingCandidate = pendingCandidates.some((candidate) => candidate.query === query);
+              const pendingQueriesSet = new Set(pendingQueries);
+              hasPendingCandidate = pendingCandidates.some((candidate) => pendingQueriesSet.has(candidate.query));
             }
           }
         } catch (error) {
@@ -544,7 +579,7 @@ export class ProductMediaDiscoveryRunner {
                 }));
                 try {
                   wikimediaFallbackAttempted = true;
-                  const fallbackCandidates = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10 });
+                  const fallbackCandidates = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10, maxRequests: 1, fetchImpl: this.wikimediaFetchImpl });
                   if (primaryCount === 0) discoveryProvider = "wikimedia_commons";
                   discovered = mergeWikimediaVideoFallbackCandidates(discovered, fallbackCandidates, 10);
                 } catch (fallbackError) {
@@ -598,7 +633,7 @@ export class ProductMediaDiscoveryRunner {
                   } : {})
                 }));
                 wikimediaFallbackAttempted = true;
-                discovered = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10 });
+                discovered = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10, maxRequests: 1, fetchImpl: this.wikimediaFetchImpl });
               }
             }
           } catch (error) {
@@ -625,8 +660,9 @@ export class ProductMediaDiscoveryRunner {
               productId: product.id,
               provider: candidate.provider,
               candidateHash: createHash("sha256").update(candidate.mediaKind + "|" + candidate.landingPageUrl + "|" + (candidate.imageUrl ?? candidate.videoUrl ?? "")).digest("hex"),
-              // Persist the canonical identity query used by the pending-candidate guard.
-              query,
+              // Preserve the exact query that produced this candidate; provider adapters may
+              // normalize identity differently from the runner's pending-review guard.
+              query: candidate.searchQuery ?? identityQuery,
               title: candidate.title,
               mediaKind: candidate.mediaKind,
               imageUrl: candidate.imageUrl,

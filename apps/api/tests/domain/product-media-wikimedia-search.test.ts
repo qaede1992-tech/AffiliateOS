@@ -236,7 +236,7 @@ test("rejects category-relevant results that do not establish product identity",
   const results = await searchWikimediaCommonsProductMedia({
     name: "Tas Ransel Lucu Wanita Tas Sekolah Tas Kuliah"
   }, { fetchImpl });
-  assert.match(requestedUrl, /gsrsearch=backpack/);
+  assert.equal(new URL(requestedUrl).searchParams.get("gsrsearch"), "tas ransel lucu sekolah kuliah");
   assert.equal(results.length, 0);
 });
 
@@ -695,4 +695,33 @@ test("rejects animal and pest imagery returned by generic food-container searche
   assert.equal(results[0]?.title, "Hongzhuo Food Container.jpg");
   assert.equal(results[0]?.identityStatus, "review_required");
   assert.equal(results[0]?.rightsStatus, "unverified");
+});
+
+test("caps actual Wikimedia HTTP requests after a successful response even when category search has fallbacks", async () => {
+  let calls = 0;
+  let requestedQuery = "";
+  const fetchImpl: typeof fetch = async (input) => {
+    calls += 1;
+    requestedQuery = new URL(String(input)).searchParams.get("gsrsearch") ?? "";
+    return new Response(JSON.stringify({ query: { pages: [] } }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+  const identity = { name: "GSM Crisper Tray Cooper Carbon Steel Ceramic" };
+  assert.ok(buildWikimediaCommonsQueries(identity).length > 1);
+  await searchWikimediaCommonsProductMedia(identity, { fetchImpl, maxRequests: 1 });
+  assert.equal(calls, 1, "successful low-result searches must still respect the outbound request cap");
+  assert.equal(requestedQuery, buildWikimediaCommonsQueries(identity)[0]);
+});
+
+test("uses exactly one Wikimedia query when structured identifiers exist even for multi-query categories", () => {
+  const queries = buildWikimediaCommonsQueries({
+    name: "Organizer",
+    brand: "ExampleBrand",
+    model: "Top006",
+    sku: "SKU-42",
+    category: "Rak Lipstick"
+  });
+  assert.deepEqual(queries, ["ExampleBrand Top006 SKU-42 lipstick organizer rack"]);
 });

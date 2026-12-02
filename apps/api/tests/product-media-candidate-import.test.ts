@@ -4,6 +4,7 @@ import type { AffiliateOffer, Product } from "@affiliateos/shared";
 import type { ProductMediaAsset } from "../src/domain/product-media-ingestion.js";
 import type { ProductMediaCandidateRecord } from "../src/domain/product-media-candidate.js";
 import { ProductMediaCandidateImportError, ProductMediaCandidateImportService } from "../src/domain/product-media-candidate-import.js";
+import { hashProductMediaIdentitySnapshot } from "../src/domain/product-media-identity-snapshot.js";
 
 const productId = "11111111-1111-4111-8111-111111111111";
 const candidateId = "22222222-2222-4222-8222-222222222222";
@@ -16,6 +17,8 @@ const product: Product = {
   status: "active", createdAt: now.toISOString(), updatedAt: now.toISOString()
 };
 
+const productIdentitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
+
 const candidate: ProductMediaCandidateRecord = {
   id: candidateId, productId, provider: "wikimedia_commons", candidateHash: "a".repeat(64),
   query: "sample product", title: "Sample image", mediaKind: "image", imageUrl: "https://upload.wikimedia.org/sample.jpg", videoUrl: null,
@@ -24,7 +27,9 @@ const candidate: ProductMediaCandidateRecord = {
   licenseVersion: "4.0", licenseUrl: "https://creativecommons.org/licenses/by-sa/4.0/",
   sourcePublisher: "Wikimedia Commons", identityScore: 90, identityStatus: "strong_match",
   identityReasons: ["Product identity matches"], reviewStatus: "approved", rightsStatus: "unverified",
-  reviewedBy: "admin-1", reviewedAt: now.toISOString(), reviewReason: "Identity reviewed",
+  reviewedBy: "admin-1", reviewedAt: now.toISOString(), reviewReason: "Identity reviewed against exact product listing.",
+  reviewedProductIdentitySnapshot: productIdentitySnapshot,
+  reviewedProductIdentitySnapshotHash: hashProductMediaIdentitySnapshot(productIdentitySnapshot),
   createdAt: now.toISOString(), updatedAt: now.toISOString()
 };
 
@@ -69,15 +74,18 @@ function makeService(overrides: {
       findByProductAndHash: async () => undefined,
       listByProduct: async () => [],
       save: async (value: ProductMediaAsset) => value,
-      reviewIdentity: async (assetId: string, requestedProductId: string, review: { status: "verified" | "rejected"; actorId: string; actorRole: "admin"; reason: string }) => {
+      reviewIdentity: async (assetId: string, requestedProductId: string, review: { status: "verified" | "rejected"; actorId: string; actorRole: "admin"; reason: string; expectedProductIdentitySnapshotHash?: string }) => {
         if (!existing || requestedProductId !== productId || existing.id !== assetId) return undefined;
+        assert.equal(review.expectedProductIdentitySnapshotHash, candidate.reviewedProductIdentitySnapshotHash);
         identityReviewCalls++;
         existing = {
           ...existing,
           identityStatus: review.status,
           identityReviewedBy: review.actorId,
           identityReviewedAt: now.toISOString(),
-          identityReviewReason: review.reason
+          identityReviewReason: review.reason,
+          productIdentitySnapshot,
+          productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(productIdentitySnapshot)
         };
         return existing;
       }
@@ -131,7 +139,7 @@ test("imports only an approved candidate for a recently selected active product"
   assert.equal(result.asset.rightsStatus, "unverified");
   assert.equal(result.asset.identityStatus, "verified");
   assert.equal(result.asset.identityReviewedBy, "admin-1");
-  assert.equal(result.asset.identityReviewReason, "Identity reviewed");
+  assert.equal(result.asset.identityReviewReason, "Identity reviewed against exact product listing.");
   assert.equal(identityReviewCalls(), 1);
   assert.equal(result.alreadyImported, false);
 });

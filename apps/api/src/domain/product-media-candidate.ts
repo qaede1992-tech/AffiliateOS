@@ -1,6 +1,8 @@
 /** Candidates below this score are category-only leads, not reviewable product media. */
 export const MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE = 50;
 
+import type { ProductMediaIdentitySnapshot } from "./product-media-identity-snapshot.js";
+
 export interface ProductMediaCandidateRecord {
   id: string;
   productId: string;
@@ -26,6 +28,8 @@ export interface ProductMediaCandidateRecord {
   reviewedBy: string | null;
   reviewedAt: string | null;
   reviewReason: string | null;
+  reviewedProductIdentitySnapshot?: ProductMediaIdentitySnapshot | null;
+  reviewedProductIdentitySnapshotHash?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -58,5 +62,7 @@ export interface ProductMediaCandidateReviewAudit {
   reason: string;
   previousStatus: "pending";
   newStatus: "approved" | "rejected";
+  productIdentitySnapshot?: ProductMediaIdentitySnapshot | null;
+  productIdentitySnapshotHash?: string | null;
   createdAt: string;
 }

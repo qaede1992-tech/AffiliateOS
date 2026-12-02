@@ -5,6 +5,7 @@ import type { MediaAsset } from "../../src/domain/media-asset.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "../../src/domain/product-media-ingestion.js";
 import { ContentService } from "../../src/domain/content.js";
 import { PublisherExecutor } from "../../src/domain/publisher-executor.js";
+import { hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
 import { InMemoryPublicationDispatchReservationRepository } from "../../src/domain/publication-dispatch-reservation.js";
 import {
   InMemoryMediaAssetRepository,
@@ -39,6 +40,7 @@ const media: MediaAsset = {
   reference: `affiliate-media/products/${productId}/video.mp4`, mimeType: "video/mp4", byteSize: 123,
   createdAt: "2026-11-02T00:00:00.000Z", updatedAt: "2026-11-02T00:00:00.000Z"
 };
+const identitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
 const productMedia = (rightsStatus: ProductMediaAsset["rightsStatus"]): ProductMediaAsset => ({
   id: "44444444-4444-4444-8444-444444444444", productId, kind: "video",
   bucket: "affiliate-media", objectKey: `products/${productId}/video.mp4`, mimeType: "video/mp4",
@@ -49,7 +51,9 @@ const productMedia = (rightsStatus: ProductMediaAsset["rightsStatus"]): ProductM
   identityStatus: "verified",
   identityReviewedBy: "test-reviewer",
   identityReviewedAt: "2026-11-03T00:00:00.000Z",
-  identityReviewReason: "Fixture product identity checked against the linked listing."
+  identityReviewReason: "Fixture product identity checked against the linked listing.",
+  productIdentitySnapshot: identitySnapshot,
+  productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot)
 });
 
 async function setup(rightsStatus: ProductMediaAsset["rightsStatus"], configuredMedia: MediaAsset = media, credentialResolver?: SocialCredentialResolver, platform: "instagram" | "tiktok" = "instagram") {
@@ -70,6 +74,9 @@ async function setup(rightsStatus: ProductMediaAsset["rightsStatus"], configured
     async findByProductAndHash() { return undefined; },
     async listByProduct(id) { return id === productId ? [productMedia(rightsStatus)] : []; },
     async listByProducts(ids) { return ids.includes(productId) ? [productMedia(rightsStatus)] : []; },
+    async getCurrentProductIdentitySnapshot(id) {
+      return id === productId ? { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) } : undefined;
+    },
     async save(asset) { return asset; }
   };
   let providerCalls = 0;

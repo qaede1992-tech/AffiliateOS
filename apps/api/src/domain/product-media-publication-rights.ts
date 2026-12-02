@@ -1,6 +1,7 @@
 import type { MediaAsset } from "./media-asset.js";
 import type { PublicationOperation } from "./publication-operation.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "./product-media-ingestion.js";
+import { hashProductMediaIdentitySnapshot, isProductMediaIdentitySnapshot } from "./product-media-identity-snapshot.js";
 
 const VERIFIED_BASES = new Set([
   "explicit_permission",
@@ -11,11 +12,33 @@ const VERIFIED_BASES = new Set([
 ]);
 
 /** Product identity is an independent human review, never implied by a media license. */
-export const hasVerifiedProductIdentity = (asset: ProductMediaAsset): boolean =>
-  asset.identityStatus === "verified" &&
-  Boolean(asset.identityReviewedBy?.trim()) &&
-  Boolean(asset.identityReviewedAt) &&
-  Boolean(asset.identityReviewReason?.trim());
+export const hasVerifiedProductIdentity = (asset: ProductMediaAsset): boolean => {
+  if (
+    asset.identityStatus !== "verified" ||
+    !asset.identityReviewedBy?.trim() ||
+    !asset.identityReviewReason?.trim() ||
+    asset.identityReviewReason.trim().length < 20 ||
+    !asset.identityReviewedAt
+  ) return false;
+  const reviewedAt = Date.parse(asset.identityReviewedAt);
+  return Number.isFinite(reviewedAt) && reviewedAt <= Date.now();
+};
+
+export const hasSnapshotBoundProductIdentity = (asset: ProductMediaAsset): boolean =>
+  hasVerifiedProductIdentity(asset) &&
+  isProductMediaIdentitySnapshot(asset.productIdentitySnapshot) &&
+  Boolean(asset.productIdentitySnapshotHash) &&
+  hashProductMediaIdentitySnapshot(asset.productIdentitySnapshot) === asset.productIdentitySnapshotHash;
+
+const hasCurrentProductIdentitySnapshot = async (
+  asset: ProductMediaAsset,
+  repository: ProductMediaAssetRepository
+): Promise<boolean> => {
+  if (!hasSnapshotBoundProductIdentity(asset) || !repository.getCurrentProductIdentitySnapshot) return false;
+  const current = await repository.getCurrentProductIdentitySnapshot(asset.productId);
+  return Boolean(current &&
+    current.hash === asset.productIdentitySnapshotHash);
+};
 
 export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
   // Product media must independently prove both legal usage rights and that
@@ -127,6 +150,27 @@ export async function assertProductMediaRightsForPublication(
       : (await Promise.all(productIds.map((id) => repository.listByProduct(id)))).flat()
     : [];
 
+  // Read current product identity in one batch for all linked products.
+  // This keeps the dispatch gate fail-closed without one database query per asset.
+  const currentIdentitySnapshots = repository?.getCurrentProductIdentitySnapshots && productIds.length > 0
+    ? await repository.getCurrentProductIdentitySnapshots(productIds)
+    : [];
+  const currentIdentityByProduct = new Map(currentIdentitySnapshots.map((item) => [item.productId, item.hash]));
+  const identitySnapshotChecks = new Map<string, Promise<boolean>>();
+  const isIdentitySnapshotCurrent = (asset: ProductMediaAsset): Promise<boolean> => {
+    let check = identitySnapshotChecks.get(asset.productId);
+    if (!check) {
+      const currentHash = currentIdentityByProduct.get(asset.productId);
+      check = currentHash !== undefined
+        ? Promise.resolve(hasSnapshotBoundProductIdentity(asset) && currentHash === asset.productIdentitySnapshotHash)
+        : repository?.getCurrentProductIdentitySnapshots
+          ? Promise.resolve(false)
+          : hasCurrentProductIdentitySnapshot(asset, repository!);
+      identitySnapshotChecks.set(asset.productId, check);
+    }
+    return check;
+  };
+
   // Legacy content URLs remain compatible unless the URL is also registered
   // as a source for one of the linked products. Registered product-source URLs
   // must pass the same persisted provenance check as product-scoped objects.
@@ -135,7 +179,7 @@ export async function assertProductMediaRightsForPublication(
       linkedIds.has(asset.productId) && asset.sourceUrl === reference
     );
     if (matches.length === 0 && linkedIds.size === 0) continue;
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!)) {
+    if (matches.length !== 1 || (!hasCurrentVerifiedRights(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!))) {
       throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
     }
   }
@@ -152,7 +196,7 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!)) {
+    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!)) {
       throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
     }
   }
@@ -163,7 +207,7 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!)) {
+    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!)) {
       throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
     }
   }

@@ -43,6 +43,7 @@ export interface WikimediaCommonsSearchOptions {
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   maxResults?: number;
+  maxRequests?: number;
   userAgent?: string;
 }
 
@@ -204,7 +205,8 @@ export const buildWikimediaCommonsQueries = (identity: ProductMediaSearchIdentit
     const terms = [...explicitIdentifiers, identity.variant?.trim(), matchedCategory?.query]
       .filter((part): part is string => typeof part === "string" && part.length > 0);
     const primaryQuery = terms.join(" ").slice(0, 200);
-    return [...new Set([primaryQuery, ...(matchedCategory?.queries?.slice(1) ?? [])])];
+    // Structured identifiers must stay bound to one precise query; category fallbacks could return unrelated products.
+    return [primaryQuery];
   }
 
   const titleTerms = meaningfulWikimediaTitleTokens(source);
@@ -259,6 +261,11 @@ export async function searchWikimediaCommonsProductMedia(
     throw new Error("maxResults must be an integer between 1 and 20.");
   }
 
+  const maxRequests = options.maxRequests ?? 1;
+  if (!Number.isSafeInteger(maxRequests) || maxRequests < 1 || maxRequests > 3) {
+    throw new Error("maxRequests must be an integer between 1 and 3.");
+  }
+
   const fetchImpl = options.fetchImpl ?? fetch;
   const identityText = [identity.brand, identity.name, identity.model, identity.sku, identity.variant]
     .filter((part): part is string => typeof part === "string" && part.trim().length > 0).join(" ");
@@ -271,7 +278,7 @@ export async function searchWikimediaCommonsProductMedia(
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 8_000);
   try {
     const candidates = new Map<string, ProductMediaCatalogCandidate>();
-    for (const query of queries) {
+    for (const query of queries.slice(0, maxRequests)) {
       const endpoint = new URL("https://commons.wikimedia.org/w/api.php");
       for (const [key, value] of Object.entries({
         action: "query",
