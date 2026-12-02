@@ -176,7 +176,7 @@ test("puts product-specific Wikimedia queries before category fallbacks", () => 
 test("maps lipstick holder marketplace titles to a precise organizer query", () => {
   assert.deepEqual(buildWikimediaCommonsQueries({
     name: "Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006"
-  }), ["rak lipstick tempat meja slot top006", "lipstick organizer rack", "makeup organizer rack"]);
+  }), ["lipstick organizer rack", "makeup organizer rack", "acrylic lipstick organizer"]);
 });
 
 test("keeps first meaningful product tokens and drops trailing listing codes", () => {
