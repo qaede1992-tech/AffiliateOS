@@ -643,7 +643,7 @@ export class ProductMediaDiscoveryRunner {
                 wikimediaFallbackAttempted = true;
                 discovered = await searchWikimediaCommonsProductMedia(identity, {
                   maxResults: 10,
-                  maxRequests: Math.min(2, buildWikimediaCommonsQueries(identity).length || 1),
+                  maxRequests: Math.min(3, buildWikimediaCommonsQueries(identity).length || 1),
                   stopAfterFirstNonEmpty: true,
                   fetchImpl: this.wikimediaFetchImpl
                 });
