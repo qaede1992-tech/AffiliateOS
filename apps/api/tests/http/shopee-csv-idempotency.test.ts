@@ -241,6 +241,14 @@ test("Shopee CSV import carries brand, model, SKU, and variant into product disc
 
     const outboundRequests: URL[] = [];
     const savedCandidates: unknown[] = [];
+    const providerFetch: typeof fetch = async (input) => {
+      const url = new URL(input instanceof Request ? input.url : input.toString());
+      outboundRequests.push(url);
+      const body = url.hostname === "commons.wikimedia.org"
+        ? { query: { pages: [] } }
+        : { results: [] };
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
     const runner = new ProductMediaDiscoveryRunner(
       { bucketName: "affiliate-media", upload: async () => ({ bucket: "affiliate-media", key: "unused" }), remove: async () => {} } as never,
       {
@@ -255,16 +263,9 @@ test("Shopee CSV import carries brand, model, SKU, and variant into product disc
         async listPendingByProduct() { return []; },
         async saveMany(candidates: unknown[]) { savedCandidates.push(...candidates); return candidates; }
       } as never,
-      {
-        fetchImpl: (async (input: string | URL | Request) => {
-          const url = new URL(input instanceof Request ? input.url : input.toString());
-          outboundRequests.push(url);
-          const body = url.hostname === "commons.wikimedia.org"
-            ? { query: { pages: [] } }
-            : { results: [] };
-          return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
-        }) as typeof fetch
-      }
+      { fetchImpl: providerFetch },
+      undefined,
+      providerFetch
     );
     await runner.discover(product, true);
     const openverseRequest = outboundRequests.find((url) => url.hostname === "api.openverse.org");
