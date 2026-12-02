@@ -919,7 +919,9 @@ test("stops repeating an Openverse 403 across products while retaining Wikimedia
       { maxImageBytes: 1024, maxVideoBytes: 1024 },
       undefined,
       candidateRepository as never,
-      { fetchImpl: openverseFetch as typeof fetch }
+      { fetchImpl: openverseFetch as typeof fetch },
+      undefined,
+      globalThis.fetch
     );
 
     const first = await runner.discover({
