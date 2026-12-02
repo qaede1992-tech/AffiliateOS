@@ -55,7 +55,8 @@ const hasRecognizedProductCategoryInName = (name: string | null | undefined): bo
 export const getProductMediaDiscoveryStrategyVersion = (
   name: string | null | undefined
 ): string | null =>
-  hasRecognizedProductCategoryInName(name) && !isLipstickOrganizerName(name) ? "wikimedia-name-category-v3" : null;
+  isLipstickOrganizerName(name) ? "wikimedia-lipstick-organizer-v2"
+    : hasRecognizedProductCategoryInName(name) ? "wikimedia-name-category-v3" : null;
 
 export const shouldSearchWikimediaVideoFallback = (
   candidates: ProductMediaCatalogCandidate[],
@@ -558,6 +559,8 @@ export class ProductMediaDiscoveryRunner {
           let openverseFallbackReason: "provider_error" | "empty_structured_identity" | undefined;
           let wikimediaFallbackAttempted = false;
           let discoveryFailed = false;
+          // Use at most one additional, narrow category query after the precise product-name query.
+          // Structured model/SKU searches remain a single request; generic products remain bounded.
           try {
             try {
               assertOpenverseAvailable();
@@ -579,7 +582,12 @@ export class ProductMediaDiscoveryRunner {
                 }));
                 try {
                   wikimediaFallbackAttempted = true;
-                  const fallbackCandidates = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10, maxRequests: 1, fetchImpl: this.wikimediaFetchImpl });
+                  const fallbackCandidates = await searchWikimediaCommonsProductMedia(identity, {
+                    maxResults: 10,
+                    maxRequests: primaryCount === 0 ? Math.min(2, buildWikimediaCommonsQueries(identity).length || 1) : 1,
+                    stopAfterFirstNonEmpty: primaryCount === 0,
+                    fetchImpl: this.wikimediaFetchImpl
+                  });
                   if (primaryCount === 0) discoveryProvider = "wikimedia_commons";
                   discovered = mergeWikimediaVideoFallbackCandidates(discovered, fallbackCandidates, 10);
                 } catch (fallbackError) {
@@ -633,7 +641,12 @@ export class ProductMediaDiscoveryRunner {
                   } : {})
                 }));
                 wikimediaFallbackAttempted = true;
-                discovered = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10, maxRequests: 1, fetchImpl: this.wikimediaFetchImpl });
+                discovered = await searchWikimediaCommonsProductMedia(identity, {
+                  maxResults: 10,
+                  maxRequests: Math.min(2, buildWikimediaCommonsQueries(identity).length || 1),
+                  stopAfterFirstNonEmpty: true,
+                  fetchImpl: this.wikimediaFetchImpl
+                });
               }
             }
           } catch (error) {

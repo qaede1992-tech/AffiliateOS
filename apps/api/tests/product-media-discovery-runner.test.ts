@@ -4,7 +4,7 @@ import type { Product } from "@affiliateos/shared";
 import type { ProductMediaAssetRepository } from "../src/domain/product-media-ingestion.js";
 import { resetOpenverseCircuitForTests } from "../src/domain/openverse-provider-circuit.js";
 import { buildWikimediaCommonsQueries, resetWikimediaProviderCircuitForTests } from "../src/domain/product-media-wikimedia-search.js";
-import { ProductMediaDiscoveryRunner, shouldSearchWikimediaVideoFallback } from "../src/domain/product-media-discovery-runner.js";
+import { getProductMediaDiscoveryStrategyVersion, ProductMediaDiscoveryRunner, shouldSearchWikimediaVideoFallback } from "../src/domain/product-media-discovery-runner.js";
 import type { ProductMediaCandidateRepository } from "../src/domain/product-media-candidate.js";
 import type { ProductMediaStorageClient } from "../src/domain/supabase-storage.js";
 import { fetchPublicHttps } from "../src/domain/public-https-fetch.js";
@@ -93,8 +93,99 @@ test("Wikimedia discovery queries preserve trailing model-like product codes", (
     name: "Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006"
   });
   assert.ok(queries[0]?.includes("top006"));
+  assert.equal(
+    getProductMediaDiscoveryStrategyVersion("Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006"),
+    "wikimedia-lipstick-organizer-v2"
+  );
 });
  
+test("Wikimedia tries one narrow category fallback when the precise product query returns no results", async () => {
+  resetOpenverseCircuitForTests();
+  const product = {
+    id: "225b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006",
+    productUrl: "https://shopee.co.id/product/1317227275/24238145197",
+    imageUrl: null,
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: null
+  } as unknown as Product;
+
+  const originalFetch = globalThis.fetch;
+  const wikimediaQueries: string[] = [];
+  const wikimediaFetch: typeof fetch = async (input) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+    const query = url.searchParams.get("gsrsearch") ?? "";
+    wikimediaQueries.push(query);
+    if (wikimediaQueries.length === 1) {
+      return new Response(JSON.stringify({ query: { pages: [] } }), {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      });
+    }
+    return new Response(JSON.stringify({
+      query: {
+        pages: [{
+          title: "File:Acrylic Lipstick Organizer Rack.jpg",
+          imageinfo: [{
+            url: "https://upload.wikimedia.org/wikipedia/commons/a/ab/Acrylic_Lipstick_Organizer_Rack.jpg",
+            thumburl: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Acrylic_Lipstick_Organizer_Rack.jpg/800px-Acrylic_Lipstick_Organizer_Rack.jpg",
+            descriptionurl: "https://commons.wikimedia.org/wiki/File:Acrylic_Lipstick_Organizer_Rack.jpg",
+            mime: "image/jpeg",
+            extmetadata: {
+              LicenseShortName: { value: "CC BY 4.0" },
+              LicenseUrl: { value: "https://creativecommons.org/licenses/by/4.0/" },
+              Artist: { value: "Commons test creator" }
+            }
+          }]
+        }]
+      }
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  resetWikimediaProviderCircuitForTests(wikimediaFetch);
+  globalThis.fetch = wikimediaFetch;
+
+  try {
+    const saved: Array<Record<string, unknown>> = [];
+    const storage = { bucketName: "affiliate-media" } as ProductMediaStorageClient;
+    const assets = { async listByProduct() { return []; } } as unknown as ProductMediaAssetRepository;
+    const candidates = {
+      async hasPendingByProductAndQuery() { return false; },
+      async saveMany(records: Array<Record<string, unknown>>) { saved.push(...records); return records; }
+    } as unknown as ProductMediaCandidateRepository;
+    const runner = new ProductMediaDiscoveryRunner(
+      storage,
+      assets,
+      { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000 },
+      async (..._args: Parameters<typeof fetchPublicHttps>) => {
+        throw new Error("Shopee product-page fetch must remain disabled");
+      },
+      candidates,
+      {
+        fetchImpl: async () => new Response(JSON.stringify({ results: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" }
+        })
+      }
+    );
+
+    const result = await runner.discover(product, true);
+    assert.equal(wikimediaQueries.length, 2);
+    assert.ok(wikimediaQueries[0]?.includes("top006"));
+    assert.equal(wikimediaQueries[1], "lipstick organizer rack");
+    assert.equal(result.candidatesFound, 1);
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0]?.query, "lipstick organizer rack");
+    assert.equal(saved[0]?.reviewStatus, "pending");
+    assert.equal(saved[0]?.rightsStatus, "unverified");
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetWikimediaProviderCircuitForTests(wikimediaFetch);
+    resetOpenverseCircuitForTests();
+  }
+});
+
 test("a failed Wikimedia fallback after empty Openverse results is not retried in the same discovery cycle", async () => {
   resetOpenverseCircuitForTests();
   const product = {

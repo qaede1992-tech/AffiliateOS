@@ -45,6 +45,8 @@ export interface WikimediaCommonsSearchOptions {
   maxResults?: number;
   maxRequests?: number;
   userAgent?: string;
+  /** Stop after the first query that yields a reviewable candidate. */
+  stopAfterFirstNonEmpty?: boolean;
 }
 
 interface WikimediaMetadataValue { value?: unknown; }
@@ -369,7 +371,7 @@ export async function searchWikimediaCommonsProductMedia(
         candidates.set(landingPageUrl, candidate);
         if (candidates.size >= maxResults) break;
       }
-      if (candidates.size >= maxResults) break;
+      if (candidates.size >= maxResults || (options.stopAfterFirstNonEmpty && candidates.size > 0)) break;
     }
     return [...candidates.values()].sort((left, right) => right.identityScore - left.identityScore);
   } finally {
