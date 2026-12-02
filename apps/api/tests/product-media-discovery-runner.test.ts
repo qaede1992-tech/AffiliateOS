@@ -4,7 +4,7 @@ import type { Product } from "@affiliateos/shared";
 import type { ProductMediaAssetRepository } from "../src/domain/product-media-ingestion.js";
 import { resetOpenverseCircuitForTests } from "../src/domain/openverse-provider-circuit.js";
 import { buildWikimediaCommonsQueries, resetWikimediaProviderCircuitForTests } from "../src/domain/product-media-wikimedia-search.js";
-import { ProductMediaDiscoveryRunner, shouldSearchWikimediaVideoFallback } from "../src/domain/product-media-discovery-runner.js";
+import { getProductMediaDiscoveryStrategyVersion, ProductMediaDiscoveryRunner, shouldSearchWikimediaVideoFallback } from "../src/domain/product-media-discovery-runner.js";
 import type { ProductMediaCandidateRepository } from "../src/domain/product-media-candidate.js";
 import type { ProductMediaStorageClient } from "../src/domain/supabase-storage.js";
 import { fetchPublicHttps } from "../src/domain/public-https-fetch.js";
@@ -93,6 +93,10 @@ test("Wikimedia discovery queries preserve trailing model-like product codes", (
     name: "Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006"
   });
   assert.ok(queries[0]?.includes("top006"));
+  assert.equal(
+    getProductMediaDiscoveryStrategyVersion("Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006"),
+    "wikimedia-lipstick-organizer-v2"
+  );
 });
  
 test("Wikimedia tries one narrow category fallback when the precise product query returns no results", async () => {
