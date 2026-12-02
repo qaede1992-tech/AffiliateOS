@@ -10,7 +10,7 @@ import { hasCurrentVerifiedRights, hasSnapshotBoundProductIdentity } from "./pro
 import { evaluateProductMediaAssetReadiness } from "./media-readiness-evaluator.js";
 import { createHash, randomUUID } from "node:crypto";
 import { buildProductMediaSearchQuery, getOpenverseHttpFailureDetails, searchOpenverseProductMedia, type ProductMediaCatalogCandidate, type ProductMediaCatalogSearchOptions } from "./product-media-catalog-search.js";
-import { searchWikimediaCommonsProductMedia } from "./product-media-wikimedia-search.js";
+import { buildWikimediaCommonsQueries, searchWikimediaCommonsProductMedia } from "./product-media-wikimedia-search.js";
 import { assertOpenverseAvailable, recordOpenverseFailure, recordOpenverseSuccess } from "./openverse-provider-circuit.js";
 import { MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRepository } from "./product-media-candidate.js";
 import type { ProductMediaDiscoveryAttemptRepository, ProductMediaDiscoveryOutcome } from "./product-media-discovery-attempt.js";
@@ -478,7 +478,10 @@ export class ProductMediaDiscoveryRunner {
         // allow-listed cohort re-discover after query improvements without allowing
         // stale pending candidates from the previous strategy to suppress it.
         const strategyVersion = getProductMediaDiscoveryStrategyVersion(product.name);
-        const query = identityQuery;
+        const pendingQueries = [...new Set([
+          identityQuery,
+          ...buildWikimediaCommonsQueries(identity).map((providerQuery) => providerQuery.slice(0, 200))
+        ].filter((providerQuery) => providerQuery.length > 0))];
         const fingerprint = createHash("sha256").update(JSON.stringify({
           name: product.name.trim(),
           category: product.category?.trim() ?? "",
@@ -495,13 +498,21 @@ export class ProductMediaDiscoveryRunner {
         let candidateLookupFailed = false;
         try {
           if (this.catalogCandidates) {
-            // Only a pending candidate for the same canonical product identity query
-            // suppresses discovery. Stale candidates must not block updated metadata.
+            // Suppress repeat work when either provider already has a pending candidate.
+            // Persisted candidate queries are provider-specific; checking only the
+            // Openverse query would repeatedly call Wikimedia while its result awaits review.
+            // A changed identity produces different provider queries and is not blocked.
             if (this.catalogCandidates.hasPendingByProductAndQuery) {
-              hasPendingCandidate = await this.catalogCandidates.hasPendingByProductAndQuery(product.id, query);
+              for (const providerQuery of pendingQueries) {
+                if (await this.catalogCandidates.hasPendingByProductAndQuery(product.id, providerQuery)) {
+                  hasPendingCandidate = true;
+                  break;
+                }
+              }
             } else {
               const pendingCandidates = await this.catalogCandidates.listPendingByProduct(product.id, 100);
-              hasPendingCandidate = pendingCandidates.some((candidate) => candidate.query === query);
+              const pendingQueriesSet = new Set(pendingQueries);
+              hasPendingCandidate = pendingCandidates.some((candidate) => pendingQueriesSet.has(candidate.query));
             }
           }
         } catch (error) {
