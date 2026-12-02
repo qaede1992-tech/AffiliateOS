@@ -488,7 +488,7 @@ export class ProductMediaDiscoveryRunner {
           productUrl: product.productUrl,
           imageUrl: product.imageUrl ?? "",
           videoUrl: product.videoUrl ?? "",
-          query,
+          query: identityQuery,
           ...(strategyVersion ? { strategyVersion } : {})
         })).digest("hex");
         // A pending candidate already represents completed discovery work. Re-querying
