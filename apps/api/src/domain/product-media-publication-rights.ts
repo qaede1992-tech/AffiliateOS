@@ -162,7 +162,7 @@ export async function assertProductMediaRightsForPublication(
     if (!check) {
       const currentHash = currentIdentityByProduct.get(asset.productId);
       check = currentHash !== undefined
-        ? Promise.resolve(hasVerifiedProductIdentity(asset) && currentHash === asset.productIdentitySnapshotHash)
+        ? Promise.resolve(hasSnapshotBoundProductIdentity(asset) && currentHash === asset.productIdentitySnapshotHash)
         : repository?.getCurrentProductIdentitySnapshots
           ? Promise.resolve(false)
           : hasCurrentProductIdentitySnapshot(asset, repository!);
