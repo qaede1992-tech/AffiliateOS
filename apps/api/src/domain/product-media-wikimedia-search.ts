@@ -220,6 +220,12 @@ export const buildWikimediaCommonsQueries = (identity: ProductMediaSearchIdentit
   }
   if (matchedCategory) {
     const productSpecificQuery = titleTerms.join(" ") || matchedCategory.query;
+    // Indonesian marketplace titles often contain seller-specific slot codes that
+    // do not exist in Commons. For lipstick storage accessories, lead with the
+    // narrow English product-type query and keep broader alternatives bounded.
+    if (matchedCategory.query === "lipstick organizer rack") {
+      return [...new Set([matchedCategory.query, ...(matchedCategory.queries ?? []), productSpecificQuery])].slice(0, 3);
+    }
     const allCategoryFallbacks = matchedCategory.queries ?? [matchedCategory.query];
     const distinctCategoryFallbacks = allCategoryFallbacks.filter((fallback) => !productSpecificQuery.includes(fallback));
     const categoryFallbacks = distinctCategoryFallbacks.length > 0 ? distinctCategoryFallbacks : allCategoryFallbacks;
