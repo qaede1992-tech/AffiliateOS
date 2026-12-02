@@ -173,7 +173,7 @@ test("Wikimedia tries bounded category fallbacks until a lipstick organizer cand
     const result = await runner.discover(product, true);
     assert.equal(wikimediaQueries.length, 3);
     assert.ok(wikimediaQueries[0]?.includes("top006"));
-    assert.equal(wikimediaQueries[1], "lipstick organizer rack");
+    assert.equal(wikimediaQueries[1], "lipstick holder organizer");
     assert.equal(wikimediaQueries[2], "lipstick storage rack");
     assert.equal(result.candidatesFound, 1);
     assert.equal(saved.length, 1);
@@ -256,7 +256,7 @@ test("Openverse 403 still permits all three bounded Wikimedia lipstick-organizer
     const result = await runner.discover(product, true);
     assert.deepEqual(wikimediaQueries, [
       "rak lipstick tempat meja slot top006",
-      "lipstick organizer rack",
+      "lipstick holder organizer",
       "lipstick storage rack"
     ]);
     assert.equal(result.candidatesFound, 1);
