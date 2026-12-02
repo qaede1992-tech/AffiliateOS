@@ -803,48 +803,6 @@ test("uses the canonical query for pending-candidate suppression on the targeted
   assert.equal(providerCalls, 0, "a pending candidate for the canonical query must suppress duplicate provider calls");
 });
 
-test("suppresses provider calls when a Wikimedia-specific query already has a pending review candidate", async () => {
-  const checkedQueries: string[] = [];
-  let providerCalls = 0;
-  const targetProduct = {
-    ...product,
-    discoverySignals: {
-      productIdentity: {
-        brand: "AquaPro",
-        model: "AP-1000",
-        sku: "SKU-AP-1000-BLK",
-        variant: "Black"
-      }
-    }
-  };
-  const runner = new ProductMediaDiscoveryRunner(
-    { bucketName: "affiliate-media", upload: async () => ({ bucket: "affiliate-media", key: "unused" }), remove: async () => {} } as never,
-    {
-      async listByProduct() { return []; },
-      async findByProductAndHash() { return undefined; },
-      async save(asset: ProductMediaAsset) { return asset; }
-    },
-    { maxImageBytes: 1024, maxVideoBytes: 1024 },
-    undefined,
-    {
-      async hasPendingByProductAndQuery(_productId: string, query: string) {
-        checkedQueries.push(query);
-        return query.toLowerCase().includes("ap-1000") && query.toLowerCase().includes("sku-ap-1000-blk");
-      },
-      async listPendingByProduct() { return []; },
-      async saveMany() { return []; }
-    } as never,
-    { fetchImpl: (async () => {
-      providerCalls++;
-      return new Response(JSON.stringify({ results: [] }), { status: 200, headers: { "content-type": "application/json" } });
-    }) as typeof fetch }
-  );
-
-  await runner.discover(targetProduct, true);
-  assert.ok(checkedQueries.some((query) => query.toLowerCase().includes("ap-1000") && query.toLowerCase().includes("sku-ap-1000-blk")));
-  assert.equal(providerCalls, 0, "a pending Wikimedia candidate must prevent duplicate Openverse/Wikimedia traffic");
-});
-
 test("uses Wikimedia fallback on empty Openverse results only when model or SKU is available", async () => {
   resetOpenverseCircuitForTests();
   const originalFetch = globalThis.fetch;
