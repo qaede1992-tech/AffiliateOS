@@ -236,7 +236,7 @@ test("rejects category-relevant results that do not establish product identity",
   const results = await searchWikimediaCommonsProductMedia({
     name: "Tas Ransel Lucu Wanita Tas Sekolah Tas Kuliah"
   }, { fetchImpl });
-  assert.match(requestedUrl, /gsrsearch=backpack/);
+  assert.equal(new URL(requestedUrl).searchParams.get("gsrsearch"), "tas ransel lucu sekolah kuliah");
   assert.equal(results.length, 0);
 });
 
