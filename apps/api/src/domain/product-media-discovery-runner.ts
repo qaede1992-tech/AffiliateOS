@@ -53,16 +53,9 @@ const hasRecognizedProductCategoryInName = (name: string | null | undefined): bo
 };
 
 export const getProductMediaDiscoveryStrategyVersion = (
-  name: string | null | undefined,
-  productId?: string
-): string | null => {
-  // Invalidate the stale cooldown for the single verified staging test product only.
-  // Other products with similar names retain their existing fingerprint and lease.
-  if (productId === TARGET_RAK_LIPSTICK_PRODUCT_ID && /\brak\b/i.test(name ?? "") && /\blipstick\b/i.test(name ?? "")) {
-    return "shopee-rak-lipstick-v2";
-  }
-  return hasRecognizedProductCategoryInName(name) && !isLipstickOrganizerName(name) ? "wikimedia-name-category-v3" : null;
-};
+  name: string | null | undefined
+): string | null =>
+  hasRecognizedProductCategoryInName(name) && !isLipstickOrganizerName(name) ? "wikimedia-name-category-v3" : null;
 
 export const shouldSearchWikimediaVideoFallback = (
   candidates: ProductMediaCatalogCandidate[],
