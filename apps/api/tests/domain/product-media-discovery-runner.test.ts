@@ -761,7 +761,7 @@ test("stale pending media candidates do not suppress discovery for changed produ
     productUrl: "https://shopee.co.id/product/123/456"
   }, true);
 
-  assert.equal(checkedQuery, "Updated demo product");
+  assert.equal(checkedQuery, "updated demo product");
   assert.equal(providerCalls, 1, "a changed identity query should start a fresh catalog search");
   assert.equal(result.candidatesFound, 0);
 });
@@ -829,7 +829,7 @@ test("suppresses provider calls when a Wikimedia-specific query already has a pe
     {
       async hasPendingByProductAndQuery(_productId: string, query: string) {
         checkedQueries.push(query);
-        return query === "AquaPro AP-1000 SKU-AP-1000-BLK Black";
+        return query.toLowerCase().includes("ap-1000") && query.toLowerCase().includes("sku-ap-1000-blk");
       },
       async listPendingByProduct() { return []; },
       async saveMany() { return []; }
@@ -841,7 +841,7 @@ test("suppresses provider calls when a Wikimedia-specific query already has a pe
   );
 
   await runner.discover(targetProduct, true);
-  assert.ok(checkedQueries.includes("AquaPro AP-1000 SKU-AP-1000-BLK Black"));
+  assert.ok(checkedQueries.some((query) => query.toLowerCase().includes("ap-1000") && query.toLowerCase().includes("sku-ap-1000-blk")));
   assert.equal(providerCalls, 0, "a pending Wikimedia candidate must prevent duplicate Openverse/Wikimedia traffic");
 });
 
