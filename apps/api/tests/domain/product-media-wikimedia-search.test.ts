@@ -696,3 +696,14 @@ test("rejects animal and pest imagery returned by generic food-container searche
   assert.equal(results[0]?.identityStatus, "review_required");
   assert.equal(results[0]?.rightsStatus, "unverified");
 });
+
+test("uses exactly one Wikimedia query when structured identifiers exist even for multi-query categories", () => {
+  const queries = buildWikimediaCommonsQueries({
+    name: "Organizer",
+    brand: "ExampleBrand",
+    model: "Top006",
+    sku: "SKU-42",
+    category: "Rak Lipstick"
+  });
+  assert.deepEqual(queries, ["ExampleBrand Top006 SKU-42 lipstick organizer rack"]);
+});
