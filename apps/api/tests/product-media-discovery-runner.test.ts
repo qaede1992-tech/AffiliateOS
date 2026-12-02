@@ -95,7 +95,7 @@ test("Wikimedia discovery queries preserve trailing model-like product codes", (
   assert.ok(queries[0]?.includes("top006"));
   assert.equal(
     getProductMediaDiscoveryStrategyVersion("Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006"),
-    "wikimedia-lipstick-organizer-v3"
+    "wikimedia-lipstick-organizer-v4"
   );
 });
  
@@ -174,10 +174,10 @@ test("Wikimedia tries bounded category fallbacks until a lipstick organizer cand
     assert.equal(wikimediaQueries.length, 3);
     assert.ok(wikimediaQueries[0]?.includes("top006"));
     assert.equal(wikimediaQueries[1], "lipstick organizer rack");
-    assert.equal(wikimediaQueries[2], "makeup organizer rack");
+    assert.equal(wikimediaQueries[2], "lipstick storage rack");
     assert.equal(result.candidatesFound, 1);
     assert.equal(saved.length, 1);
-    assert.equal(saved[0]?.query, "makeup organizer rack");
+    assert.equal(saved[0]?.query, "lipstick storage rack");
     assert.equal(saved[0]?.reviewStatus, "pending");
     assert.equal(saved[0]?.rightsStatus, "unverified");
   } finally {
@@ -257,7 +257,7 @@ test("Openverse 403 still permits all three bounded Wikimedia lipstick-organizer
     assert.deepEqual(wikimediaQueries, [
       "rak lipstick tempat meja slot top006",
       "lipstick organizer rack",
-      "makeup organizer rack"
+      "lipstick storage rack"
     ]);
     assert.equal(result.candidatesFound, 1);
     assert.equal(saved.length, 1);
