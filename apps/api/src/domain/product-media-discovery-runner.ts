@@ -54,8 +54,10 @@ const hasRecognizedProductCategoryInName = (name: string | null | undefined): bo
 
 export const getProductMediaDiscoveryStrategyVersion = (
   name: string | null | undefined
-): string | null =>
-  hasRecognizedProductCategoryInName(name) && !isLipstickOrganizerName(name) ? "wikimedia-name-category-v3" : null;
+): string | null => {
+  if (isLipstickOrganizerName(name)) return "wikimedia-lipstick-organizer-en-v1";
+  return hasRecognizedProductCategoryInName(name) ? "wikimedia-name-category-v3" : null;
+};
 
 export const shouldSearchWikimediaVideoFallback = (
   candidates: ProductMediaCatalogCandidate[],
