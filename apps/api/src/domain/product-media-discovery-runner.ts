@@ -578,7 +578,7 @@ export class ProductMediaDiscoveryRunner {
                 }));
                 try {
                   wikimediaFallbackAttempted = true;
-                  const fallbackCandidates = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10 });
+                  const fallbackCandidates = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10, fetchImpl: this.catalogSearchOptions.fetchImpl });
                   if (primaryCount === 0) discoveryProvider = "wikimedia_commons";
                   discovered = mergeWikimediaVideoFallbackCandidates(discovered, fallbackCandidates, 10);
                 } catch (fallbackError) {
