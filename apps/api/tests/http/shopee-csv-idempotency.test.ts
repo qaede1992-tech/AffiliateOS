@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createApp } from "../../src/app.js";
+import { buildProductMediaSearchQuery } from "../../src/domain/product-media-catalog-search.js";
+import { buildWikimediaCommonsQueries } from "../../src/domain/product-media-wikimedia-search.js";
 
 test("Shopee CSV import is idempotent when the same export is submitted twice", async () => {
   const app = createApp();
@@ -226,6 +228,15 @@ test("Shopee CSV import carries brand, model, SKU, and variant into product disc
       sku: "SKU-AP-1000-BLK",
       variant: "Hitam 1 Liter",
     });
+    const persistedIdentity = {
+      name: product.name,
+      category: product.category,
+      ...product.discoverySignals.productIdentity,
+    };
+    const openverseQuery = buildProductMediaSearchQuery(persistedIdentity);
+    const wikimediaQueries = buildWikimediaCommonsQueries(persistedIdentity);
+    assert.match(openverseQuery, /AquaPro.*AP-1000.*SKU-AP-1000-BLK.*Hitam 1 Liter/);
+    assert.deepEqual(wikimediaQueries, ["AquaPro AP-1000 SKU-AP-1000-BLK Hitam 1 Liter water bottle"]);
   } finally {
     await app.close();
   }
