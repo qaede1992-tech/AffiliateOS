@@ -633,7 +633,7 @@ export class ProductMediaDiscoveryRunner {
                   } : {})
                 }));
                 wikimediaFallbackAttempted = true;
-                discovered = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10 });
+                discovered = await searchWikimediaCommonsProductMedia(identity, { maxResults: 10, fetchImpl: this.wikimediaFetchImpl });
               }
             }
           } catch (error) {
