@@ -52,8 +52,6 @@ const hasRecognizedProductCategoryInName = (name: string | null | undefined): bo
   return isLipstickOrganizerName(name) || ["crisper", "tray", "basket", "air", "fryer"].some((token) => tokens.has(token));
 };
 
-const TARGET_RAK_LIPSTICK_PRODUCT_ID = "225b1671-ee54-4bcb-ac32-e2bc0198c123";
-
 export const getProductMediaDiscoveryStrategyVersion = (
   name: string | null | undefined,
   productId?: string
@@ -382,7 +380,6 @@ export class ProductMediaDiscoveryRunner {
       const publicPageFingerprint = createHash("sha256").update(JSON.stringify({
         productId: product.id, productUrl: pageUrl.toString(),
         name: product.name.trim(), imageUrl: product.imageUrl ?? "", videoUrl: product.videoUrl ?? "",
-        ...(product.id === TARGET_RAK_LIPSTICK_PRODUCT_ID ? { discoveryVersion: "top006-public-page-v2" } : {})
       })).digest("hex");
       let publicPageLeaseUntil: string | undefined;
       let publicPageClaimed = false;
@@ -487,8 +484,8 @@ export class ProductMediaDiscoveryRunner {
         // when a targeted product search strategy changes. This lets the narrow
         // allow-listed cohort re-discover after query improvements without allowing
         // stale pending candidates from the previous strategy to suppress it.
-        const strategyVersion = getProductMediaDiscoveryStrategyVersion(product.name, product.id);
-        const query = strategyVersion ? `${identityQuery} [${strategyVersion}]` : identityQuery;
+        const strategyVersion = getProductMediaDiscoveryStrategyVersion(product.name);
+        const query = identityQuery;
         const fingerprint = createHash("sha256").update(JSON.stringify({
           name: product.name.trim(),
           category: product.category?.trim() ?? "",
