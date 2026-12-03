@@ -214,6 +214,8 @@ export function ProductMediaRightsPanel() {
     setAuditErrors({});
     setBusyAssetId(null);
     setUploadFile(null);
+    const fileInput = document.getElementById("product-media-manual-file") as HTMLInputElement | null;
+    if (fileInput) fileInput.value = "";
     setError(null);
     setNotice(null);
     setProductId(selectedProductId);
@@ -333,7 +335,7 @@ export function ProductMediaRightsPanel() {
           {products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
         </select>
         {productsHaveMore && <button type="button" className="secondary-button" onClick={() => void loadMoreProducts()}>Muat 25 produk berikutnya</button>}
-        <button type="button" onClick={() => void loadAssets(productId)} disabled={!productId || loading || Boolean(busyAssetId) || generatingIllustration}>Muat ulang aset</button>
+        <button type="button" onClick={() => void loadAssets(productId)} disabled={!productId || loading || Boolean(busyAssetId) || generatingIllustration || uploadingProductMedia}>Muat ulang aset</button>
       </div>
       <div className="affiliate-form" aria-label="Unggah media produk secara manual">
         <h3>Unggah media produk</h3>
@@ -360,7 +362,7 @@ export function ProductMediaRightsPanel() {
       </div>
       <div className="affiliate-form">
         <p className="analytics-note">Jalur 3: buat karya visual AI abstrak sebagai dekorasi promosi (bukan foto atau representasi produk), atau video teks template. Hasil baru tetap UNVERIFIED dan tidak dapat diterbitkan sebelum review hak.</p>
-        <button type="button" onClick={() => void generateAIIllustration()} disabled={!productId || loading || Boolean(busyAssetId) || generatingIllustration}>
+        <button type="button" onClick={() => void generateAIIllustration()} disabled={!productId || loading || Boolean(busyAssetId) || generatingIllustration || uploadingProductMedia}>
           {generatingIllustration ? "Membuat media…" : "Buat ilustrasi AI abstrak"}
         </button>
         <button type="button" className="secondary-button" onClick={() => void generateTemplateVideo()} disabled={!productId || loading || Boolean(busyAssetId) || generatingIllustration}>
