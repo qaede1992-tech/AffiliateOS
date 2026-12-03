@@ -29,6 +29,10 @@ export function ProductMediaBatchIntake({ products }: ProductMediaBatchIntakePro
       setError("Pilih satu CSV pemetaan dan seluruh file media yang tercantum di dalamnya.");
       return;
     }
+    if (!sourcePublisher.trim()) {
+      setError("Nama pemilik atau penerbit media wajib diisi untuk seluruh file batch.");
+      return;
+    }
     if (!rightsConfirmed) {
       setError("Konfirmasikan dasar hak penggunaan seluruh file sebelum batch dijalankan.");
       return;
@@ -165,7 +169,7 @@ export function ProductMediaBatchIntake({ products }: ProductMediaBatchIntakePro
         onChange={(event) => setFiles(Array.from(event.currentTarget.files ?? []))}
       />
       <small>{files.length} file dipilih · gambar JPG/PNG/WebP maks. 10 MiB · video MP4 maks. 45 MiB</small>
-      <label htmlFor="product-media-source-publisher">Asal/pemilik materi (disimpan sebagai deklarasi, bukan verifikasi)</label>
+      <label htmlFor="product-media-source-publisher">Pemilik/penerbit media (wajib; deklarasi, bukan verifikasi)</label>
       <input id="product-media-source-publisher" type="text" maxLength={255} value={sourcePublisher} disabled={running} onChange={(event) => setSourcePublisher(event.target.value)} placeholder="Contoh: nama penjual yang memberi izin / milik sendiri" />
       <label htmlFor="product-media-source-page">Halaman sumber atau produk (HTTPS, opsional)</label>
       <input id="product-media-source-page" type="url" maxLength={2048} value={sourceLandingPageUrl} disabled={running} onChange={(event) => setSourceLandingPageUrl(event.target.value)} placeholder="https://..." />
@@ -182,7 +186,7 @@ export function ProductMediaBatchIntake({ products }: ProductMediaBatchIntakePro
         />
         Saya memiliki hak atau izin yang sah untuk menggunakan setiap file pada konten promosi. Akses akun afiliasi atau izin membagikan tautan produk bukan izin memakai foto/video milik penjual. Saya tidak mengunggah materi yang diperoleh melalui scraping/ekstraksi otomatis dari Shopee. Konfirmasi ini bukan bukti audit; seluruh aset tetap unverified sampai admin memeriksa bukti hak.
       </label>
-      <button type="button" onClick={() => void uploadBatch()} disabled={running || !manifest || files.length === 0 || !rightsConfirmed}>
+      <button type="button" onClick={() => void uploadBatch()} disabled={running || !manifest || files.length === 0 || !rightsConfirmed || !sourcePublisher.trim()}>
         {running ? "Memproses batch…" : "Validasi dan unggah batch"}
       </button>
       {progress && <small role="status">{progress}</small>}
