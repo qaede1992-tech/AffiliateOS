@@ -165,6 +165,49 @@ export class LocalProductMediaStorage implements ProductMediaStorageClient {
     return this.read(key, maxBytes);
   }
 
+
+  /**
+   * Read-only, flat-directory inventory. Never creates the root or reads file contents.
+   */
+  async listInventory(limit: number): Promise<{
+    rootAvailable: boolean;
+    truncated: boolean;
+    entries: Array<{ key: string; byteSize: number; modifiedAt: Date; regularFile: boolean }>;
+  }> {
+    if (!Number.isSafeInteger(limit) || limit <= 0 || limit > 5_000) {
+      throw new Error("Product media inventory limit must be between 1 and 5000.");
+    }
+    let rootInfo;
+    try {
+      rootInfo = await lstat(this.rootDirectory);
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+        return { rootAvailable: false, truncated: false, entries: [] };
+      }
+      throw error;
+    }
+    if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) {
+      throw new Error("Product media inventory root must be a real directory.");
+    }
+    const canonicalRoot = await realpath(this.rootDirectory);
+    if (canonicalRoot !== this.rootDirectory) {
+      throw new Error("Product media inventory root must not resolve through a symlink.");
+    }
+    const children = await readdir(canonicalRoot, { withFileTypes: true });
+    const truncated = children.length > limit;
+    const entries = [];
+    for (const child of children.slice(0, limit)) {
+      const info = await lstat(resolve(canonicalRoot, child.name));
+      entries.push({
+        key: child.name,
+        byteSize: info.isFile() && !info.isSymbolicLink() ? info.size : 0,
+        modifiedAt: info.mtime,
+        regularFile: info.isFile() && !info.isSymbolicLink() && child.isFile()
+      });
+    }
+    return { rootAvailable: true, truncated, entries };
+  }
+
   async inspect(key: string): Promise<{ byteSize: number; modifiedAt: Date }> {
     const root = await this.ensureRoot();
     const target = this.resolveKey(root, key);
