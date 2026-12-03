@@ -139,7 +139,7 @@ export interface ProductMediaAssetRepository {
       licenseVersion: string | null; licenseUrl: string | null; sourcePublisher: string | null;
     }
   ): Promise<ProductMediaAsset | undefined>;
-  listByProduct(productId: string): Promise<ProductMediaAsset[]>;
+  listByProduct(productId: string): Promise<ProductMediaAsset[]>;\n  listLocalVolumeObjectKeys?(limit: number): Promise<{ keys: string[]; truncated: boolean }>;
   listByProducts?(productIds: string[]): Promise<ProductMediaAsset[]>;
   requestDeletion?(assetId: string, productId: string, command: ProductMediaDeletionRequestCommand): Promise<ProductMediaAsset | undefined>;
   claimDeletionCleanupBatch?(input: { limit: number; now: string; leaseUntil: string }): Promise<ProductMediaAsset[]>;
