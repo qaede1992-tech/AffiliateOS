@@ -49,17 +49,33 @@ export class LocalMediaOrphanDryRun {
     }
     if (!Number.isFinite(now.getTime())) throw new Error("Orphan dry-run clock is invalid.");
 
-    const [inventory, known] = await Promise.all([
-      this.storage.listInventory(limit),
-      this.repository.listLocalVolumeObjectKeys(limit)
-    ]);
+    const inventory = await this.storage.listInventory(limit);
     if (!inventory.rootAvailable) {
       return {
         mode: "dry_run", status: "storage_unavailable", scannedEntries: 0,
-        knownDatabaseKeys: known.keys.length, truncated: false, findings: [], deletionPerformed: false
+        knownDatabaseKeys: 0, truncated: false, findings: [], deletionPerformed: false
       };
     }
-    const truncated = inventory.truncated || known.truncated;
+    if (inventory.truncated) {
+      return {
+        mode: "dry_run",
+        status: "incomplete",
+        scannedEntries: inventory.entries.length,
+        knownDatabaseKeys: 0,
+        truncated: true,
+        findings: inventory.entries.map((entry) => ({
+          key: entry.key,
+          byteSize: entry.byteSize,
+          modifiedAt: entry.modifiedAt.toISOString(),
+          classification: !entry.regularFile || !OPAQUE_LOCAL_KEY.test(entry.key) ? "unsafe_entry" as const : "unclassified" as const
+        })),
+        deletionPerformed: false
+      };
+    }
+
+    // Query the database only after the local inventory is known to be complete.
+    const known = await this.repository.listLocalVolumeObjectKeys(limit);
+    const truncated = known.truncated;
     const knownKeys = new Set(known.keys);
     const findings = inventory.entries.map((entry) => {
       let classification: LocalMediaOrphanDryRunReport["findings"][number]["classification"];
@@ -68,7 +84,6 @@ export class LocalMediaOrphanDryRun {
       } else if (knownKeys.has(entry.key)) {
         classification = "known";
       } else if (truncated) {
-        // Never label a file orphan when either side of the comparison is incomplete.
         classification = "unclassified";
       } else if (now.getTime() - entry.modifiedAt.getTime() >= minimumAgeMs) {
         classification = "orphan_candidate";
