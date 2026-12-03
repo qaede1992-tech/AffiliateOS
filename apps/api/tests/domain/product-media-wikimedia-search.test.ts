@@ -176,7 +176,7 @@ test("puts product-specific Wikimedia queries before category fallbacks", () => 
 test("maps lipstick holder marketplace titles to a precise organizer query", () => {
   assert.deepEqual(buildWikimediaCommonsQueries({
     name: "Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006"
-  }), ["rak lipstick tempat meja slot top006", "lipstick holder organizer", "lipstick storage rack"]);
+  }), ["rak lipstick tempat meja slot top006", "lipstick holder rack", "lipstick storage organizer"]);
 });
 
 test("keeps first meaningful product tokens and drops trailing listing codes", () => {
@@ -723,5 +723,5 @@ test("uses exactly one Wikimedia query when structured identifiers exist even fo
     sku: "SKU-42",
     category: "Rak Lipstick"
   });
-  assert.deepEqual(queries, ["ExampleBrand Top006 SKU-42 lipstick organizer rack"]);
+  assert.deepEqual(queries, ["ExampleBrand Top006 SKU-42 lipstick holder rack"]);
 });
