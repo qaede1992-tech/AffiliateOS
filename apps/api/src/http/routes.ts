@@ -912,6 +912,12 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
     if (!repository || !reviewIdentity) return reply.status(503).send({ error: "PRODUCT_MEDIA_IDENTITY_REVIEW_UNAVAILABLE", message: "Atomic product identity review and audit storage are not configured." });
     const asset = (await repository.listByProduct(productId)).find((item) => item.id === assetId);
     if (!asset) return reply.status(404).send({ error: "PRODUCT_MEDIA_ASSET_NOT_FOUND", message: "Product media asset was not found." });
+    if (input.status === "verified" && (asset.sourceProvider === "openai" || asset.sourceProvider === "affiliateos-illustrative-renderer")) {
+      return reply.status(422).send({
+        error: "PRODUCT_MEDIA_IDENTITY_NOT_VERIFIABLE",
+        message: "Generated decorative imagery and template-rendered videos cannot be verified as depictions of the physical product."
+      });
+    }
     const actorId = request.auth?.operatorId;
     if (!actorId) return reply.status(403).send({ error: "FORBIDDEN", message: "An authenticated administrator is required." });
     const updated = await reviewIdentity.call(repository, assetId, productId, {
