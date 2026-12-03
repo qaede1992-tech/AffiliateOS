@@ -50,3 +50,25 @@ test("rejects unsafe limits and age thresholds", async () => {
   await assert.rejects(() => service.run({ limit: 1_001 }));
   await assert.rejects(() => service.run({ minimumAgeMs: 1_000 }));
 });
+
+
+test("skips database inventory when the local filesystem scan is unavailable or truncated", async () => {
+  let databaseCalls = 0;
+  const db = {
+    listLocalVolumeObjectKeys: async () => {
+      databaseCalls += 1;
+      return { keys: [], truncated: false };
+    }
+  };
+  const missing = await new LocalMediaOrphanDryRun(inventory([], false, false), db).run();
+  assert.equal(missing.status, "storage_unavailable");
+  assert.equal(databaseCalls, 0);
+
+  const partial = await new LocalMediaOrphanDryRun(
+    inventory([{ key, byteSize: 10, modifiedAt: old, regularFile: true }], true),
+    db
+  ).run({ now: new Date("2026-12-03T08:00:00Z") });
+  assert.equal(partial.status, "incomplete");
+  assert.equal(partial.findings[0]?.classification, "unclassified");
+  assert.equal(databaseCalls, 0);
+});
