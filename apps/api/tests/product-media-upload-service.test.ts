@@ -64,7 +64,8 @@ const input = (bytes = png) => ({
   kind: "image" as const,
   mimeType: "image/png",
   body: stream(bytes),
-  contentLength: bytes.byteLength
+  contentLength: bytes.byteLength,
+  sourcePublisher: "Pemilik media yang menyatakan izin"
 });
 
 test("uploads product media without creating content and leaves rights unverified", async () => {
@@ -77,7 +78,7 @@ test("uploads product media without creating content and leaves rights unverifie
   assert.equal(asset.rightsEvidenceUrl, null);
   assert.equal(asset.rightsVerifiedAt, null);
   assert.equal(asset.sourceProvider, "user_upload");
-  assert.equal(asset.sourcePublisher, "user-provided");
+  assert.equal(asset.sourcePublisher, "Pemilik media yang menyatakan izin");
   assert.equal(asset.sourceUrl, `user-upload://${asset.id}`);
   assert.equal(asset.byteSize, png.byteLength);
 });
@@ -101,8 +102,10 @@ test("persists declared source provenance while keeping rights unverified", asyn
   assert.equal(asset.rightsEvidenceUrl, null);
 });
 
-test("rejects invalid provenance URLs and blank source publishers before storage", async () => {
+test("rejects missing or blank source publishers and invalid provenance URLs before storage", async () => {
   const { service, calls } = makeHarness();
+  const missingPublisher = { ...input() }; delete (missingPublisher as { sourcePublisher?: string }).sourcePublisher;
+  await assert.rejects(service.uploadStream(missingPublisher), (error: unknown) => error instanceof ProductMediaUploadError && error.code === "INVALID_SOURCE_METADATA");
   await assert.rejects(service.uploadStream({ ...input(), sourceLandingPageUrl: "http://shopee.co.id/item" }), (error: unknown) =>
     error instanceof ProductMediaUploadError && error.code === "INVALID_SOURCE_METADATA");
   await assert.rejects(service.uploadStream({ ...input(), sourcePublisher: "   " }), (error: unknown) =>
@@ -128,7 +131,7 @@ test("deduplicates identical media for the same product", async () => {
   const prior = {
     id: "asset-id", productId, kind: "image" as const, bucket: "affiliate-media", objectKey: "products/existing.png",
     mimeType: "image/png" as const, byteSize: png.byteLength, sha256: "hash", sourceUrl: "user-upload://prior",
-    sourcePublisher: "user-provided", rightsStatus: "unverified" as const, rightsBasis: null,
+    sourcePublisher: "Pemilik media yang menyatakan izin", rightsStatus: "unverified" as const, rightsBasis: null,
     rightsEvidenceUrl: null, rightsVerifiedAt: null, createdAt: new Date().toISOString()
   };
   const { service, calls } = makeHarness({ prior });
