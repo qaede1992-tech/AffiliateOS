@@ -890,7 +890,10 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
     });
     if (!updated) return reply.status(404).send({ error: "PRODUCT_MEDIA_ASSET_NOT_FOUND", message: "Product media asset was not found." });
     auditSecurityEvent(request.log, request, "product_media_rights_updated", { productId, assetId, status: updated.rightsStatus, rightsBasis: updated.rightsBasis ?? undefined });
-    if (input.status === "verified" && updated.rightsStatus === "verified") void services.autonomousScheduler.trigger();
+    if (input.status === "verified" && updated.rightsStatus === "verified" && hasCurrentVerifiedRights(updated) && hasSnapshotBoundProductIdentity(updated) && repository.getCurrentProductIdentitySnapshot) {
+      const currentIdentity = await repository.getCurrentProductIdentitySnapshot(productId);
+      if (currentIdentity?.hash === updated.productIdentitySnapshotHash) void services.autonomousScheduler.trigger();
+    }
     return updated;
   });
   app.get("/api/v1/products/:productId/media-assets/:assetId/identity-audits", adminGuard, async (request, reply) => {
@@ -920,8 +923,9 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
     auditSecurityEvent(request.log, request, "product_media_identity_reviewed", {
       productId, assetId, identityStatus: updated.identityStatus ?? "unknown"
     });
-    if (input.status === "verified" && updated.identityStatus === "verified") {
-      void services.autonomousScheduler.trigger();
+    if (input.status === "verified" && updated.identityStatus === "verified" && hasCurrentVerifiedRights(updated) && hasSnapshotBoundProductIdentity(updated) && repository.getCurrentProductIdentitySnapshot) {
+      const currentIdentity = await repository.getCurrentProductIdentitySnapshot(productId);
+      if (currentIdentity?.hash === updated.productIdentitySnapshotHash) void services.autonomousScheduler.trigger();
     }
     return updated;
   });
