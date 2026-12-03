@@ -1388,6 +1388,67 @@ test("product media identity review is admin-only, audited, and triggers evaluat
   }
 });
 
+test("identity review wakes scheduler only when both gates and current snapshot match", async () => {
+  const services = createInMemoryServices();
+  const productId = "00000000-0000-4000-8000-000000000301";
+  const assetId = "00000000-0000-4000-8000-000000000302";
+  const productIdentitySnapshot = buildProductMediaIdentitySnapshot({
+    productName: "Verified product",
+    externalProductId: "external-verified-product",
+    discoverySignals: null
+  });
+  const productIdentitySnapshotHash = hashProductMediaIdentitySnapshot(productIdentitySnapshot);
+  let currentHash = "stale-snapshot-hash";
+  let triggerCalls = 0;
+  services.autonomousScheduler.trigger = async () => {
+    triggerCalls += 1;
+    return undefined;
+  };
+  services.productMediaAssets = {
+    listByProduct: async () => [{ id: assetId, productId }],
+    reviewIdentity: async (_assetId: string, _productId: string, input: { actorId: string; status: "verified" | "rejected"; reason: string }) => ({
+      id: assetId,
+      productId,
+      rightsStatus: "verified",
+      rightsBasis: "user_owned",
+      rightsEvidenceUrl: "https://example.com/rights-proof",
+      rightsVerifiedAt: new Date().toISOString(),
+      sourcePublisher: "Product owner",
+      identityStatus: input.status,
+      identityReviewedBy: input.actorId,
+      identityReviewedAt: new Date().toISOString(),
+      identityReviewReason: input.reason,
+      productIdentitySnapshot,
+      productIdentitySnapshotHash
+    }),
+    getCurrentProductIdentitySnapshot: async () => ({
+      snapshot: productIdentitySnapshot,
+      hash: currentHash
+    })
+  } as never;
+  const app = createApp(services, {
+    auth: { enabled: true, token: "identity-both-gates-test-token", operatorId: "admin-reviewer", role: "admin" }
+  });
+  try {
+    const request = () => app.inject({
+      method: "PATCH",
+      url: `/api/v1/products/${productId}/media-assets/${assetId}/identity-review`,
+      headers: { authorization: "Bearer identity-both-gates-test-token" },
+      payload: { status: "verified", reason: "Matched against the current product identity and variant record." }
+    });
+    const stale = await request();
+    assert.equal(stale.statusCode, 200);
+    assert.equal(triggerCalls, 0, "a stale current-product snapshot must not wake the scheduler");
+
+    currentHash = productIdentitySnapshotHash;
+    const current = await request();
+    assert.equal(current.statusCode, 200);
+    assert.equal(triggerCalls, 1, "both verified gates with a matching current snapshot may wake the scheduler");
+  } finally {
+    await app.close();
+  }
+});
+
 test("GET /api/v1/public/shop exposes product media only with current verified rights", async () => {
   const services = createInMemoryServices();
   const now = new Date().toISOString();
