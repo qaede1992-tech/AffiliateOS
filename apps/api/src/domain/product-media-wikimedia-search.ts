@@ -140,7 +140,7 @@ const categoryQueries: Array<{ pattern: RegExp; query: string; queries?: string[
   { pattern: /\b(perfume|parfum|fragrance|body mist|cologne)\b/i, query: "perfume bottle", relevant: /\b(perfume|fragrance|cologne|body mist|perfume bottle)\b/i },
   { pattern: /\b(lipstick|lip cream|lip balm|lip tint|makeup|skincare|toner|sunscreen)\b/i, query: "cosmetics and skincare", relevant: /\b(cosmetic|makeup|lipstick|lip balm|lip cream|skincare|sunscreen|skin care product|toner)\b/i },
   { pattern: /\b(bulu mata|eyelash|false eyelashes)\b/i, query: "false eyelashes", relevant: /\b(false eyelashes|eyelashes|eyelash extensions|artificial eyelashes)\b/i },
-  { pattern: /\b(rak susun|rak penyimpanan|storage rack|organizer|organiser|troli plastik)\b/i, query: "household storage rack", queries: ["plastic storage trolley", "4 tier rolling storage rack"], relevant: /\b(storage rack|shelving|shelf|organizer|storage trolley|rolling storage cart|rolling cart|rolling carts|utility cart|plastic trolley|plastic cart|drawer trolley)\b/i },
+  { pattern: /\b(rak susun|rak penyimpanan|storage rack|organizer|organiser|troli plastik)\b/i, query: "storage rack", queries: ["rolling cart", "plastic storage trolley"], relevant: /\b(storage rack|shelving|shelf|organizer|storage trolley|rolling storage cart|rolling cart|rolling carts|utility cart|plastic trolley|plastic cart|drawer trolley)\b/i },
   { pattern: /\b(keset|floor mat|keset lantai)\b/i, query: "floor mat", relevant: /\b(floor mat|doormat|door mat|bath mat)\b/i },
   { pattern: /\b(pampers|mamypoko|diaper|popok)\b/i, query: "baby diaper", relevant: /\b(baby diaper|diaper|nappy)\b/i },
   { pattern: /\b(marker|spidol|permanent marker)\b/i, query: "permanent marker pen", relevant: /\b(permanent marker|marker pen|felt-tip pen)\b/i },
@@ -225,7 +225,7 @@ export const buildWikimediaCommonsQueries = (identity: ProductMediaSearchIdentit
     // describe generic marketplace copy ("square", "serbaguna", etc.). Lead
     // with the normalized product class, then spend the remaining bounded
     // requests on the targeted trolley/rack synonyms.
-    const isStorageRackCategory = matchedCategory.query === "household storage rack";
+    const isStorageRackCategory = matchedCategory.query === "storage rack";
     const productSpecificQuery = isStorageRackCategory
       ? matchedCategory.query
       : titleTerms.join(" ") || matchedCategory.query;
