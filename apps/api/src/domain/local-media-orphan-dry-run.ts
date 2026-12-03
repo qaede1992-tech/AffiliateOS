@@ -20,7 +20,7 @@ export interface LocalMediaOrphanDryRunReport {
     key: string;
     byteSize: number;
     modifiedAt: string;
-    classification: "orphan_candidate" | "too_young" | "known" | "unsafe_entry";
+    classification: "orphan_candidate" | "too_young" | "known" | "unsafe_entry" | "unclassified";
   }>;
   deletionPerformed: false;
 }
