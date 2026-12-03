@@ -497,7 +497,8 @@ test("OAuth callback is reachable without a bearer token so external providers c
   assert.equal(response.statusCode, 400);
   assert.equal(response.json().error, "INVALID_SOCIAL_OAUTH_STATE");
 
-  await app.close();});
+  await app.close();
+});
 
 
 test("GET /api/v1/autonomous/runs exposes operator recovery state", async () => {
@@ -996,7 +997,8 @@ test("POST /api/v1/marketplaces/shopee-affiliate-feed/import-csv returns 400 for
     payload: { affiliateId: "00000000-0000-4000-8000-000000000001", csv, sourceReference: "malformed.csv" },
   });
   assert.equal(response.statusCode, 400);
-  assert.equal(response.json().error, "INVALID_SHOPEE_AFFILIATE_CSV");  assert.match(response.json().message, /karakter setelah tanda kutip penutup/);
+  assert.equal(response.json().error, "INVALID_SHOPEE_AFFILIATE_CSV");
+  assert.match(response.json().message, /karakter setelah tanda kutip penutup/);
   const products = await app.inject({ method: "GET", url: "/api/v1/products" });
   const offers = await app.inject({ method: "GET", url: "/api/v1/affiliate-offers" });
   assert.equal(products.json().data.length, 0);
@@ -1495,7 +1497,8 @@ test("GET /api/v1/public/shop exposes product media only with current verified r
     assert.equal(items.length, 6);
     assert.equal(items[0].imageUrl, products[0]!.imageUrl);
     assert.equal(items[0].videoUrl, products[0]!.videoUrl);
-    assert.equal(Object.hasOwn(items[1], "imageUrl"), false);    assert.equal(Object.hasOwn(items[1], "videoUrl"), false);
+    assert.equal(Object.hasOwn(items[1], "imageUrl"), false);
+    assert.equal(Object.hasOwn(items[1], "videoUrl"), false);
     assert.equal(Object.hasOwn(items[2], "imageUrl"), false);
     assert.equal(Object.hasOwn(items[2], "videoUrl"), false);
     assert.equal(Object.hasOwn(items[3], "imageUrl"), false);
