@@ -82,6 +82,7 @@ export function ProductMediaIntakePanel() {
       setError("Pilih file gambar atau video yang akan diunggah.");
       return;
     }
+    if (!sourcePublisher.trim()) { setError("Nama pemilik atau penerbit media wajib diisi. Gunakan identitas pihak yang benar-benar memberikan file/izin; jangan gunakan nama marketplace atau program afiliasi sebagai pengganti pemilik."); return; }
     const provenance = {
       ...(sourcePublisher.trim() ? { sourcePublisher: sourcePublisher.trim() } : {}),
       ...(sourceLandingPageUrl.trim() ? { sourceLandingPageUrl: sourceLandingPageUrl.trim() } : {}),
@@ -193,8 +194,8 @@ export function ProductMediaIntakePanel() {
             <input id="product-media-image-file" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0] ?? null; if (file && file.size > 10 * 1024 * 1024) { setImageFile(null); setError("Ukuran gambar melebihi batas 10 MiB."); event.currentTarget.value = ""; return; } setImageFile(file); setError(null); }} />
             <label htmlFor="product-media-video-file">File video produk</label>
             <input id="product-media-video-file" type="file" accept="video/mp4,.mp4" onChange={(event) => { const file = event.target.files?.[0] ?? null; if (file && file.size > 45 * 1024 * 1024) { setVideoFile(null); setError("Ukuran video melebihi batas 45 MiB."); event.currentTarget.value = ""; return; } setVideoFile(file); setError(null); }} />
-            <label htmlFor="product-media-source-publisher">Pemilik / penerbit media (opsional)</label>
-            <input id="product-media-source-publisher" type="text" maxLength={200} value={sourcePublisher} onChange={(event) => setSourcePublisher(event.target.value)} placeholder="Nama toko, penjual, atau kreator" />
+            <label htmlFor="product-media-source-publisher">Pemilik / penerbit media (wajib)</label>
+            <input id="product-media-source-publisher" type="text" maxLength={200} value={sourcePublisher} onChange={(event) => setSourcePublisher(event.target.value)} placeholder="Nama pemilik, penjual, atau kreator yang memberikan media" />
             <label htmlFor="product-media-source-page">Halaman sumber asli (HTTPS, opsional)</label>
             <input id="product-media-source-page" type="url" inputMode="url" value={sourceLandingPageUrl} onChange={(event) => setSourceLandingPageUrl(event.target.value)} placeholder="https://..." />
             <label htmlFor="product-media-source-license">Nama lisensi / dasar izin (opsional)</label>
@@ -202,7 +203,7 @@ export function ProductMediaIntakePanel() {
             <label htmlFor="product-media-source-license-url">URL bukti lisensi (HTTPS, opsional)</label>
             <input id="product-media-source-license-url" type="url" inputMode="url" value={sourceLicenseUrl} onChange={(event) => setSourceLicenseUrl(event.target.value)} placeholder="https://..." />
             <p className="shopee-import-note">Metadata ini hanya mencatat asal-usul yang Anda berikan; bukan bukti otomatis atas izin. Status hak tetap UNVERIFIED sampai admin memeriksa bukti asli.</p>
-            <button type="button" onClick={() => void uploadSelectedFiles()} disabled={uploading || (!imageFile && !videoFile)}>{uploading ? "Mengunggah file…" : "Unggah file media"}</button>
+            <button type="button" onClick={() => void uploadSelectedFiles()} disabled={uploading || (!imageFile && !videoFile) || !sourcePublisher.trim()}>{uploading ? "Mengunggah file…" : "Unggah file media"}</button>
             <ProductMediaBatchIntake products={products} />
             <p className="shopee-import-note">Upload menyimpan aset dengan status hak UNVERIFIED. Upload tidak membuktikan kepemilikan atau lisensi dan tidak membuat aset otomatis siap publikasi. Admin harus memeriksa bukti hak pada panel Verifikasi Hak Media.</p>
             <label htmlFor="product-media-image">URL gambar langsung (opsional)</label>
