@@ -544,7 +544,7 @@ test("maps additional Indonesian marketplace categories to focused Wikimedia que
     ["Scarlite Perfume Unisex", "perfume bottle"],
     ["Hanasui Mattedorable Lipstick", "cosmetics and skincare"],
     ["INVEN Bulu Mata Tanpa Lem", "false eyelashes"],
-    ["Rak Penyimpanan Serbaguna Plastik", "household storage rack"],
+    ["Rak Penyimpanan Serbaguna Plastik", "plastic storage trolley"],
     ["Keset Lantai Motif Karakter", "floor mat"],
     ["MamyPoko Pants Diaper", "baby diaper"],
     ["Joyko Permanent Marker Dual Tip", "permanent marker pen"],
