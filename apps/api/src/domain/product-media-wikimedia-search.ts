@@ -221,7 +221,14 @@ export const buildWikimediaCommonsQueries = (identity: ProductMediaSearchIdentit
     return [titleTerms.slice(0, 3).join(" ") || matchedCategory.query];
   }
   if (matchedCategory) {
-    const productSpecificQuery = titleTerms.join(" ") || matchedCategory.query;
+    // Storage-rack listings are keyword-heavy and the first title tokens often
+    // describe generic marketplace copy ("square", "serbaguna", etc.). Lead
+    // with the normalized product class, then spend the remaining bounded
+    // requests on the targeted trolley/rack synonyms.
+    const isStorageRackCategory = matchedCategory.query === "household storage rack";
+    const productSpecificQuery = isStorageRackCategory
+      ? matchedCategory.query
+      : titleTerms.join(" ") || matchedCategory.query;
     const allCategoryFallbacks = matchedCategory.queries ?? [matchedCategory.query];
     const distinctCategoryFallbacks = allCategoryFallbacks.filter((fallback) => !productSpecificQuery.includes(fallback));
     const categoryFallbacks = distinctCategoryFallbacks.length > 0 ? distinctCategoryFallbacks : allCategoryFallbacks;

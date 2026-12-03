@@ -23,3 +23,12 @@ test("uses organizer and rack-specific Wikimedia queries for Indonesian lipstick
   assert.match(queries[2] ?? "", /lipstick storage rack/);
   assert.ok(!queries.some((query) => query === "cosmetics and skincare"));
 });
+
+test("prioritizes normalized category queries for noisy Indonesian storage-rack listings", () => {
+  assert.deepEqual(
+    buildWikimediaCommonsQueries({
+      name: "Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda"
+    }),
+    ["household storage rack", "plastic storage trolley", "4 tier rolling storage rack"]
+  );
+});
