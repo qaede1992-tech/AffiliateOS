@@ -66,7 +66,7 @@ test("searches Wikimedia after empty Openverse results when a recognized product
 
 test("versions only the recognized-name discovery strategy to invalidate its stale cooldown", () => {
   assert.equal(getProductMediaDiscoveryStrategyVersion("GSM Crisper Tray Cooper Carbon Steel Ceramic"), "wikimedia-name-category-v3");
-  assert.equal(getProductMediaDiscoveryStrategyVersion("Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda"), "wikimedia-storage-rack-v4");
+  assert.equal(getProductMediaDiscoveryStrategyVersion("Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda"), "wikimedia-storage-rack-v5");
   assert.equal(getProductMediaDiscoveryStrategyVersion("Organizer meja minimalis serbaguna"), null);
   assert.equal(getProductMediaDiscoveryStrategyVersion("GSM Premium Collection Cooper Edition"), null);
   assert.equal(getProductMediaDiscoveryStrategyVersion(null), null);

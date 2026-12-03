@@ -88,6 +88,13 @@ test("empty catalog results for a lipstick organizer trigger the narrow Wikimedi
   assert.equal(shouldSearchWikimediaVideoFallback([], { name: "General product listing" }), false);
 });
 
+test("storage-rack discovery strategy version advances when query strategy changes", () => {
+  assert.equal(
+    getProductMediaDiscoveryStrategyVersion("Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda"),
+    "wikimedia-storage-rack-v5"
+  );
+});
+
 test("Wikimedia discovery queries preserve trailing model-like product codes", () => {
   const queries = buildWikimediaCommonsQueries({
     name: "Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006"

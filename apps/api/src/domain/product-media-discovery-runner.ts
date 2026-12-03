@@ -59,7 +59,7 @@ export const getProductMediaDiscoveryStrategyVersion = (
   name: string | null | undefined
 ): string | null =>
   isLipstickOrganizerName(name) ? "wikimedia-lipstick-organizer-v4"
-    : isStorageRackName(name) ? "wikimedia-storage-rack-v4"
+    : isStorageRackName(name) ? "wikimedia-storage-rack-v5"
       : hasRecognizedProductCategoryInName(name) ? "wikimedia-name-category-v3" : null;
 
 export const shouldSearchWikimediaVideoFallback = (
