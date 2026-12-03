@@ -1678,6 +1678,7 @@ test("POST /api/v1/products/:productId/media-upload stores product media with un
         authorization: `Bearer ${token}`,
         "content-type": "application/octet-stream",
         "x-media-mime-type": "image/png",
+        "x-media-source-publisher": "Pemilik media yang menyatakan izin",
         "content-length": String(png.byteLength)
       },
       payload: png

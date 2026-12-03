@@ -66,11 +66,11 @@ export class ProductMediaUploadService {
     if (!(await this.products.findById(input.productId))) {
       throw new ProductMediaUploadError("Product does not exist.", "PRODUCT_NOT_FOUND");
     }
-    const sourcePublisher = input.sourcePublisher?.trim() || "user-provided";
+    const sourcePublisher = input.sourcePublisher?.trim() || "";
     const sourceLandingPageUrl = input.sourceLandingPageUrl?.trim() || null;
     const sourceLicense = input.sourceLicense?.trim() || null;
     const sourceLicenseUrl = input.sourceLicenseUrl?.trim() || null;
-    if (sourcePublisher.length > 255 || (input.sourcePublisher !== undefined && !input.sourcePublisher.trim())) {
+    if (!sourcePublisher || sourcePublisher.length > 255) {
       throw new ProductMediaUploadError("Media source publisher is invalid.", "INVALID_SOURCE_METADATA");
     }
     for (const value of [sourceLandingPageUrl, sourceLicenseUrl]) {
