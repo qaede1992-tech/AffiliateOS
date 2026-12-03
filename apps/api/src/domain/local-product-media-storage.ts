@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
-import { lstat, mkdir, open, readdir, realpath, rm } from "node:fs/promises";
+import { lstat, mkdir, open, opendir, realpath, rm } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { ProductMediaStorageClient } from "./supabase-storage.js";
 
@@ -193,7 +193,12 @@ export class LocalProductMediaStorage implements ProductMediaStorageClient {
     if (canonicalRoot !== this.rootDirectory) {
       throw new Error("Product media inventory root must not resolve through a symlink.");
     }
-    const children = await readdir(canonicalRoot, { withFileTypes: true });
+    const directory = await opendir(canonicalRoot);
+    const children = [];
+    for await (const child of directory) {
+      children.push(child);
+      if (children.length > limit) break;
+    }
     const truncated = children.length > limit;
     const entries = [];
     for (const child of children.slice(0, limit)) {
