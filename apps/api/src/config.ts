@@ -79,6 +79,19 @@ const environmentSchema = z.object({
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["OPENAI_API_KEY"], message: "OPENAI_API_KEY is required when AI product image generation is enabled." });
   }
   const hasPersistentProductMediaStorage = Boolean(value.PRODUCT_MEDIA_STORAGE_PATH && value.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY && value.PRODUCT_MEDIA_PUBLIC_BASE_URL);
+  const localProductMediaSettings = [
+    value.PRODUCT_MEDIA_STORAGE_PATH,
+    value.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY,
+    value.PRODUCT_MEDIA_PUBLIC_BASE_URL
+  ];
+  const configuredLocalProductMediaSettings = localProductMediaSettings.filter(Boolean).length;
+  if (configuredLocalProductMediaSettings !== 0 && configuredLocalProductMediaSettings !== localProductMediaSettings.length) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["PRODUCT_MEDIA_STORAGE_PATH"],
+      message: "PRODUCT_MEDIA_STORAGE_PATH, PRODUCT_MEDIA_DELIVERY_SIGNING_KEY, and PRODUCT_MEDIA_PUBLIC_BASE_URL must be configured together."
+    });
+  }
   if (value.AI_PRODUCT_IMAGE_GENERATION_ENABLED && !hasPersistentProductMediaStorage && (!value.SUPABASE_URL || !value.SUPABASE_STORAGE_SERVICE_KEY)) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["SUPABASE_STORAGE_SERVICE_KEY"], message: "Supabase private Storage must be configured when AI product image generation is enabled." });
   }
