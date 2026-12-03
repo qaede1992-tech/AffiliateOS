@@ -183,7 +183,7 @@ test("maps Indonesian four-wheel storage racks to bounded English Commons querie
   assert.deepEqual(buildWikimediaCommonsQueries({
     name: "Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda"
   }), [
-    "square rak susun serbaguna dapur",
+    "household storage rack",
     "plastic storage trolley",
     "4 tier rolling storage rack"
   ]);
