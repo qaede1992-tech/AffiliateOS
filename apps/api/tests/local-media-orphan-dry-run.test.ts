@@ -34,7 +34,7 @@ test("never classifies possible orphans when either inventory is truncated", asy
   ] as const) {
     const report = await new LocalMediaOrphanDryRun(store, repo).run({ now: new Date("2026-12-03T08:00:00Z") });
     assert.equal(report.status, "incomplete");
-    assert.equal(report.findings[0]?.classification, "too_young");
+    assert.equal(report.findings[0]?.classification, "unclassified");
     assert.equal(report.deletionPerformed, false);
   }
 });
