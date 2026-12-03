@@ -75,6 +75,14 @@ const isLipstickStorageAccessoryTitleMatch = (productName: string, candidateTitl
   return hasExpectedProduct && hasCandidateProduct && hasStorageForm && !isLipstickItem && !isHistoricalCompact;
 };
 
+const isStorageRackSynonymTitleMatch = (productName: string, candidateTitle: string): boolean => {
+  const expectsStorageRack =
+    /\b(?:rak\s+(?:susun|penyimpanan)|storage\s+rack|troli\s+plastik)\b|\b(?:organizer|organiser)\b.{0,40}\b(?:rak|rack|shelf|storage|troli)\b|\b(?:rak|rack|shelf|storage|troli)\b.{0,40}\b(?:organizer|organiser)\b/i.test(productName);
+  const hasStorageForm =
+    /\b(?:storage\s+rack|storage\s+shelf|shelving\s+unit|storage\s+trolley|plastic\s+trolley|rolling\s+storage\s+cart|utility\s+cart|drawer\s+trolley|rolling\s+shelf|4[- ]tier\s+(?:rolling\s+)?(?:storage\s+)?rack)\b/i.test(candidateTitle);
+  return expectsStorageRack && hasStorageForm;
+};
+
 const overlap = (expected: Set<string>, actual: Set<string>): number => {
   if (expected.size === 0) return 0;
   let matched = 0;
@@ -170,6 +178,14 @@ export const evaluateProductMediaIdentity = (
       score: Math.max(score, 55),
       status: "review_required",
       reasons: [...reasons, "Istilah rak/holder/organizer cocok secara semantik dengan kategori produk; identitas fisik belum terbukti dan wajib diperiksa manusia."]
+    };
+  }
+  if (!identifierMatches && brandMatches && variantMatches &&
+      isStorageRackSynonymTitleMatch(identity.name, candidateTitle)) {
+    return {
+      score: Math.max(score, 55),
+      status: "review_required",
+      reasons: [...reasons, "Bentuk rak penyimpanan atau troli cocok secara kategori; model, dimensi, jumlah susun, dan varian belum terbukti. Kandidat wajib diperiksa manusia."]
     };
   }
 

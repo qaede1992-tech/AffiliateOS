@@ -95,6 +95,21 @@ test("keeps title-only similarity at human review, never automatic approval", ()
   assert.equal(result.status, "review_required");
 });
 
+test("keeps storage-rack synonym leads for manual review without claiming exact product identity", () => {
+  const result = evaluateProductMediaIdentity(
+    { name: "Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda" },
+    "Plastic Storage Trolley with Four Shelves"
+  );
+  assert.equal(result.status, "review_required");
+  assert.equal(result.score, 55);
+  assert.ok(result.reasons.some((reason) => reason.includes("model, dimensi, jumlah susun")));
+  const genericOrganizer = evaluateProductMediaIdentity(
+    { name: "Organizer meja minimalis serbaguna" },
+    "Desk Organizer Storage Tray"
+  );
+  assert.equal(genericOrganizer.status, "rejected");
+});
+
 test("rejects IP literals, local names, and reserved hostnames in catalog media URLs", async () => {
   const invalidUrls = [
     "https://127.0.0.1/image.jpg",
