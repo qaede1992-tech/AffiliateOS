@@ -1388,6 +1388,35 @@ test("product media identity review is admin-only, audited, and triggers evaluat
   }
 });
 
+test("identity verification rejects AI illustrations and template-rendered videos at the API boundary", async () => {
+  for (const sourceProvider of ["openai", "affiliateos-illustrative-renderer"] as const) {
+    const services = createInMemoryServices();
+    const productId = "00000000-0000-4000-8000-000000000411";
+    const assetId = "00000000-0000-4000-8000-000000000412";
+    let reviewCalled = false;
+    services.productMediaAssets = {
+      listByProduct: async () => [{ id: assetId, productId, sourceProvider }],
+      reviewIdentity: async () => { reviewCalled = true; throw new Error("must not review generated decorative media"); }
+    } as never;
+    const app = createApp(services, {
+      auth: { enabled: true, token: "generated-media-identity-test-token", operatorId: "admin-reviewer", role: "admin" }
+    });
+    try {
+      const response = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/products/${productId}/media-assets/${assetId}/identity-review`,
+        headers: { authorization: "Bearer generated-media-identity-test-token" },
+        payload: { status: "verified", reason: "Attempt to verify a generated decorative asset." }
+      });
+      assert.equal(response.statusCode, 422);
+      assert.equal(response.json().error, "PRODUCT_MEDIA_IDENTITY_NOT_VERIFIABLE");
+      assert.equal(reviewCalled, false);
+    } finally {
+      await app.close();
+    }
+  }
+});
+
 test("identity review wakes scheduler only when both gates and current snapshot match", async () => {
   const services = createInMemoryServices();
   const productId = "00000000-0000-4000-8000-000000000301";
