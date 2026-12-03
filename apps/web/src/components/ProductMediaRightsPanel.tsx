@@ -276,7 +276,7 @@ export function ProductMediaRightsPanel() {
     const selectionRequestId = productSelectionSequence.current;
     const reason = (identityReasons[asset.id] ?? "").trim();
     if (!reason) { setError("Isi alasan pemeriksaan identitas produk terlebih dahulu."); return; }
-    if (status === "verified" && !window.confirm("Konfirmasi bahwa gambar AI benar-benar menampilkan produk yang dipilih, tanpa perubahan bentuk atau detail penting?")) return;
+    if (status === "verified" && !window.confirm("Konfirmasi bahwa media ini benar-benar menampilkan produk dan varian yang dipilih, dengan detail penting yang cocok? Media ilustratif atau template yang tidak menampilkan produk fisik tidak boleh diverifikasi.")) return;
     setBusyAssetId(asset.id); setError(null); setNotice(null);
     try {
       await api.reviewProductMediaIdentity(selectedProductId, asset.id, { status, reason });
@@ -413,10 +413,10 @@ export function ProductMediaRightsPanel() {
                     <small className="analytics-note">Informasi ini adalah jejak sumber, bukan bukti bahwa aset turunan otomatis memiliki hak publikasi. Setiap aset tetap memerlukan pemeriksaan haknya sendiri.</small>
                   </details>
                 )}
-                {asset.sourceProvider === "openai" && asset.sourceUrl.startsWith("generated:openai-image-edit:") && (
+                {(
                   <section className="affiliate-form" aria-label="Pemeriksaan identitas gambar AI">
                     <h4>Pemeriksaan identitas produk AI</h4>
-                    <p className="analytics-note">Verifikasi hak sumber tidak otomatis membuktikan bahwa gambar hasil AI masih menampilkan produk yang benar. Periksa bentuk, warna, logo, kemasan, dan detail produk terhadap sumber asli.</p>
+                    <p className="analytics-note">Verifikasi hak tidak otomatis membuktikan identitas produk. Cocokkan media dengan produk dan variannya secara tepat: merek, model, bentuk, warna, logo, serta kemasan. Ilustrasi dekoratif atau video template yang tidak benar-benar menampilkan produk fisik tidak boleh diverifikasi sebagai identitas produk.</p>
                     <p className="analytics-note">Status identitas: {asset.identityStatus ?? "belum diperiksa"}{asset.identityReviewedAt ? ` · ${new Date(asset.identityReviewedAt).toLocaleString("id-ID")}` : ""}</p>
                     {asset.identityReviewReason && <p className="analytics-note">Alasan terakhir: {asset.identityReviewReason}</p>}
                     <label htmlFor={`identity-reason-${asset.id}`}>Alasan pemeriksaan identitas</label>
