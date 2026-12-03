@@ -68,6 +68,13 @@ export function ProductMediaRightsPanel() {
   const [loading, setLoading] = useState(false);
   const [busyAssetId, setBusyAssetId] = useState<string | null>(null);
   const [generatingIllustration, setGeneratingIllustration] = useState(false);
+  const [uploadingProductMedia, setUploadingProductMedia] = useState(false);
+  const [uploadKind, setUploadKind] = useState<"image" | "video">("image");
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadPublisher, setUploadPublisher] = useState("user-provided");
+  const [uploadLandingPageUrl, setUploadLandingPageUrl] = useState("");
+  const [uploadLicense, setUploadLicense] = useState("");
+  const [uploadLicenseUrl, setUploadLicenseUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const requestSequence = useRef(0);
@@ -126,6 +133,39 @@ export function ProductMediaRightsPanel() {
     }
   };
 
+  const uploadManualProductMedia = async () => {
+    const selectedProductId = productId;
+    const selectionRequestId = productSelectionSequence.current;
+    const selectedFile = uploadFile;
+    if (!selectedProductId || !selectedFile) return;
+    const allowedTypes = uploadKind === "image"
+      ? ["image/jpeg", "image/png", "image/webp"]
+      : ["video/mp4"];
+    if (!allowedTypes.includes(selectedFile.type)) {
+      setError("Pilih JPEG, PNG, atau WebP untuk gambar; MP4 untuk video.");
+      return;
+    }
+    setUploadingProductMedia(true); setError(null); setNotice(null);
+    try {
+      await api.uploadProductMedia(selectedProductId, uploadKind, selectedFile, {
+        sourcePublisher: uploadPublisher.trim() || "user-provided",
+        ...(uploadLandingPageUrl.trim() ? { sourceLandingPageUrl: uploadLandingPageUrl.trim() } : {}),
+        ...(uploadLicense.trim() ? { sourceLicense: uploadLicense.trim() } : {}),
+        ...(uploadLicenseUrl.trim() ? { sourceLicenseUrl: uploadLicenseUrl.trim() } : {})
+      });
+      if (selectionRequestId !== productSelectionSequence.current) return;
+      setUploadFile(null);
+      const input = document.getElementById("product-media-manual-file") as HTMLInputElement | null;
+      if (input) input.value = "";
+      setNotice("Media berhasil diunggah. Status hak tetap UNVERIFIED; periksa identitas produk dan bukti hak secara terpisah sebelum publikasi.");
+      await loadAssets(selectedProductId);
+    } catch (requestError) {
+      if (selectionRequestId === productSelectionSequence.current) setError(requestError instanceof Error ? requestError.message : "Upload media produk gagal.");
+    } finally {
+      if (selectionRequestId === productSelectionSequence.current) setUploadingProductMedia(false);
+    }
+  };
+
   const generateAIIllustration = async () => {
     const selectedProductId = productId;
     const selectionRequestId = productSelectionSequence.current;
@@ -173,6 +213,7 @@ export function ProductMediaRightsPanel() {
     setLoadingAuditIds(new Set());
     setAuditErrors({});
     setBusyAssetId(null);
+    setUploadFile(null);
     setError(null);
     setNotice(null);
     setProductId(selectedProductId);
@@ -287,12 +328,35 @@ export function ProductMediaRightsPanel() {
       <p className="analytics-note">Periksa aset yang tersimpan di bucket privat sebelum memberi izin publikasi. Verifikasi memerlukan bukti hak yang benar-benar diperiksa; URL bukti saja tidak otomatis membuktikan kepemilikan atau lisensi.</p>
       <div className="affiliate-form">
         <label htmlFor="product-media-rights-product">Produk</label>
-        <select id="product-media-rights-product" value={productId} disabled={generatingIllustration} onChange={(event) => selectProduct(event.target.value)}>
+        <select id="product-media-rights-product" value={productId} disabled={generatingIllustration || uploadingProductMedia} onChange={(event) => selectProduct(event.target.value)}>
           <option value="">Pilih produk</option>
           {products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
         </select>
         {productsHaveMore && <button type="button" className="secondary-button" onClick={() => void loadMoreProducts()}>Muat 25 produk berikutnya</button>}
         <button type="button" onClick={() => void loadAssets(productId)} disabled={!productId || loading || Boolean(busyAssetId) || generatingIllustration}>Muat ulang aset</button>
+      </div>
+      <div className="affiliate-form" aria-label="Unggah media produk secara manual">
+        <h3>Unggah media produk</h3>
+        <p className="analytics-note">Gunakan file yang Anda miliki atau yang penggunaannya telah diizinkan. Upload tidak membuktikan identitas produk maupun hak publikasi; aset baru tetap UNVERIFIED sampai kedua pemeriksaan selesai.</p>
+        <label htmlFor="product-media-manual-kind">Jenis media</label>
+        <select id="product-media-manual-kind" value={uploadKind} disabled={!productId || uploadingProductMedia} onChange={(event) => { setUploadKind(event.target.value as "image" | "video"); setUploadFile(null); const input = document.getElementById("product-media-manual-file") as HTMLInputElement | null; if (input) input.value = ""; }}>
+          <option value="image">Gambar</option>
+          <option value="video">Video MP4</option>
+        </select>
+        <label htmlFor="product-media-manual-file">File media</label>
+        <input id="product-media-manual-file" type="file" accept={uploadKind === "image" ? "image/jpeg,image/png,image/webp" : "video/mp4"} disabled={!productId || uploadingProductMedia} onChange={(event) => setUploadFile(event.currentTarget.files?.[0] ?? null)} />
+        {uploadFile && <small>{uploadFile.name} · {uploadFile.size.toLocaleString("id-ID")} byte</small>}
+        <label htmlFor="product-media-manual-publisher">Pemilik / penerbit sumber</label>
+        <input id="product-media-manual-publisher" value={uploadPublisher} disabled={uploadingProductMedia} onChange={(event) => setUploadPublisher(event.target.value)} />
+        <label htmlFor="product-media-manual-source">Halaman sumber (opsional, HTTPS)</label>
+        <input id="product-media-manual-source" type="url" value={uploadLandingPageUrl} disabled={uploadingProductMedia} onChange={(event) => setUploadLandingPageUrl(event.target.value)} placeholder="https://…" />
+        <label htmlFor="product-media-manual-license">Lisensi (opsional)</label>
+        <input id="product-media-manual-license" value={uploadLicense} disabled={uploadingProductMedia} onChange={(event) => setUploadLicense(event.target.value)} />
+        <label htmlFor="product-media-manual-license-url">URL lisensi (opsional, HTTPS)</label>
+        <input id="product-media-manual-license-url" type="url" value={uploadLicenseUrl} disabled={uploadingProductMedia} onChange={(event) => setUploadLicenseUrl(event.target.value)} placeholder="https://…" />
+        <button type="button" onClick={() => void uploadManualProductMedia()} disabled={!productId || !uploadFile || uploadingProductMedia || loading || Boolean(busyAssetId) || generatingIllustration}>
+          {uploadingProductMedia ? "Mengunggah media…" : "Unggah media produk"}
+        </button>
       </div>
       <div className="affiliate-form">
         <p className="analytics-note">Jalur 3: buat karya visual AI abstrak sebagai dekorasi promosi (bukan foto atau representasi produk), atau video teks template. Hasil baru tetap UNVERIFIED dan tidak dapat diterbitkan sebelum review hak.</p>
