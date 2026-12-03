@@ -179,6 +179,43 @@ test("maps lipstick holder marketplace titles to a precise organizer query", () 
   }), ["rak lipstick tempat meja slot top006", "lipstick holder organizer", "lipstick storage rack"]);
 });
 
+test("maps Indonesian four-wheel storage racks to bounded English Commons queries", () => {
+  assert.deepEqual(buildWikimediaCommonsQueries({
+    name: "Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda"
+  }), [
+    "square rak susun serbaguna dapur",
+    "plastic storage trolley",
+    "4 tier rolling storage rack"
+  ]);
+});
+
+test("accepts a licensed storage-trolley lead for human review while keeping rights unverified", async () => {
+  const fetchImpl: typeof fetch = async () => new Response(JSON.stringify({
+    query: { pages: [{
+      title: "File:Plastic Storage Trolley with Four Shelves.jpg",
+      imageinfo: [{
+        thumburl: "https://upload.wikimedia.org/thumb-storage-trolley.jpg",
+        url: "https://upload.wikimedia.org/storage-trolley.jpg",
+        descriptionurl: "https://commons.wikimedia.org/wiki/File:Plastic_Storage_Trolley_with_Four_Shelves.jpg",
+        mime: "image/jpeg",
+        extmetadata: {
+          LicenseShortName: { value: "CC BY 4.0" },
+          LicenseUrl: { value: "https://creativecommons.org/licenses/by/4.0/" },
+          Artist: { value: "Example creator" }
+        }
+      }]
+    }] }
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  const results = await searchWikimediaCommonsProductMedia({
+    name: "Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda"
+  }, { fetchImpl });
+  assert.equal(results.length, 1);
+  assert.equal(results[0]?.identityStatus, "review_required");
+  assert.equal(results[0]?.identityScore, 55);
+  assert.equal(results[0]?.rightsStatus, "unverified");
+  assert.equal(results[0]?.license, "by");
+});
+
 test("keeps first meaningful product tokens and drops trailing listing codes", () => {
   assert.deepEqual(buildWikimediaCommonsQueries({
     name: "Asthin Force 12 Suplemen Antioksidan Healthy Skin isi 2 Strip"
