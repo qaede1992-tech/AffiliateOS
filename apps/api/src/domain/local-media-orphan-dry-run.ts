@@ -69,7 +69,7 @@ export class LocalMediaOrphanDryRun {
         classification = "known";
       } else if (truncated) {
         // Never label a file orphan when either side of the comparison is incomplete.
-        classification = "too_young";
+        classification = "unclassified";
       } else if (now.getTime() - entry.modifiedAt.getTime() >= minimumAgeMs) {
         classification = "orphan_candidate";
       } else {
