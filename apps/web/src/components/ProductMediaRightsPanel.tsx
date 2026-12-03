@@ -365,7 +365,7 @@ export function ProductMediaRightsPanel() {
         <button type="button" onClick={() => void generateAIIllustration()} disabled={!productId || loading || Boolean(busyAssetId) || generatingIllustration || uploadingProductMedia}>
           {generatingIllustration ? "Membuat media…" : "Buat ilustrasi AI abstrak"}
         </button>
-        <button type="button" className="secondary-button" onClick={() => void generateTemplateVideo()} disabled={!productId || loading || Boolean(busyAssetId) || generatingIllustration}>
+        <button type="button" className="secondary-button" onClick={() => void generateTemplateVideo()} disabled={!productId || loading || Boolean(busyAssetId) || generatingIllustration || uploadingProductMedia}>
           Buat video ilustratif template
         </button>
       </div>
