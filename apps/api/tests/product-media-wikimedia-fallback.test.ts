@@ -66,6 +66,8 @@ test("searches Wikimedia after empty Openverse results when a recognized product
 
 test("versions only the recognized-name discovery strategy to invalidate its stale cooldown", () => {
   assert.equal(getProductMediaDiscoveryStrategyVersion("GSM Crisper Tray Cooper Carbon Steel Ceramic"), "wikimedia-name-category-v3");
+  assert.equal(getProductMediaDiscoveryStrategyVersion("Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda"), "wikimedia-name-category-v3");
+  assert.equal(getProductMediaDiscoveryStrategyVersion("Organizer meja minimalis serbaguna"), null);
   assert.equal(getProductMediaDiscoveryStrategyVersion("GSM Premium Collection Cooper Edition"), null);
   assert.equal(getProductMediaDiscoveryStrategyVersion(null), null);
 });
@@ -80,6 +82,14 @@ test("keeps low-score category-only leads out of the review queue", () => {
 test("does not broaden Wikimedia fallback for an unclassified generic product name", () => {
   assert.equal(
     shouldSearchWikimediaVideoFallback([], { name: "GSM Premium Collection Cooper Edition" }),
+    false
+  );
+  assert.equal(
+    shouldSearchWikimediaVideoFallback([], { name: "Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda" }),
+    true
+  );
+  assert.equal(
+    shouldSearchWikimediaVideoFallback([], { name: "Organizer meja minimalis serbaguna" }),
     false
   );
 });
