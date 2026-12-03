@@ -42,14 +42,17 @@ export const isReviewableProductMediaCandidate = (
 const isLipstickOrganizerName = (name: string | null | undefined): boolean =>
   Boolean(name && /\b(?:rak|holder|organizer|organiser|stand|storage|tray)\b.{0,40}\b(?:lipstick|makeup|cosmetic)\b|\b(?:lipstick|makeup|cosmetic)\b.{0,40}\b(?:rak|holder|organizer|organiser|stand|storage|tray)\b/i.test(name));
 
+const isStorageRackName = (name: string | null | undefined): boolean =>
+  Boolean(name && /\b(?:rak\s+(?:susun|penyimpanan)|storage\s+rack|troli\s+plastik)\b|\b(?:organizer|organiser)\b.{0,40}\b(?:rak|rack|shelf|storage|troli)\b|\b(?:rak|rack|shelf|storage|troli)\b.{0,40}\b(?:organizer|organiser)\b/i.test(name));
+
 const hasRecognizedProductCategoryInName = (name: string | null | undefined): boolean => {
   if (!name?.trim()) return false;
   const tokens = new Set(name.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "")
     .split(/[^a-z0-9]+/).filter(Boolean));
-  // Deliberately small allow-list: only clear product-type nouns that can
-  // narrow a Commons fallback. Do not treat arbitrary descriptive names as
-  // category evidence, which would broaden provider traffic for every SKU.
-  return isLipstickOrganizerName(name) || ["crisper", "tray", "basket", "air", "fryer"].some((token) => tokens.has(token));
+  // Keep the fallback allow-list narrow: "organizer" alone is deliberately
+  // insufficient; storage-rack wording must identify the product class.
+  return isLipstickOrganizerName(name) || isStorageRackName(name) ||
+    ["crisper", "tray", "basket", "air", "fryer"].some((token) => tokens.has(token));
 };
 
 export const getProductMediaDiscoveryStrategyVersion = (
