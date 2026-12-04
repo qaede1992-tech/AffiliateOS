@@ -420,10 +420,12 @@ export class ProductMediaDiscoveryRunner {
     // fetches. It does not bypass login, CAPTCHA, or other access controls.
     if (isShopeeHost(pageUrl.hostname)) {
       const publicPageDiscoveryEnabled = this.policy.shopeePublicPageDiscoveryEnabled === true;
+      const hasExplicitMedia = hasUsableExplicitMediaUrl(product);
       if (!publicPageDiscoveryEnabled) skipped.push({ url: pageUrl.toString(), reason: "Shopee product-page media extraction is disabled by configuration." });
+      else if (hasExplicitMedia) skipped.push({ url: pageUrl.toString(), reason: "Shopee product-page fetch skipped because an explicit, provenance-attributed media URL is already available." });
       let shopeePublicPageFetched = false;
 
-      if (publicPageDiscoveryEnabled) {
+      if (publicPageDiscoveryEnabled && !hasExplicitMedia) {
       // Try a bounded fetch of the public product page before external catalog
       // discovery. No session cookies, script execution, or access-control bypass.
       const publicPageFingerprint = createHash("sha256").update(JSON.stringify({
