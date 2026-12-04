@@ -169,7 +169,8 @@ const services = createServices(
         const base = environment.PRODUCT_MEDIA_PUBLIC_BASE_URL!.replace(/\/+$/, "");
         return `${base}/api/v1/product-media/delivery/${token}`;
       }
-    : undefined
+    : undefined,
+  environment.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY
 );
 const deletionAssets = persistence.repositories.productMediaAssets;
 let productMediaDeletionCleanupWorker: ProductMediaDeletionCleanupWorker | undefined;
