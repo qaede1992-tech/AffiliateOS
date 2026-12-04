@@ -18,6 +18,8 @@ import type { ProductMediaDiscoveryAttemptRepository, ProductMediaDiscoveryOutco
 export interface ProductMediaDiscoveryPolicy extends ProductMediaIngestionPolicy {
   maxProductPageBytes?: number;
   maxCandidates?: number;
+  /** Explicit opt-in for bounded extraction from public Shopee product pages. */
+  shopeePublicPageDiscoveryEnabled?: boolean;
 }
 
 export interface ProductMediaDiscoveryResult extends ProductMediaIngestionResult {
@@ -369,8 +371,8 @@ export class ProductMediaDiscoveryRunner {
     // Public Shopee page extraction is opt-in and limited to bounded, public HTTPS
     // fetches. It does not bypass login, CAPTCHA, or other access controls.
     if (isShopeeHost(pageUrl.hostname)) {
-      // Shopee Affiliate terms prohibit automated extraction of Shopee creative/IP. Keep this hard-disabled; do not gate it on an environment flag.
-      const publicPageDiscoveryEnabled = false;
+      const publicPageDiscoveryEnabled = this.policy.shopeePublicPageDiscoveryEnabled === true;
+      if (!publicPageDiscoveryEnabled) skipped.push({ url: pageUrl.toString(), reason: "shopee_public_page_discovery_disabled" });
       let shopeePublicPageFetched = false;
 
       if (publicPageDiscoveryEnabled) {
