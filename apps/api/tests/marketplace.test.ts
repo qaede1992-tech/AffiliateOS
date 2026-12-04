@@ -47,6 +47,28 @@ test("marketplace endpoints normalize products, persist offers, and generate moc
   const privateMediaUpdate = await app.inject({ method: "PATCH", url: `/api/v1/products/${discoveredProduct.id}/media`, payload: { imageUrl: "https://127.0.0.1/product.jpg" } });
   assert.equal(privateMediaUpdate.statusCode, 400);
 
+  const identityUpdate = await app.inject({
+    method: "PATCH",
+    url: `/api/v1/products/${discoveredProduct.id}/identity`,
+    payload: { brand: "Acme", model: "Kettle X2", sku: "KT-X2-01", variant: "1.5 L" }
+  });
+  assert.equal(identityUpdate.statusCode, 200);
+  assert.deepEqual(identityUpdate.json().discoverySignals.productIdentity, { brand: "Acme", model: "Kettle X2", sku: "KT-X2-01", variant: "1.5 L" });
+  assert.equal(identityUpdate.json().videoUrl, "https://cdn.example.com/product.mp4");
+  const partialIdentityUpdate = await app.inject({
+    method: "PATCH",
+    url: `/api/v1/products/${discoveredProduct.id}/identity`,
+    payload: { model: "Kettle X3" }
+  });
+  assert.equal(partialIdentityUpdate.statusCode, 200);
+  assert.deepEqual(partialIdentityUpdate.json().discoverySignals.productIdentity, { brand: "Acme", model: "Kettle X3", sku: "KT-X2-01", variant: "1.5 L" });
+  const invalidIdentityUpdate = await app.inject({
+    method: "PATCH",
+    url: `/api/v1/products/${discoveredProduct.id}/identity`,
+    payload: { brand: "x".repeat(121) }
+  });
+  assert.equal(invalidIdentityUpdate.statusCode, 400);
+
   const link = await app.inject({ method: "POST", url: "/api/v1/marketplaces/test-catalog/products/sku-1/offers/offer-1/affiliate-link" });
   assert.equal(link.statusCode, 200);
   assert.equal(link.json().affiliateLinkStatus, "active");

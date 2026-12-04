@@ -69,6 +69,7 @@ export const updateProductMediaRightsSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("revoked"), reason: productMediaRightsReason })
 ]);
 export const updateProductMediaSchema = z.object({ imageUrl: productMediaUrl.nullable().optional(), videoUrl: productMediaUrl.nullable().optional() }).refine((value) => Object.keys(value).length > 0, "At least one media field is required.");
+export const updateProductIdentitySchema = z.object({ brand: z.string().trim().max(120).nullable().optional(), model: z.string().trim().max(120).nullable().optional(), sku: z.string().trim().max(120).nullable().optional(), variant: z.string().trim().max(120).nullable().optional() }).strict().refine((value) => Object.keys(value).length > 0, "At least one product identity field is required.");
 export const marketplaceConversionSyncSchema = z.object({ since: isoTimestamp });
 export const shopeeCommissionReportSchema = z.object({
   sourceReference: nonEmptyText.max(255),
