@@ -79,7 +79,7 @@ test("Shopee catalog discovery never fetches the Shopee product page and saves l
   assert.equal(saved[0]?.identityStatus, "review_required");
   assert.equal(saved[0]?.query, "Rak Lipstick", "candidate provenance must store the actual provider query, not the runner strategy suffix");
   assert.ok(result.skipped.some((item) => item.reason.includes("Shopee product-page media extraction is disabled")));
-  assert.ok(result.skipped.some((item) => item.reason.includes("matching Shopee affiliate CSV import record")));
+  assert.ok(result.skipped.some((item) => item.reason.includes("Automated download of Shopee-hosted media is disabled pending explicit written authorization")));
 });
 
 
@@ -162,7 +162,7 @@ test("Shopee CDN media without matching CSV provenance is never fetched", async 
 
   assert.equal(fetchCalls, 0);
   assert.equal(result.stored.length, 0);
-  assert.ok(result.skipped.some((item) => item.reason.includes("matching Shopee affiliate CSV import record")));
+  assert.ok(result.skipped.some((item) => item.reason.includes("Automated download of Shopee-hosted media is disabled pending explicit written authorization")));
 });
 
 
