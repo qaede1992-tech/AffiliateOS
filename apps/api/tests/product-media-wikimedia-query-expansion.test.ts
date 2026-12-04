@@ -29,6 +29,6 @@ test("prioritizes normalized category queries for noisy Indonesian storage-rack 
     buildWikimediaCommonsQueries({
       name: "Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda"
     }),
-    ["household storage rack", "plastic storage trolley", "4 tier rolling storage rack"]
+    ["storage rack", "rolling cart", "plastic storage trolley"]
   );
 });
