@@ -978,6 +978,67 @@ test("stops repeating an Openverse 403 across products while retaining Wikimedia
 });
 
 
+test("treats a Shopee CAPTCHA page as a provider error and skips catalog fallback", async () => {
+  const attempts = new Map<string, { fingerprint: string; nextRetryAt: string; outcome?: string }>();
+  let pageFetchCount = 0;
+  let externalFetchCount = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => {
+    externalFetchCount += 1;
+    throw new Error("External catalog fallback must not run for an access challenge.");
+  }) as typeof fetch;
+  const attemptRepository = {
+    async claim(input: { productId: string; fingerprint: string; now: string; leaseUntil: string }) {
+      attempts.set(input.productId, { fingerprint: input.fingerprint, nextRetryAt: input.leaseUntil });
+      return true;
+    },
+    async complete(input: { productId: string; fingerprint: string; outcome: string; now: string; nextRetryAt: string }) {
+      attempts.set(input.productId, {
+        fingerprint: input.fingerprint,
+        nextRetryAt: input.nextRetryAt,
+        outcome: input.outcome
+      });
+    }
+  };
+  const repository = {
+    async listByProduct() { return []; },
+    async findByProductAndHash() { return undefined; },
+    async save(asset: ProductMediaAsset) { return asset; }
+  };
+  const runner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media", upload: async () => ({ bucket: "affiliate-media", key: "unused" }), remove: async () => {} } as never,
+    repository,
+    { maxImageBytes: 1024, maxVideoBytes: 1024, shopeePublicPageDiscoveryEnabled: true },
+    (async (url: string) => {
+      pageFetchCount += 1;
+      return {
+        url,
+        status: 200,
+        headers: { "content-type": "text/html" },
+        bytes: new TextEncoder().encode("<html><body><iframe></iframe><script>captcha verify</script></body></html>")
+      };
+    }) as never,
+    undefined,
+    {},
+    attemptRepository
+  );
+
+  try {
+    const result = await runner.discover({
+      ...product,
+      productUrl: "https://shopee.co.id/product/123/456"
+    }, true);
+    assert.equal(result.pageFetched, true);
+    assert.equal(result.candidatesFound, 0);
+    assert.equal(result.skipped.some((item) => item.reason === "shopee_public_page_access_challenge"), true);
+    assert.equal(attempts.get(product.id)?.outcome, "provider_error");
+    assert.equal(pageFetchCount, 1);
+    assert.equal(externalFetchCount, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("applies a persistent cooldown to empty generic product-page discovery and retries when identity changes", async () => {
   const attempts = new Map<string, { fingerprint: string; nextRetryAt: string; outcome?: string }>();
   let fetchCount = 0;
