@@ -119,12 +119,6 @@ const isShopeeOwnedMediaHost = (hostname: string): boolean => {
     host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com");
 };
 
-const isShopeeMediaCdnHost = (hostname: string): boolean => {
-  const host = hostname.toLowerCase().replace(/\.$/, "");
-  return host === "susercontent.com" || host.endsWith(".susercontent.com") ||
-    host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com");
-};
-
 const getShopeeCsvMediaImport = (
   product: Product,
   kind: "image" | "video"
@@ -145,15 +139,14 @@ const getShopeeCsvMediaImport = (
 };
 
 const hasUsableExplicitMediaUrl = (product: Product): boolean =>
-  ([["image", product.imageUrl], ["video", product.videoUrl]] as const).some(([kind, value]) => {
+  [product.imageUrl, product.videoUrl].some((value) => {
     if (!value?.trim()) return false;
     try {
       const url = new URL(value);
       if (url.protocol !== "https:" || url.username || url.password) return false;
-      if (isShopeeOwnedMediaHost(url.hostname)) {
-        return isShopeeMediaCdnHost(url.hostname) && Boolean(getShopeeCsvMediaImport(product, kind));
-      }
-      return true;
+      // CSV provenance records origin, not permission to automatically download
+      // Shopee-owned assets. Those URLs are deliberately excluded from ingestion.
+      return !isShopeeOwnedMediaHost(url.hostname);
     } catch {
       return false;
     }
@@ -886,7 +879,6 @@ export class ProductMediaDiscoveryRunner {
         }
       }
       const catalogCandidates: ProductMediaCandidate[] = [];
-      const shopeeCsvCdnCandidates: ProductMediaCandidate[] = [];
       for (const candidate of [
         { kind: "video" as const, url: product.videoUrl },
         { kind: "image" as const, url: product.imageUrl }
@@ -897,17 +889,10 @@ export class ProductMediaDiscoveryRunner {
           if (mediaUrl.protocol !== "https:" || mediaUrl.username || mediaUrl.password) {
             throw new Error("Explicit catalog media URLs must use credential-free HTTPS.");
           }
-          const importProvenance = getShopeeCsvMediaImport(product, candidate.kind);
           if (isShopeeOwnedMediaHost(mediaUrl.hostname)) {
-            if (!isShopeeMediaCdnHost(mediaUrl.hostname) || !importProvenance) {
-              skipped.push({ url: mediaUrl.toString(), reason: "Shopee-hosted media requires a matching Shopee affiliate CSV import record and an approved media CDN hostname." });
-              continue;
-            }
-            shopeeCsvCdnCandidates.push({
-              kind: candidate.kind,
+            skipped.push({
               url: mediaUrl.toString(),
-              source: "catalog",
-              importProvenance
+              reason: "Automated download of Shopee-hosted media is disabled pending explicit written authorization."
             });
             continue;
           }
@@ -915,7 +900,7 @@ export class ProductMediaDiscoveryRunner {
             kind: candidate.kind,
             url: mediaUrl.toString(),
             source: "catalog",
-            ...(importProvenance ? { importProvenance } : {})
+            importProvenance: getShopeeCsvMediaImport(product, candidate.kind)
           });
         } catch {
           skipped.push({ url: candidate.url, reason: "Explicit catalog media URL could not be validated." });
@@ -927,17 +912,6 @@ export class ProductMediaDiscoveryRunner {
           productId: product.id,
           nonMediaEligibilityPassed: true,
           candidates: catalogCandidates
-        }));
-      }
-      if (shopeeCsvCdnCandidates.length > 0) {
-        // Only CSV-attributed media on Shopee's public media CDNs may use this
-        // narrow transport allow-list. Rights remain unverified and publication
-        // still follows the existing rights and product-identity gates.
-        ingestionResults.push(await this.ingestion.ingest({
-          productId: product.id,
-          nonMediaEligibilityPassed: true,
-          candidates: shopeeCsvCdnCandidates,
-          transport: { allowedHosts: ["susercontent.com", "shopeeusercontent.com"] }
         }));
       }
       if (ingestionResults.length > 0) {
