@@ -105,6 +105,14 @@ const isShopeeHost = (hostname: string): boolean => {
     host === "shopee.com" || host.endsWith(".shopee.com");
 };
 
+const isShopeePublicPageAccessChallenge = (html: string): boolean => {
+  const normalized = html.toLowerCase();
+  const hasCaptchaMarker = /\\b(?:captcha|hcaptcha|recaptcha)\\b/.test(normalized);
+  const hasVerificationMarker = /\\b(?:verify|verification|security check)\\b/.test(normalized);
+  const hasChallengeFrame = /<iframe\\b/.test(normalized);
+  return hasCaptchaMarker && hasVerificationMarker && hasChallengeFrame;
+};
+
 const isShopeeOwnedMediaHost = (hostname: string): boolean => {
   const host = hostname.toLowerCase().replace(/\.$/, "");
   return isShopeeHost(host) || host === "susercontent.com" || host.endsWith(".susercontent.com") ||
@@ -442,7 +450,8 @@ export class ProductMediaDiscoveryRunner {
           const isHtml = contentType.includes("text/html") || contentType.includes("application/xhtml+xml") || !contentType;
           if (isHtml) {
             const html = new TextDecoder().decode(page.bytes);
-            const extracted = extractProductMediaCandidates(html, {
+            const accessChallenge = isShopeePublicPageAccessChallenge(html);
+            const extracted = accessChallenge ? [] : extractProductMediaCandidates(html, {
               pageUrl: page.url, maxCandidates: Math.min(this.policy.maxCandidates ?? 30, 100)
             });
             // Emit bounded diagnostics only: never log page HTML, candidate URLs,
@@ -458,9 +467,25 @@ export class ProductMediaDiscoveryRunner {
               status: page.status,
               contentType: contentType.slice(0, 80) || "unknown",
               responseBytes: page.bytes.byteLength,
+              accessChallenge,
               extractedCount: extracted.length,
               sourceCounts
             }));
+            if (accessChallenge) {
+              // A public challenge page is not an empty product page. Stop here,
+              // record a short provider-error cooldown, and do not spend egress on
+              // catalog fallbacks or attempt to bypass the access control.
+              skipped.push({ url: page.url, reason: "shopee_public_page_access_challenge" });
+              await completePublicPageAttempt("provider_error");
+              return {
+                productId: product.id,
+                pageFetched: true,
+                hasVideo: existing.some((asset) => asset.bucket === this.bucketName && asset.kind === "video"),
+                stored: existing,
+                skipped,
+                candidatesFound: 0
+              };
+            }
             const candidates: ProductMediaCandidate[] = extracted.filter((candidate) => {
               try {
                 const host = new URL(candidate.url).hostname.toLowerCase();
