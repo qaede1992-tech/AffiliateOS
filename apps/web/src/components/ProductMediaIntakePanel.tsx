@@ -13,6 +13,11 @@ export function ProductMediaIntakePanel() {
   const [search, setSearch] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
+  const [brand, setBrand] = useState("");
+  const [model, setModel] = useState("");
+  const [sku, setSku] = useState("");
+  const [variant, setVariant] = useState("");
+  const [savingIdentity, setSavingIdentity] = useState(false);
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [videoFile, setVideoFile] = useState<File | null>(null);
@@ -63,6 +68,10 @@ export function ProductMediaIntakePanel() {
   useEffect(() => {
     setImageUrl(selectedProduct?.imageUrl ?? "");
     setVideoUrl(selectedProduct?.videoUrl ?? "");
+    setBrand(selectedProduct?.discoverySignals?.productIdentity?.brand ?? "");
+    setModel(selectedProduct?.discoverySignals?.productIdentity?.model ?? "");
+    setSku(selectedProduct?.discoverySignals?.productIdentity?.sku ?? "");
+    setVariant(selectedProduct?.discoverySignals?.productIdentity?.variant ?? "");
     setRightsConfirmed(false);
     setImageFile(null);
     setVideoFile(null);
@@ -99,6 +108,31 @@ export function ProductMediaIntakePanel() {
       setError(requestError instanceof Error ? requestError.message : "File media gagal diunggah.");
     } finally {
       setUploading(false);
+    }
+  };
+
+  const saveIdentity = async () => {
+    if (!selectedProduct) return;
+    if (![brand, model, sku, variant].some((value) => value.trim())) {
+      setError("Isi setidaknya satu identitas produk: merek, model, SKU, atau varian.");
+      return;
+    }
+    setSavingIdentity(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await api.updateProductIdentity(selectedProduct.id, {
+        brand: brand.trim() || null,
+        model: model.trim() || null,
+        sku: sku.trim() || null,
+        variant: variant.trim() || null
+      });
+      setProducts((current) => current.map((product) => product.id === updated.id ? updated : product));
+      setNotice("Identitas produk tersimpan. Pencarian media berikutnya akan menggunakan identitas terbaru; media dan status hak yang sudah ada tidak diubah.");
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Identitas produk gagal disimpan.");
+    } finally {
+      setSavingIdentity(false);
     }
   };
 
@@ -166,6 +200,19 @@ export function ProductMediaIntakePanel() {
               <strong>{selectedProduct.name}</strong>
               <small>ID produk: {selectedProduct.externalProductId} · <a href={selectedProduct.productUrl} target="_blank" rel="noreferrer">Buka halaman produk</a></small>
             </div>
+            <div className="shopee-file-summary">
+              <strong>Identitas produk untuk pencarian media</strong>
+              <small>Isi berdasarkan informasi produk yang benar-benar diketahui. Jangan menebak merek, model, SKU, atau varian.</small>
+            </div>
+            <label htmlFor="product-identity-brand">Merek</label>
+            <input id="product-identity-brand" type="text" maxLength={120} value={brand} onChange={(event) => setBrand(event.target.value)} placeholder="Merek produk" />
+            <label htmlFor="product-identity-model">Model</label>
+            <input id="product-identity-model" type="text" maxLength={120} value={model} onChange={(event) => setModel(event.target.value)} placeholder="Model / nomor seri" />
+            <label htmlFor="product-identity-sku">SKU</label>
+            <input id="product-identity-sku" type="text" maxLength={120} value={sku} onChange={(event) => setSku(event.target.value)} placeholder="SKU produk" />
+            <label htmlFor="product-identity-variant">Varian</label>
+            <input id="product-identity-variant" type="text" maxLength={120} value={variant} onChange={(event) => setVariant(event.target.value)} placeholder="Warna, ukuran, kapasitas, dan sebagainya" />
+            <button type="button" className="secondary-button" onClick={() => void saveIdentity()} disabled={savingIdentity || ![brand, model, sku, variant].some((value) => value.trim())}>{savingIdentity ? "Menyimpan identitas…" : "Simpan identitas produk"}</button>
             <div className="shopee-file-summary">
               <strong>Unggah file media langsung</strong>
               <small>Gambar: JPEG, PNG, WebP (maks. 10 MiB). Video: MP4 (maks. 45 MiB).</small>
