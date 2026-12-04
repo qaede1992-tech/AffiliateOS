@@ -372,7 +372,7 @@ export class ProductMediaDiscoveryRunner {
     // fetches. It does not bypass login, CAPTCHA, or other access controls.
     if (isShopeeHost(pageUrl.hostname)) {
       const publicPageDiscoveryEnabled = this.policy.shopeePublicPageDiscoveryEnabled === true;
-      if (!publicPageDiscoveryEnabled) skipped.push({ url: pageUrl.toString(), reason: "shopee_public_page_discovery_disabled" });
+      if (!publicPageDiscoveryEnabled) skipped.push({ url: pageUrl.toString(), reason: "Shopee product-page media extraction is disabled by configuration." });
       let shopeePublicPageFetched = false;
 
       if (publicPageDiscoveryEnabled) {
