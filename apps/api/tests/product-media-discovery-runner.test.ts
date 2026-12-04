@@ -122,7 +122,7 @@ test("ingests Shopee CDN media only when it has Shopee affiliate CSV provenance"
   const runner = new ProductMediaDiscoveryRunner(
     storage,
     assets,
-    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000 },
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000, shopeePublicPageDiscoveryEnabled: true },
     async (url, options) => {
       fetchCalls += 1;
       allowedHosts = options.allowedHosts;
@@ -144,7 +144,7 @@ test("ingests Shopee CDN media only when it has Shopee affiliate CSV provenance"
   assert.equal(saved[0]?.sourceImportProvider, "shopee-affiliate-csv");
   assert.equal(saved[0]?.sourceImportReference, "affiliate-feed-batch-2026-12-04");
   assert.equal(saved[0]?.rightsStatus, "unverified");
-  assert.ok(result.skipped.some((item) => item.reason.includes("Shopee product-page media extraction is disabled")));
+  assert.ok(result.skipped.some((item) => item.reason.includes("page fetch skipped because an explicit, provenance-attributed media URL is already available")));
 });
 
 test("Shopee CDN media without matching CSV provenance is never fetched", async () => {
