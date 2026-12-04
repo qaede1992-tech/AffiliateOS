@@ -83,6 +83,101 @@ test("Shopee catalog discovery never fetches the Shopee product page and saves l
 });
 
 
+test("ingests Shopee CDN media only when it has Shopee affiliate CSV provenance", async () => {
+  const product = {
+    id: "225b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Rak Lipstick",
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: "https://down-id.img.susercontent.com/file/imported-product.png",
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: {
+      mediaImport: {
+        image: {
+          source: "shopee-affiliate-csv",
+          sourceReference: "affiliate-feed-batch-2026-12-04",
+          importedAt: "2026-12-04T01:00:00.000Z"
+        }
+      }
+    }
+  } as unknown as Product;
+
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII=", "base64");
+  let allowedHosts: readonly string[] | undefined;
+  let fetchCalls = 0;
+  const saved: ProductMediaAsset[] = [];
+  const storage = {
+    bucketName: "affiliate-media",
+    async upload(input: { key: string }) {
+      return { bucket: "affiliate-media", key: input.key, backend: "local_volume" as const };
+    },
+    async remove() {}
+  } as unknown as ProductMediaStorageClient;
+  const assets = {
+    async listByProduct() { return []; },
+    async findByProductAndHash() { return undefined; },
+    async save(asset: ProductMediaAsset) { saved.push(asset); return asset; }
+  } as unknown as ProductMediaAssetRepository;
+  const runner = new ProductMediaDiscoveryRunner(
+    storage,
+    assets,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000 },
+    async (url, options) => {
+      fetchCalls += 1;
+      allowedHosts = options.allowedHosts;
+      return {
+        url,
+        status: 200,
+        headers: { "content-type": "image/png" },
+        bytes: png
+      };
+    },
+    undefined
+  );
+
+  const result = await runner.discover(product, true);
+
+  assert.equal(fetchCalls, 1);
+  assert.deepEqual(allowedHosts, ["susercontent.com", "shopeeusercontent.com"]);
+  assert.equal(result.stored.length, 1);
+  assert.equal(saved[0]?.sourceImportProvider, "shopee-affiliate-csv");
+  assert.equal(saved[0]?.sourceImportReference, "affiliate-feed-batch-2026-12-04");
+  assert.equal(saved[0]?.rightsStatus, "unverified");
+  assert.ok(result.skipped.some((item) => item.reason.includes("Shopee product-page media extraction is disabled")));
+});
+
+test("Shopee CDN media without matching CSV provenance is never fetched", async () => {
+  const product = {
+    id: "225b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Rak Lipstick",
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: "https://down-id.img.susercontent.com/file/unattributed.png",
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: null
+  } as unknown as Product;
+
+  let fetchCalls = 0;
+  const runner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media" } as ProductMediaStorageClient,
+    { async listByProduct() { return []; } } as unknown as ProductMediaAssetRepository,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000 },
+    async (..._args: Parameters<typeof fetchPublicHttps>) => {
+      fetchCalls += 1;
+      throw new Error("Unattributed Shopee CDN media must not be fetched");
+    }
+  );
+
+  const result = await runner.discover(product, true);
+
+  assert.equal(fetchCalls, 0);
+  assert.equal(result.stored.length, 0);
+  assert.ok(result.skipped.some((item) => item.reason.includes("matching Shopee affiliate CSV import record")));
+});
+
+
 test("Shopee unverified media readiness exception is Instagram-only and requires a current identity snapshot", async () => {
   const productId = "225b1671-ee54-4bcb-ac32-e2bc0198c123";
   const identitySnapshot = {
