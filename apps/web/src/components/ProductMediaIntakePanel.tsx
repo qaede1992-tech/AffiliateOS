@@ -82,6 +82,7 @@ export function ProductMediaIntakePanel() {
       setError("Pilih file gambar atau video yang akan diunggah.");
       return;
     }
+    if (!rightsConfirmed) { setError("Konfirmasikan terlebih dahulu bahwa Anda memiliki hak atau izin menggunakan seluruh file yang diunggah."); return; }
     if (!sourcePublisher.trim()) { setError("Nama pemilik atau penerbit media wajib diisi. Gunakan identitas pihak yang benar-benar memberikan file/izin; jangan gunakan nama marketplace atau program afiliasi sebagai pengganti pemilik."); return; }
     const provenance = {
       ...(sourcePublisher.trim() ? { sourcePublisher: sourcePublisher.trim() } : {}),
@@ -114,6 +115,7 @@ export function ProductMediaIntakePanel() {
       }
       setImageFile(null);
       setVideoFile(null);
+      setRightsConfirmed(false);
       setNotice(`File ${uploaded.join(" dan ")} berhasil diunggah. Metadata asal media dicatat bila diisi; status hak tetap UNVERIFIED dan wajib diverifikasi admin dengan bukti sebelum publikasi.`);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "File media gagal diunggah.");
@@ -203,7 +205,11 @@ export function ProductMediaIntakePanel() {
             <label htmlFor="product-media-source-license-url">URL bukti lisensi (HTTPS, opsional)</label>
             <input id="product-media-source-license-url" type="url" inputMode="url" value={sourceLicenseUrl} onChange={(event) => setSourceLicenseUrl(event.target.value)} placeholder="https://..." />
             <p className="shopee-import-note">Metadata ini hanya mencatat asal-usul yang Anda berikan; bukan bukti otomatis atas izin. Status hak tetap UNVERIFIED sampai admin memeriksa bukti asli.</p>
-            <button type="button" onClick={() => void uploadSelectedFiles()} disabled={uploading || (!imageFile && !videoFile) || !sourcePublisher.trim()}>{uploading ? "Mengunggah file…" : "Unggah file media"}</button>
+            <label className="media-rights-confirmation">
+              <input type="checkbox" checked={rightsConfirmed} onChange={(event) => setRightsConfirmed(event.target.checked)} disabled={uploading} />
+              Saya memiliki hak atau izin yang sah untuk menggunakan setiap file yang dipilih dalam konten promosi affiliate. Akses akun afiliasi atau izin membagikan tautan produk bukan izin memakai foto/video milik penjual.
+            </label>
+            <button type="button" onClick={() => void uploadSelectedFiles()} disabled={uploading || (!imageFile && !videoFile) || !sourcePublisher.trim() || !rightsConfirmed}>{uploading ? "Mengunggah file…" : "Unggah file media"}</button>
             <ProductMediaBatchIntake products={products} />
             <p className="shopee-import-note">Upload menyimpan aset dengan status hak UNVERIFIED. Upload tidak membuktikan kepemilikan atau lisensi dan tidak membuat aset otomatis siap publikasi. Admin harus memeriksa bukti hak pada panel Verifikasi Hak Media.</p>
             <label htmlFor="product-media-image">URL gambar langsung (opsional)</label>
