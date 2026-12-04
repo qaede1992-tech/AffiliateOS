@@ -1220,12 +1220,31 @@ test("verified product media rights trigger autonomous evaluation but revocation
     triggerCalls += 1;
     return undefined;
   };
+  const productIdentitySnapshot = buildProductMediaIdentitySnapshot({
+    productName: "Verified product",
+    externalProductId: "external-verified-product",
+    discoverySignals: null
+  });
+  const productIdentitySnapshotHash = hashProductMediaIdentitySnapshot(productIdentitySnapshot);
   services.productMediaAssets = {
     reviewRights: async (assetId: string, productId: string, input: { status: "verified" | "revoked" }) => ({
       id: assetId,
       productId,
       rightsStatus: input.status,
-      ...(input.status === "verified" ? { rightsBasis: "user_owned" } : {})
+      rightsBasis: input.status === "verified" ? "user_owned" : null,
+      rightsEvidenceUrl: input.status === "verified" ? "https://example.com/rights-proof" : null,
+      rightsVerifiedAt: input.status === "verified" ? new Date().toISOString() : null,
+      sourcePublisher: input.status === "verified" ? "Product owner" : null,
+      identityStatus: "verified",
+      identityReviewedBy: "admin-test",
+      identityReviewedAt: new Date().toISOString(),
+      identityReviewReason: "Compared against the current product identity record.",
+      productIdentitySnapshot,
+      productIdentitySnapshotHash
+    }),
+    getCurrentProductIdentitySnapshot: async () => ({
+      snapshot: productIdentitySnapshot,
+      hash: productIdentitySnapshotHash
     })
   } as never;
   const app = createApp(services, {
@@ -1354,7 +1373,7 @@ test("product media identity review is admin-only, audited, and triggers evaluat
       status: "verified",
       reason: "Compared with the product listing; visual identity matches."
     });
-    assert.equal(triggerCalls, 1);
+    assert.equal(triggerCalls, 0, "identity approval alone must not wake the scheduler while rights remain unverified");
 
     const history = await app.inject({
       method: "GET",
@@ -1364,6 +1383,96 @@ test("product media identity review is admin-only, audited, and triggers evaluat
     assert.equal(history.statusCode, 200);
     assert.equal(history.json().data[0].actorId, "admin-reviewer");
     assert.equal(history.json().data[0].action, "verify");
+  } finally {
+    await app.close();
+  }
+});
+
+test("identity verification rejects AI illustrations and template-rendered videos at the API boundary", async () => {
+  for (const sourceProvider of ["openai", "affiliateos-illustrative-renderer"] as const) {
+    const services = createInMemoryServices();
+    const productId = "00000000-0000-4000-8000-000000000411";
+    const assetId = "00000000-0000-4000-8000-000000000412";
+    let reviewCalled = false;
+    services.productMediaAssets = {
+      listByProduct: async () => [{ id: assetId, productId, sourceProvider }],
+      reviewIdentity: async () => { reviewCalled = true; throw new Error("must not review generated decorative media"); }
+    } as never;
+    const app = createApp(services, {
+      auth: { enabled: true, token: "generated-media-identity-test-token", operatorId: "admin-reviewer", role: "admin" }
+    });
+    try {
+      const response = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/products/${productId}/media-assets/${assetId}/identity-review`,
+        headers: { authorization: "Bearer generated-media-identity-test-token" },
+        payload: { status: "verified", reason: "Attempt to verify a generated decorative asset." }
+      });
+      assert.equal(response.statusCode, 422);
+      assert.equal(response.json().error, "PRODUCT_MEDIA_IDENTITY_NOT_VERIFIABLE");
+      assert.equal(reviewCalled, false);
+    } finally {
+      await app.close();
+    }
+  }
+});
+
+test("identity review wakes scheduler only when both gates and current snapshot match", async () => {
+  const services = createInMemoryServices();
+  const productId = "00000000-0000-4000-8000-000000000301";
+  const assetId = "00000000-0000-4000-8000-000000000302";
+  const productIdentitySnapshot = buildProductMediaIdentitySnapshot({
+    productName: "Verified product",
+    externalProductId: "external-verified-product",
+    discoverySignals: null
+  });
+  const productIdentitySnapshotHash = hashProductMediaIdentitySnapshot(productIdentitySnapshot);
+  let currentHash = "stale-snapshot-hash";
+  let triggerCalls = 0;
+  services.autonomousScheduler.trigger = async () => {
+    triggerCalls += 1;
+    return undefined;
+  };
+  services.productMediaAssets = {
+    listByProduct: async () => [{ id: assetId, productId }],
+    reviewIdentity: async (_assetId: string, _productId: string, input: { actorId: string; status: "verified" | "rejected"; reason: string }) => ({
+      id: assetId,
+      productId,
+      rightsStatus: "verified",
+      rightsBasis: "user_owned",
+      rightsEvidenceUrl: "https://example.com/rights-proof",
+      rightsVerifiedAt: new Date().toISOString(),
+      sourcePublisher: "Product owner",
+      identityStatus: input.status,
+      identityReviewedBy: input.actorId,
+      identityReviewedAt: new Date().toISOString(),
+      identityReviewReason: input.reason,
+      productIdentitySnapshot,
+      productIdentitySnapshotHash
+    }),
+    getCurrentProductIdentitySnapshot: async () => ({
+      snapshot: productIdentitySnapshot,
+      hash: currentHash
+    })
+  } as never;
+  const app = createApp(services, {
+    auth: { enabled: true, token: "identity-both-gates-test-token", operatorId: "admin-reviewer", role: "admin" }
+  });
+  try {
+    const request = () => app.inject({
+      method: "PATCH",
+      url: `/api/v1/products/${productId}/media-assets/${assetId}/identity-review`,
+      headers: { authorization: "Bearer identity-both-gates-test-token" },
+      payload: { status: "verified", reason: "Matched against the current product identity and variant record." }
+    });
+    const stale = await request();
+    assert.equal(stale.statusCode, 200);
+    assert.equal(triggerCalls, 0, "a stale current-product snapshot must not wake the scheduler");
+
+    currentHash = productIdentitySnapshotHash;
+    const current = await request();
+    assert.equal(current.statusCode, 200);
+    assert.equal(triggerCalls, 1, "both verified gates with a matching current snapshot may wake the scheduler");
   } finally {
     await app.close();
   }
