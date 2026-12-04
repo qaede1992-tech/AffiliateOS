@@ -126,13 +126,13 @@ const isShopeeMediaCdnHost = (hostname: string): boolean => {
 };
 
 const hasUsableExplicitMediaUrl = (product: Product): boolean =>
-  ([[product.imageUrl], [product.videoUrl]] as const).some(([value]) => {
+  [product.imageUrl, product.videoUrl].some((value) => {
     if (!value?.trim()) return false;
     try {
       const url = new URL(value);
       if (url.protocol !== "https:" || url.username || url.password) return false;
-      // Shopee-owned media is never downloaded automatically. CSV provenance
-      // records where a URL came from; it does not establish download rights.
+      // CSV provenance records origin, not permission to automatically download
+      // Shopee-owned assets. Those URLs are deliberately excluded from ingestion.
       return !isShopeeOwnedMediaHost(url.hostname);
     } catch {
       return false;
@@ -900,6 +900,120 @@ export class ProductMediaDiscoveryRunner {
           candidates: catalogCandidates
         }));
       }
+      if (ingestionResults.length > 0) {
+        const ingestedStored = ingestionResults.flatMap((result) => result.stored);
+        const ingestedSkipped = ingestionResults.flatMap((result) => result.skipped);
+        const stored = mergeStoredAssets(existing, ingestedStored);
+        return {
+          productId: product.id,
+          pageFetched: shopeePublicPageFetched,
+          hasVideo: stored.some((asset) => asset.bucket === this.bucketName && asset.kind === "video"),
+          stored,
+          skipped: [...skipped, ...ingestedSkipped],
+          candidatesFound
+        };
+      }
+      if (!publicPageDiscoveryEnabled) {
+        skipped.push({ url: product.productUrl, reason: "Shopee product-page media extraction is disabled; only explicitly supplied catalog media can be ingested." });
+      }
+      return { productId: product.id, pageFetched: shopeePublicPageFetched, hasVideo: false, stored: existing, skipped, candidatesFound };
+    }
+
+    // Persist a per-product cooldown for generic product-page discovery as well as
+    // the Shopee catalog-search cooldown above. This prevents repeated external
+    // page fetches when a product has no usable media, while changed product identity
+    // invalidates the cooldown through the fingerprint.
+    const pageFingerprint = createHash("sha256").update(JSON.stringify({
+      name: product.name.trim(),
+      category: product.category?.trim() ?? "",
+      productUrl: pageUrl.toString(),
+      imageUrl: product.imageUrl ?? "",
+      videoUrl: product.videoUrl ?? ""
+    })).digest("hex");
+    let pageLeaseUntil: string | undefined;
+    let pageClaimed = false;
+    if (this.discoveryAttempts) {
+      const now = new Date();
+      pageLeaseUntil = new Date(now.getTime() + 15 * 60_000).toISOString();
+      try {
+        pageClaimed = await this.discoveryAttempts.claim({
+          productId: product.id,
+          fingerprint: pageFingerprint,
+          now: now.toISOString(),
+          leaseUntil: pageLeaseUntil
+        });
+      } catch (error) {
+        skipped.push({ url: product.productUrl, reason: "product_page_discovery_cooldown_unavailable" });
+        console.warn(JSON.stringify({
+          event: "product_media_page_discovery_cooldown_claim_failed",
+          productId: product.id,
+          errorType: safeErrorType(error)
+        }));
+        return { productId: product.id, pageFetched: false, hasVideo: false, stored: existing, skipped };
+      }
+      if (!pageClaimed) {
+        skipped.push({ url: product.productUrl, reason: "product_page_discovery_cooldown_active" });
+        console.info(JSON.stringify({
+          event: "product_media_page_discovery_skipped_cooldown",
+          productId: product.id
+        }));
+        return { productId: product.id, pageFetched: false, hasVideo: false, stored: existing, skipped };
+      }
+    }
+    const completePageAttempt = async (outcome: ProductMediaDiscoveryOutcome): Promise<void> => {
+      if (!this.discoveryAttempts || !pageLeaseUntil || !pageClaimed) return;
+      const now = new Date();
+      const cooldownMs = outcome === "success" ? 7 * 24 * 60 * 60_000
+        : outcome === "no_results" ? 24 * 60 * 60_000
+        : 30 * 60_000;
+      try {
+        await this.discoveryAttempts.complete({
+          productId: product.id,
+          fingerprint: pageFingerprint,
+          leaseUntil: pageLeaseUntil,
+          outcome,
+          now: now.toISOString(),
+          nextRetryAt: new Date(now.getTime() + cooldownMs).toISOString()
+        });
+      } catch (error) {
+        console.warn(JSON.stringify({
+          event: "product_media_page_discovery_cooldown_complete_failed",
+          productId: product.id,
+          errorType: safeErrorType(error)
+        }));
+      }
+    };
+
+    let pageOutcome: ProductMediaDiscoveryOutcome = "provider_error";
+    try {
+      const page = await this.fetcher(pageUrl.toString(), {
+        maxBytes: this.policy.maxProductPageBytes ?? 2_000_000,
+        timeoutMs: this.policy.timeoutMs,
+        maxRedirects: this.policy.maxRedirects,
+        blockedHostnames: ["shopee.co.id", "shopee.com"]
+      });
+      const contentType = String(page.headers["content-type"] ?? "").toLowerCase();
+      if (contentType && !contentType.includes("text/html") && !contentType.includes("application/xhtml+xml")) {
+        pageOutcome = "no_results";
+        await completePageAttempt(pageOutcome);
+        return { productId: product.id, pageFetched: true, hasVideo: false, stored: existing, skipped: [{ url: page.url, reason: "Product page response is not HTML." }] };
+      }
+      const html = new TextDecoder().decode(page.bytes);
+      const candidates = extractProductMediaCandidates(html, { pageUrl: page.url, maxCandidates: this.policy.maxCandidates ?? 30 });
+      if (product.videoUrl) {
+        try {
+          const videoUrl = new URL(product.videoUrl);
+          if (videoUrl.protocol === "https:" && !videoUrl.username && !videoUrl.password && !candidates.some((candidate) => candidate.kind === "video" && candidate.url === videoUrl.toString())) {
+            candidates.unshift({ kind: "video", url: videoUrl.toString(), source: "html" });
+          }
+        } catch {
+          skipped.push({ url: product.videoUrl, reason: "Existing product video URL is invalid." });
+        }
+      }
+      if (!candidates.some((candidate) => candidate.kind === "video")) {
+        skipped.push({ url: page.url, reason: "No public video candidate was found in product page metadata." });
+      }
+      const ingested = await this.ingestion.ingest({ productId: product.id, nonMediaEligibilityPassed: true, candidates });
       const stored = mergeStoredAssets(existing, ingested.stored);
       pageOutcome = candidates.length > 0 ? "success" : "no_results";
       await completePageAttempt(pageOutcome);
