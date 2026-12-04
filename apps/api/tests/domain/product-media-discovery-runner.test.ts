@@ -96,6 +96,36 @@ test("never fetches Shopee product HTML for media extraction", async () => {
   else process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY = originalFlag;
 });
 
+
+test("fetches a public Shopee page only when the explicit runtime policy is enabled", async () => {
+  const assets: ProductMediaAsset[] = [];
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l0sAAAAASUVORK5CYII=", "base64");
+  const fetched: string[] = [];
+  const repository = {
+    async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
+    async findByProductAndHash(id: string, hash: string) { return assets.find((asset) => asset.productId === id && asset.sha256 === hash); },
+    async save(asset: ProductMediaAsset) { assets.push(asset); return asset; }
+  };
+  const runner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media", upload: async (input: { key: string }) => ({ bucket: "affiliate-media", key: input.key }), remove: async () => {} } as never,
+    repository,
+    { maxImageBytes: 1024, maxVideoBytes: 1024, shopeePublicPageDiscoveryEnabled: true },
+    (async (url: string) => {
+      fetched.push(url);
+      if (url.includes("/product/")) return { url, status: 200, headers: { "content-type": "text/html" }, bytes: new TextEncoder().encode('<script>window.__INITIAL_STATE__={"images":["TOP006_IMAGE_IDENTIFIER_1234567890"]};</script>') };
+      return { url, status: 200, headers: { "content-type": "image/png" }, bytes: png };
+    }) as never
+  );
+  const result = await runner.discover({ ...product, productUrl: "https://shopee.co.id/product/1317227275/24238145197" }, true);
+  assert.equal(result.pageFetched, true);
+  assert.equal(result.candidatesFound, 1);
+  assert.equal(result.stored.length, 1);
+  assert.equal(result.stored[0]?.rightsStatus, "unverified");
+  assert.equal(fetched.length, 2);
+  assert.equal(fetched[0], "https://shopee.co.id/product/1317227275/24238145197");
+  assert.match(fetched[1] ?? "", /^https:\/\/down-id\.img\.susercontent\.com\/file\//);
+});
+
 test("ingests explicitly supplied Shopee catalog images without fetching product HTML", async () => {
   const assets: ProductMediaAsset[] = [];
   let listCalls = 0;
