@@ -107,9 +107,9 @@ const isShopeeHost = (hostname: string): boolean => {
 
 const isShopeePublicPageAccessChallenge = (html: string): boolean => {
   const normalized = html.toLowerCase();
-  const hasCaptchaMarker = /\\b(?:captcha|hcaptcha|recaptcha)\\b/.test(normalized);
-  const hasVerificationMarker = /\\b(?:verify|verification|security check)\\b/.test(normalized);
-  const hasChallengeFrame = /<iframe\\b/.test(normalized);
+  const hasCaptchaMarker = /\b(?:captcha|hcaptcha|recaptcha)\b/.test(normalized);
+  const hasVerificationMarker = /\b(?:verify|verification|security check)\b/.test(normalized);
+  const hasChallengeFrame = /<iframe\b/.test(normalized);
   return hasCaptchaMarker && hasVerificationMarker && hasChallengeFrame;
 };
 
