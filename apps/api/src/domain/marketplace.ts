@@ -57,6 +57,25 @@ export class MarketplaceService {
     const updated = await this.products.save({ ...product, imageUrl, videoUrl, updatedAt: now() });
     return { product: updated, changed: true };
   }
+  async updateProductIdentity(productId: string, input: { brand?: string | null; model?: string | null; sku?: string | null; variant?: string | null }): Promise<Product> {
+    const id = productId.trim();
+    if (!id) throw new DomainError("INVALID_PRODUCT_ID", "Product ID is required.", 400);
+    const product = await this.products.findById(id);
+    if (!product) throw new DomainError("PRODUCT_NOT_FOUND", "The product does not exist.", 404);
+    const signals = product.discoverySignals ?? {};
+    const identity = { ...(signals.productIdentity ?? {}) };
+    for (const field of ["brand", "model", "sku", "variant"] as const) {
+      const value = input[field];
+      if (value === undefined) continue;
+      if (value === null || value.trim().length === 0) delete identity[field];
+      else identity[field] = value.trim();
+    }
+    const hasIdentity = Object.keys(identity).length > 0;
+    const discoverySignals = { ...signals, ...(hasIdentity ? { productIdentity: identity } : {}) };
+    if (!hasIdentity) delete (discoverySignals as { productIdentity?: unknown }).productIdentity;
+    if (JSON.stringify(discoverySignals) === JSON.stringify(signals)) return product;
+    return this.products.save({ ...product, discoverySignals: Object.keys(discoverySignals).length ? discoverySignals : undefined, updatedAt: now() });
+  }
   async listAffiliateOffers(): Promise<AffiliateOffer[]> { return this.offers.list(); }
   async listAffiliateOffersPage(input: { limit: number; cursor?: string }) {
     let after: { createdAt: string; id: string } | undefined;
