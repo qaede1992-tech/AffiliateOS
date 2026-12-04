@@ -453,7 +453,24 @@ export class ProductMediaDiscoveryRunner {
                   host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com")) &&
                   (candidate.kind === "image" || candidate.kind === "video");
               } catch { return false; }
-            });
+            }).map((candidate) => ({
+              ...candidate,
+              // Persist an explicit, product-page-only provenance marker. This is
+              // intentionally distinct from catalog providers and manual uploads.
+              provenance: {
+                provider: "shopee-public-page",
+                candidateId: randomUUID(),
+                landingPageUrl: page.url,
+                title: "Shopee public product page media",
+                query: "Shopee public product page extraction",
+                creator: null,
+                creatorUrl: null,
+                license: null,
+                licenseVersion: null,
+                licenseUrl: null,
+                sourcePublisher: null
+              }
+            }));
             if (candidates.length > 0) {
               const ingested = await this.ingestion.ingest({
                 productId: product.id, nonMediaEligibilityPassed: true, candidates,
