@@ -6,6 +6,7 @@ import {
   mergeWikimediaVideoFallbackCandidates,
   shouldSearchWikimediaVideoFallback
 } from "../src/domain/product-media-discovery-runner.js";
+import { buildWikimediaCommonsQueries } from "../src/domain/product-media-wikimedia-search.js";
 import type { ProductMediaCatalogCandidate } from "../src/domain/product-media-catalog-search.js";
 
 const candidate = (
@@ -66,10 +67,20 @@ test("searches Wikimedia after empty Openverse results when a recognized product
 
 test("versions only the recognized-name discovery strategy to invalidate its stale cooldown", () => {
   assert.equal(getProductMediaDiscoveryStrategyVersion("GSM Crisper Tray Cooper Carbon Steel Ceramic"), "wikimedia-name-category-v3");
-  assert.equal(getProductMediaDiscoveryStrategyVersion("Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda"), "wikimedia-storage-rack-v6");
+  assert.equal(getProductMediaDiscoveryStrategyVersion("Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda"), "wikimedia-storage-rack-v7");
   assert.equal(getProductMediaDiscoveryStrategyVersion("Organizer meja minimalis serbaguna"), null);
   assert.equal(getProductMediaDiscoveryStrategyVersion("GSM Premium Collection Cooper Edition"), null);
   assert.equal(getProductMediaDiscoveryStrategyVersion(null), null);
+});
+
+test("uses broader bounded Commons queries for storage-rack discovery", () => {
+  assert.deepEqual(
+    buildWikimediaCommonsQueries({
+      name: "Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda",
+      category: "household storage rack"
+    }),
+    ["storage rack", "rolling cart", "plastic storage trolley"]
+  );
 });
 
 test("keeps low-score category-only leads out of the review queue", () => {
