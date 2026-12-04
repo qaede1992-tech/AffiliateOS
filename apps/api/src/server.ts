@@ -175,7 +175,8 @@ const services = createServices(
         return `${base}/api/v1/product-media/delivery/${token}`;
       }
     : undefined,
-  environment.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY
+  environment.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY,
+  environment.AFFILIATEOS_SHOPEE_SCRAPED_MEDIA_AUTO_PUBLISH
 );
 const deletionAssets = persistence.repositories.productMediaAssets;
 let productMediaDeletionCleanupWorker: ProductMediaDeletionCleanupWorker | undefined;
