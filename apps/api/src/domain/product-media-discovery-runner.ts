@@ -165,10 +165,14 @@ export class ProductMediaDiscoveryRunner {
     return new Map(snapshots.map((item) => [item.productId, item.hash]));
   }
 
-  private hasCurrentVerifiedIdentity(asset: ProductMediaAsset, hashes: Map<string, string>): boolean {
+  private hasCurrentVerifiedIdentity(
+    asset: ProductMediaAsset,
+    hashes: Map<string, string>,
+    allowShopeePublicPageMedia = false
+  ): boolean {
     const currentHash = hashes.get(asset.productId);
     const rightsEligible = hasCurrentVerifiedRights(asset) ||
-      (this.policy.shopeeScrapedMediaAutoPublishEnabled === true &&
+      (allowShopeePublicPageMedia &&
         asset.sourceProvider === "shopee-public-page" &&
         asset.rightsStatus === "unverified" &&
         hasSnapshotBoundProductIdentity(asset));
@@ -209,13 +213,17 @@ export class ProductMediaDiscoveryRunner {
       : (await Promise.all(uniqueProductIds.map((productId) => this.assets.listByProduct(productId)))).flat();
     const currentIdentityHashes = await this.getCurrentIdentityHashes(uniqueProductIds);
     const uniquePlatforms = [...new Set(platforms.filter((platform) => platform === "instagram" || platform === "tiktok"))];
+    // The unverified-rights exception is deliberately Instagram-only. If a
+    // cycle targets TikTok or multiple platforms, keep the existing verified-rights gate.
+    const allowShopeePublicPageMedia = this.policy.shopeeScrapedMediaAutoPublishEnabled === true &&
+      uniquePlatforms.length === 1 && uniquePlatforms[0] === "instagram";
     const publishableMedia = new Set<string>();
     const publishableVideos = new Set<string>();
     const storedVideos = new Set<string>();
 
     for (const asset of assets) {
       if (!uniqueProductIds.includes(asset.productId) || asset.bucket !== this.bucketName) continue;
-      const verified = this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes);
+      const verified = this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes, allowShopeePublicPageMedia);
       if ((asset.kind === "image" || asset.kind === "video") && verified) {
         publishableMedia.add(asset.productId);
       }
@@ -230,7 +238,7 @@ export class ProductMediaDiscoveryRunner {
         asset.productId === productId &&
         asset.bucket === this.bucketName &&
         (asset.kind === "image" || asset.kind === "video") &&
-        this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes)
+        this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes, allowShopeePublicPageMedia)
       );
       if (verifiedAssets.length === 0 || uniquePlatforms.length === 0) {
         mediaReadinessScores[productId] = 0;
