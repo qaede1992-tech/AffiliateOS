@@ -20,6 +20,8 @@ export interface ProductMediaDiscoveryPolicy extends ProductMediaIngestionPolicy
   maxCandidates?: number;
   /** Explicit opt-in for bounded extraction from public Shopee product pages. */
   shopeePublicPageDiscoveryEnabled?: boolean;
+  /** Allow only explicitly tagged Shopee page media through the rights gate after identity review. */
+  shopeeScrapedMediaAutoPublishEnabled?: boolean;
 }
 
 export interface ProductMediaDiscoveryResult extends ProductMediaIngestionResult {
@@ -165,7 +167,12 @@ export class ProductMediaDiscoveryRunner {
 
   private hasCurrentVerifiedIdentity(asset: ProductMediaAsset, hashes: Map<string, string>): boolean {
     const currentHash = hashes.get(asset.productId);
-    return hasCurrentVerifiedRights(asset) && hasSnapshotBoundProductIdentity(asset) &&
+    const rightsEligible = hasCurrentVerifiedRights(asset) ||
+      (this.policy.shopeeScrapedMediaAutoPublishEnabled === true &&
+        asset.sourceProvider === "shopee-public-page" &&
+        asset.rightsStatus === "unverified" &&
+        hasSnapshotBoundProductIdentity(asset));
+    return rightsEligible && hasSnapshotBoundProductIdentity(asset) &&
       Boolean(currentHash) && currentHash === asset.productIdentitySnapshotHash;
   }
 
