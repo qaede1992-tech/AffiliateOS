@@ -286,39 +286,43 @@ export async function searchWikimediaCommonsProductMedia(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 8_000);
   try {
-    const candidates = new Map<string, ProductMediaCatalogCandidate>();
+    const imageCandidates = new Map<string, ProductMediaCatalogCandidate>();
+    const videoCandidates = new Map<string, ProductMediaCatalogCandidate>();
     for (const query of queries.slice(0, maxRequests)) {
-      const endpoint = new URL("https://commons.wikimedia.org/w/api.php");
-      for (const [key, value] of Object.entries({
-        action: "query",
-        format: "json",
-        formatversion: "2",
-        generator: "search",
-        gsrsearch: query,
-        gsrnamespace: "6",
-        gsrlimit: String(maxResults),
-        prop: "imageinfo",
-        iiprop: "url|extmetadata|mime",
-        iiurlwidth: "800",
-        iiextmetadatalanguage: "en"
-      })) endpoint.searchParams.set(key, value);
+      // Commons' default search is image-heavy. A bounded second query prevents
+      // image results from starving video discovery for the selected product.
+      for (const searchQuery of [query, `${query} filetype:video`]) {
+        const endpoint = new URL("https://commons.wikimedia.org/w/api.php");
+        for (const [key, value] of Object.entries({
+          action: "query",
+          format: "json",
+          formatversion: "2",
+          generator: "search",
+          gsrsearch: searchQuery,
+          gsrnamespace: "6",
+          gsrlimit: String(maxResults),
+          prop: "imageinfo",
+          iiprop: "url|extmetadata|mime",
+          iiurlwidth: "800",
+          iiextmetadatalanguage: "en"
+        })) endpoint.searchParams.set(key, value);
 
-      const response = await fetchImpl(endpoint.toString(), {
-        method: "GET",
-        headers: {
-          accept: "application/json",
-          "user-agent": options.userAgent ?? "AffiliateOS/1.0 (https://affiliateos.affiliateos.blitz.cloud; contact: qaede1992@gmail.com) Node.js"
-        },
-        signal: controller.signal
-      });
-      if (!response.ok) {
-        recordWikimediaFailure(fetchImpl, response.status);
-        throw new Error(`Wikimedia Commons search failed with HTTP ${response.status}.`);
-      }
-      const payload = await response.json() as WikimediaSearchResponse;
-      const pages = Array.isArray(payload.query?.pages) ? payload.query.pages : [];
+        const response = await fetchImpl(endpoint.toString(), {
+          method: "GET",
+          headers: {
+            accept: "application/json",
+            "user-agent": options.userAgent ?? "AffiliateOS/1.0 (https://affiliateos.affiliateos.blitz.cloud; contact: qaede1992@gmail.com) Node.js"
+          },
+          signal: controller.signal
+        });
+        if (!response.ok) {
+          recordWikimediaFailure(fetchImpl, response.status);
+          throw new Error(`Wikimedia Commons search failed with HTTP ${response.status}.`);
+        }
+        const payload = await response.json() as WikimediaSearchResponse;
+        const pages = Array.isArray(payload.query?.pages) ? payload.query.pages : [];
 
-      for (const page of pages) {
+        for (const page of pages) {
         const title = typeof page.title === "string" ? page.title.replace(/^File:/i, "").trim().slice(0, 1000) : "";
         const info = page.imageinfo?.[0];
         if (!title || !info) continue;
@@ -358,7 +362,7 @@ export async function searchWikimediaCommonsProductMedia(
 
         const candidate: ProductMediaCatalogCandidate = {
           provider: "wikimedia_commons",
-          searchQuery: query,
+          searchQuery,
           title,
           mediaKind,
           imageUrl: mediaKind === "image" ? mediaUrl : null,
@@ -375,12 +379,14 @@ export async function searchWikimediaCommonsProductMedia(
           identityReasons: [...identityMatch.reasons, "Kandidat tetap wajib diperiksa manusia sebelum import."],
           rightsStatus: "unverified"
         };
-        candidates.set(landingPageUrl, candidate);
-        if (candidates.size >= maxResults) break;
+        const targetCandidates = mediaKind === "video" ? videoCandidates : imageCandidates;
+        targetCandidates.set(landingPageUrl, candidate);
+        }
       }
-      if (candidates.size >= maxResults || (options.stopAfterFirstNonEmpty && candidates.size > 0)) break;
     }
-    return [...candidates.values()].sort((left, right) => right.identityScore - left.identityScore);
+    const sortByIdentity = (items: Map<string, ProductMediaCatalogCandidate>) =>
+      [...items.values()].sort((left, right) => right.identityScore - left.identityScore);
+    return [...sortByIdentity(videoCandidates), ...sortByIdentity(imageCandidates)].slice(0, maxResults);
   } finally {
     clearTimeout(timeout);
   }
