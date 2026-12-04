@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  buildWikimediaCommonsQueries,
   getProductMediaDiscoveryStrategyVersion,
   isReviewableProductMediaCandidate,
   mergeWikimediaVideoFallbackCandidates,
   shouldSearchWikimediaVideoFallback
 } from "../src/domain/product-media-discovery-runner.js";
+import { buildWikimediaCommonsQueries } from "../src/domain/product-media-wikimedia-search.js";
 import type { ProductMediaCatalogCandidate } from "../src/domain/product-media-catalog-search.js";
 
 const candidate = (
