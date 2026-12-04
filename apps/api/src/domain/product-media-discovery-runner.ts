@@ -119,12 +119,6 @@ const isShopeeOwnedMediaHost = (hostname: string): boolean => {
     host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com");
 };
 
-const isShopeeMediaCdnHost = (hostname: string): boolean => {
-  const host = hostname.toLowerCase().replace(/\.$/, "");
-  return host === "susercontent.com" || host.endsWith(".susercontent.com") ||
-    host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com");
-};
-
 const hasUsableExplicitMediaUrl = (product: Product): boolean =>
   [product.imageUrl, product.videoUrl].some((value) => {
     if (!value?.trim()) return false;
