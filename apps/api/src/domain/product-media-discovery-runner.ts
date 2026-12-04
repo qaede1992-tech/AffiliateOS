@@ -119,6 +119,25 @@ const isShopeeOwnedMediaHost = (hostname: string): boolean => {
     host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com");
 };
 
+const getShopeeCsvMediaImport = (
+  product: Product,
+  kind: "image" | "video"
+): { provider: "shopee-affiliate-csv"; sourceReference?: string; importedAt: string } | undefined => {
+  const mediaImport = product.discoverySignals?.mediaImport as Record<string, unknown> | undefined;
+  const imported = mediaImport?.[kind] as Record<string, unknown> | undefined;
+  if (imported?.source !== "shopee-affiliate-csv" ||
+      typeof imported.importedAt !== "string" ||
+      !Number.isFinite(Date.parse(imported.importedAt))) return undefined;
+  const sourceReference = typeof imported.sourceReference === "string" && imported.sourceReference.trim()
+    ? imported.sourceReference.trim().slice(0, 200)
+    : undefined;
+  return {
+    provider: "shopee-affiliate-csv",
+    ...(sourceReference ? { sourceReference } : {}),
+    importedAt: imported.importedAt
+  };
+};
+
 const hasUsableExplicitMediaUrl = (product: Product): boolean =>
   [product.imageUrl, product.videoUrl].some((value) => {
     if (!value?.trim()) return false;
@@ -880,7 +899,8 @@ export class ProductMediaDiscoveryRunner {
           catalogCandidates.push({
             kind: candidate.kind,
             url: mediaUrl.toString(),
-            source: "catalog"
+            source: "catalog",
+            importProvenance: getShopeeCsvMediaImport(product, candidate.kind)
           });
         } catch {
           skipped.push({ url: candidate.url, reason: "Explicit catalog media URL could not be validated." });
