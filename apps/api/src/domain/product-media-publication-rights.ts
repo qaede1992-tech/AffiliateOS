@@ -98,8 +98,9 @@ export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
 
 /**
  * Re-checks product-linked media immediately before provider dispatch.
- * Product-linked content must use persisted rights-verified product assets;
- * non-product organic content retains its legacy content-scoped/external path. New product media must match a persisted rights row.
+ * Product-linked content must use persisted product-media rows and a current
+ * product-identity review. Rights must be verified except for the explicit,
+ * opt-in Shopee public-page exception; organic content retains its legacy path.
  */
 export async function assertProductMediaRightsForPublication(
   mediaAssets: MediaAsset[],
