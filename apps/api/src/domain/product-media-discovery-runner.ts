@@ -424,11 +424,28 @@ export class ProductMediaDiscoveryRunner {
           });
           shopeePublicPageFetched = true;
           const contentType = String(page.headers["content-type"] ?? "").toLowerCase();
-          if (contentType.includes("text/html") || contentType.includes("application/xhtml+xml") || !contentType) {
+          const isHtml = contentType.includes("text/html") || contentType.includes("application/xhtml+xml") || !contentType;
+          if (isHtml) {
             const html = new TextDecoder().decode(page.bytes);
             const extracted = extractProductMediaCandidates(html, {
               pageUrl: page.url, maxCandidates: Math.min(this.policy.maxCandidates ?? 30, 100)
             });
+            // Emit bounded diagnostics only: never log page HTML, candidate URLs,
+            // query strings, or product content. These fields distinguish an empty
+            // parser result from a non-HTML or unexpectedly small response.
+            const sourceCounts = extracted.reduce<Record<string, number>>((counts, candidate) => {
+              counts[candidate.source] = (counts[candidate.source] ?? 0) + 1;
+              return counts;
+            }, {});
+            console.info(JSON.stringify({
+              event: "shopee_public_page_extraction_diagnostics",
+              productId: product.id,
+              status: page.status,
+              contentType: contentType.slice(0, 80) || "unknown",
+              responseBytes: page.bytes.byteLength,
+              extractedCount: extracted.length,
+              sourceCounts
+            }));
             const candidates: ProductMediaCandidate[] = extracted.filter((candidate) => {
               try {
                 const host = new URL(candidate.url).hostname.toLowerCase();
