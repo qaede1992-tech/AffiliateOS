@@ -154,6 +154,58 @@ test("blocks unverified, revoked, or incomplete rights evidence at provider disp
   }
 });
 
+test("allows explicitly tagged Shopee page media with unverified rights only when opt-in and identity are current", async () => {
+  const scraped: ProductMediaAsset = {
+    ...verified,
+    sourceUrl: "https://down-id.img.susercontent.com/file/product-media.jpg",
+    sourceProvider: "shopee-public-page",
+    sourceLandingPageUrl: "https://shopee.co.id/product/123/456",
+    sourcePublisher: null,
+    rightsStatus: "unverified",
+    rightsBasis: null,
+    rightsEvidenceUrl: null,
+    rightsVerifiedAt: null
+  };
+  await assert.rejects(
+    assertProductMediaRightsForPublication([media], [productId], repository(scraped)),
+    /rights are missing, ambiguous, unverified, or revoked/
+  );
+  await assert.doesNotReject(
+    assertProductMediaRightsForPublication([media], [productId], repository(scraped), {
+      allowShopeePublicPageMediaWithUnverifiedRights: true
+    })
+  );
+  assert.equal(scraped.rightsStatus, "unverified", "publication eligibility must not falsify the stored rights status");
+
+  for (const blocked of [
+    { ...scraped, sourceProvider: "openverse" },
+    { ...scraped, rightsStatus: "revoked" as const },
+    { ...scraped, identityStatus: "pending" as const },
+    { ...scraped, productIdentitySnapshotHash: "f".repeat(64) }
+  ]) {
+    await assert.rejects(
+      assertProductMediaRightsForPublication([media], [productId], repository(blocked), {
+        allowShopeePublicPageMediaWithUnverifiedRights: true
+      }),
+      /rights are missing, ambiguous, unverified, or revoked/
+    );
+  }
+
+  const staleRepository = {
+    ...repository(scraped),
+    async getCurrentProductIdentitySnapshots() {
+      const changed = { ...identitySnapshot, variant: "changed after identity review" };
+      return [{ productId, snapshot: changed, hash: hashProductMediaIdentitySnapshot(changed) }];
+    }
+  } as ProductMediaAssetRepository;
+  await assert.rejects(
+    assertProductMediaRightsForPublication([media], [productId], staleRepository, {
+      allowShopeePublicPageMediaWithUnverifiedRights: true
+    }),
+    /rights are missing, ambiguous, unverified, or revoked/
+  );
+});
+
 test("blocks missing, duplicate, and unlinked product media records", async () => {
   await assert.rejects(
     assertProductMediaRightsForPublication([media], [productId], repository()),

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Product } from "@affiliateos/shared";
-import type { ProductMediaAssetRepository } from "../src/domain/product-media-ingestion.js";
+import type { ProductMediaAsset, ProductMediaAssetRepository } from "../src/domain/product-media-ingestion.js";
+import { hashProductMediaIdentitySnapshot } from "../src/domain/product-media-identity-snapshot.js";
 import { resetOpenverseCircuitForTests } from "../src/domain/openverse-provider-circuit.js";
 import { buildWikimediaCommonsQueries, resetWikimediaProviderCircuitForTests } from "../src/domain/product-media-wikimedia-search.js";
 import { getProductMediaDiscoveryStrategyVersion, ProductMediaDiscoveryRunner, shouldSearchWikimediaVideoFallback } from "../src/domain/product-media-discovery-runner.js";
@@ -81,6 +82,82 @@ test("Shopee catalog discovery never fetches the Shopee product page and saves l
   assert.ok(result.skipped.some((item) => item.reason.includes("Shopee-hosted media is not fetched automatically")));
 });
 
+
+test("Shopee unverified media readiness exception is Instagram-only and requires a current identity snapshot", async () => {
+  const productId = "225b1671-ee54-4bcb-ac32-e2bc0198c123";
+  const identitySnapshot = {
+    version: 1 as const,
+    productName: "Rak Lipstick",
+    externalProductId: "TOP006",
+    brand: null,
+    model: "TOP006",
+    sku: null,
+    variant: null
+  };
+  const asset: ProductMediaAsset = {
+    id: "44444444-4444-4444-8444-444444444444",
+    productId,
+    kind: "video",
+    bucket: "affiliate-media",
+    objectKey: `products/${productId}/video.mp4`,
+    mimeType: "video/mp4",
+    byteSize: 123,
+    sha256: "a".repeat(64),
+    sourceUrl: "https://down-id.img.susercontent.com/file/example.mp4",
+    sourcePublisher: null,
+    sourceProvider: "shopee-public-page",
+    rightsStatus: "unverified",
+    rightsBasis: null,
+    rightsEvidenceUrl: null,
+    rightsVerifiedAt: null,
+    identityStatus: "verified",
+    identityReviewedBy: "test-reviewer",
+    identityReviewedAt: "2026-11-03T00:00:00.000Z",
+    identityReviewReason: "Product identity checked against the linked Shopee listing.",
+    productIdentitySnapshot: identitySnapshot,
+    productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot),
+    createdAt: "2026-11-02T00:00:00.000Z"
+  };
+  const assets = {
+    async listByProduct() { return [asset]; },
+    async listByProducts() { return [asset]; },
+    async getCurrentProductIdentitySnapshots() {
+      return [{ productId, snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }];
+    }
+  } as unknown as ProductMediaAssetRepository;
+  const runner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media" } as ProductMediaStorageClient,
+    assets,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000, shopeeScrapedMediaAutoPublishEnabled: true }
+  );
+
+  const instagram = await runner.getPublicationReadinessSnapshot([productId], ["instagram"]);
+  assert.deepEqual(instagram.publishableVideoProductIds, [productId]);
+  assert.deepEqual(instagram.publishableMediaProductIds, [productId]);
+
+  const tiktok = await runner.getPublicationReadinessSnapshot([productId], ["tiktok"]);
+  assert.deepEqual(tiktok.publishableVideoProductIds, []);
+  assert.deepEqual(tiktok.publishableMediaProductIds, []);
+
+  const combined = await runner.getPublicationReadinessSnapshot([productId], ["instagram", "tiktok"]);
+  assert.deepEqual(combined.publishableVideoProductIds, []);
+  assert.deepEqual(combined.publishableMediaProductIds, []);
+
+  const staleAssets = {
+    ...assets,
+    async getCurrentProductIdentitySnapshots() {
+      const changed = { ...identitySnapshot, variant: "different variant" };
+      return [{ productId, snapshot: changed, hash: hashProductMediaIdentitySnapshot(changed) }];
+    }
+  } as ProductMediaAssetRepository;
+  const staleRunner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media" } as ProductMediaStorageClient,
+    staleAssets,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000, shopeeScrapedMediaAutoPublishEnabled: true }
+  );
+  const stale = await staleRunner.getPublicationReadinessSnapshot([productId], ["instagram"]);
+  assert.deepEqual(stale.publishableVideoProductIds, []);
+});
 
 test("empty catalog results for a lipstick organizer trigger the narrow Wikimedia fallback", () => {
   assert.equal(shouldSearchWikimediaVideoFallback([], { name: "Rak Lipstick" }), true);

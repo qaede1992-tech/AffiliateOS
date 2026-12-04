@@ -20,6 +20,8 @@ export interface ProductMediaDiscoveryPolicy extends ProductMediaIngestionPolicy
   maxCandidates?: number;
   /** Explicit opt-in for bounded extraction from public Shopee product pages. */
   shopeePublicPageDiscoveryEnabled?: boolean;
+  /** Allow only explicitly tagged Shopee page media through the rights gate after identity review. */
+  shopeeScrapedMediaAutoPublishEnabled?: boolean;
 }
 
 export interface ProductMediaDiscoveryResult extends ProductMediaIngestionResult {
@@ -163,9 +165,18 @@ export class ProductMediaDiscoveryRunner {
     return new Map(snapshots.map((item) => [item.productId, item.hash]));
   }
 
-  private hasCurrentVerifiedIdentity(asset: ProductMediaAsset, hashes: Map<string, string>): boolean {
+  private hasCurrentVerifiedIdentity(
+    asset: ProductMediaAsset,
+    hashes: Map<string, string>,
+    allowShopeePublicPageMedia = false
+  ): boolean {
     const currentHash = hashes.get(asset.productId);
-    return hasCurrentVerifiedRights(asset) && hasSnapshotBoundProductIdentity(asset) &&
+    const rightsEligible = hasCurrentVerifiedRights(asset) ||
+      (allowShopeePublicPageMedia &&
+        asset.sourceProvider === "shopee-public-page" &&
+        asset.rightsStatus === "unverified" &&
+        hasSnapshotBoundProductIdentity(asset));
+    return rightsEligible && hasSnapshotBoundProductIdentity(asset) &&
       Boolean(currentHash) && currentHash === asset.productIdentitySnapshotHash;
   }
 
@@ -202,13 +213,17 @@ export class ProductMediaDiscoveryRunner {
       : (await Promise.all(uniqueProductIds.map((productId) => this.assets.listByProduct(productId)))).flat();
     const currentIdentityHashes = await this.getCurrentIdentityHashes(uniqueProductIds);
     const uniquePlatforms = [...new Set(platforms.filter((platform) => platform === "instagram" || platform === "tiktok"))];
+    // The unverified-rights exception is deliberately Instagram-only. If a
+    // cycle targets TikTok or multiple platforms, keep the existing verified-rights gate.
+    const allowShopeePublicPageMedia = this.policy.shopeeScrapedMediaAutoPublishEnabled === true &&
+      uniquePlatforms.length === 1 && uniquePlatforms[0] === "instagram";
     const publishableMedia = new Set<string>();
     const publishableVideos = new Set<string>();
     const storedVideos = new Set<string>();
 
     for (const asset of assets) {
       if (!uniqueProductIds.includes(asset.productId) || asset.bucket !== this.bucketName) continue;
-      const verified = this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes);
+      const verified = this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes, allowShopeePublicPageMedia);
       if ((asset.kind === "image" || asset.kind === "video") && verified) {
         publishableMedia.add(asset.productId);
       }
@@ -223,7 +238,7 @@ export class ProductMediaDiscoveryRunner {
         asset.productId === productId &&
         asset.bucket === this.bucketName &&
         (asset.kind === "image" || asset.kind === "video") &&
-        this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes)
+        this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes, allowShopeePublicPageMedia)
       );
       if (verifiedAssets.length === 0 || uniquePlatforms.length === 0) {
         mediaReadinessScores[productId] = 0;
@@ -453,6 +468,29 @@ export class ProductMediaDiscoveryRunner {
                   host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com")) &&
                   (candidate.kind === "image" || candidate.kind === "video");
               } catch { return false; }
+            }).map((candidate) => {
+              // Stable UUID prevents the same public-page candidate from being
+              // downloaded and stored again after its discovery cooldown expires.
+              const digest = createHash("sha256").update(product.id + ":" + candidate.url).digest("hex");
+              const candidateId = digest.slice(0, 8) + "-" + digest.slice(8, 12) + "-5" + digest.slice(13, 16) + "-8" + digest.slice(17, 20) + "-" + digest.slice(20, 32);
+              return {
+                ...candidate,
+                // Persist an explicit, product-page-only provenance marker. This is
+                // intentionally distinct from catalog providers and manual uploads.
+                provenance: {
+                  provider: "shopee-public-page",
+                  candidateId,
+                  landingPageUrl: page.url,
+                  title: "Shopee public product page media",
+                  query: "Shopee public product page extraction",
+                  creator: null,
+                  creatorUrl: null,
+                  license: null,
+                  licenseVersion: null,
+                  licenseUrl: null,
+                  sourcePublisher: null
+                }
+              };
             });
             if (candidates.length > 0) {
               const ingested = await this.ingestion.ingest({

@@ -117,7 +117,12 @@ const services = createServices(
         if (!reservation || reservation.contentId !== content.id || reservation.state === "failed") throw new Error("Instagram publication reservation is missing or invalid; final publication is blocked.");
         const currentIntegrity = await createPublicationMediaIntegritySnapshot(mediaAssets, linkedProductIds, persistence.repositories.productMediaAssets);
         assertPublicationMediaIntegritySnapshot((reservation.snapshot as {mediaIntegrity?:unknown}).mediaIntegrity, currentIntegrity);
-        await assertProductMediaRightsForPublication(mediaAssets, linkedProductIds, persistence.repositories.productMediaAssets);
+        await assertProductMediaRightsForPublication(
+          mediaAssets,
+          linkedProductIds,
+          persistence.repositories.productMediaAssets,
+          { allowShopeePublicPageMediaWithUnverifiedRights: environment.AFFILIATEOS_SHOPEE_SCRAPED_MEDIA_AUTO_PUBLISH }
+        );
       }
     }
   }),
@@ -170,7 +175,8 @@ const services = createServices(
         return `${base}/api/v1/product-media/delivery/${token}`;
       }
     : undefined,
-  environment.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY
+  environment.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY,
+  environment.AFFILIATEOS_SHOPEE_SCRAPED_MEDIA_AUTO_PUBLISH
 );
 const deletionAssets = persistence.repositories.productMediaAssets;
 let productMediaDeletionCleanupWorker: ProductMediaDeletionCleanupWorker | undefined;

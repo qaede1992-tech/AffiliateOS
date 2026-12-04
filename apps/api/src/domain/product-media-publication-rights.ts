@@ -40,6 +40,18 @@ const hasCurrentProductIdentitySnapshot = async (
     current.hash === asset.productIdentitySnapshotHash);
 };
 
+const hasShopeePublicPageAutoPublishEligibility = (asset: ProductMediaAsset): boolean =>
+  asset.sourceProvider === "shopee-public-page" &&
+  asset.rightsStatus === "unverified" &&
+  hasSnapshotBoundProductIdentity(asset);
+
+const hasAllowedProductMediaRights = (
+  asset: ProductMediaAsset,
+  allowShopeePublicPageMediaWithUnverifiedRights: boolean
+): boolean =>
+  hasCurrentVerifiedRights(asset) ||
+  (allowShopeePublicPageMediaWithUnverifiedRights && hasShopeePublicPageAutoPublishEligibility(asset));
+
 export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
   // Product media must independently prove both legal usage rights and that
   // the asset depicts the linked product. A valid license cannot establish
@@ -86,15 +98,19 @@ export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
 
 /**
  * Re-checks product-linked media immediately before provider dispatch.
- * Product-linked content must use persisted rights-verified product assets;
- * non-product organic content retains its legacy content-scoped/external path. New product media must match a persisted rights row.
+ * Product-linked content must use persisted product-media rows and a current
+ * product-identity review. Rights must be verified except for the explicit,
+ * opt-in Shopee public-page exception; organic content retains its legacy path.
  */
 export async function assertProductMediaRightsForPublication(
   mediaAssets: MediaAsset[],
   linkedProductIds: string[],
-  repository?: ProductMediaAssetRepository
+  repository?: ProductMediaAssetRepository,
+  policy: { allowShopeePublicPageMediaWithUnverifiedRights?: boolean } = {}
 ): Promise<void> {
   const linkedIds = new Set(linkedProductIds);
+  const allowShopeePublicPageMediaWithUnverifiedRights =
+    policy.allowShopeePublicPageMediaWithUnverifiedRights === true;
   const productScoped: Array<{ bucket: string; objectKey: string; productId: string }> = [];
   const localVolumeScoped: Array<{ bucket: string; objectKey: string }> = [];
   const externalUrls: string[] = [];
@@ -179,7 +195,7 @@ export async function assertProductMediaRightsForPublication(
       linkedIds.has(asset.productId) && asset.sourceUrl === reference
     );
     if (matches.length === 0 && linkedIds.size === 0) continue;
-    if (matches.length !== 1 || (!hasCurrentVerifiedRights(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!))) {
+    if (matches.length !== 1 || (!hasAllowedProductMediaRights(matches[0]!, allowShopeePublicPageMediaWithUnverifiedRights) || !await isIdentitySnapshotCurrent(matches[0]!))) {
       throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
     }
   }
@@ -196,7 +212,7 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!)) {
+    if (matches.length !== 1 || !hasAllowedProductMediaRights(matches[0]!, allowShopeePublicPageMediaWithUnverifiedRights) || !await isIdentitySnapshotCurrent(matches[0]!)) {
       throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
     }
   }
@@ -207,7 +223,7 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!)) {
+    if (matches.length !== 1 || !hasAllowedProductMediaRights(matches[0]!, allowShopeePublicPageMediaWithUnverifiedRights) || !await isIdentitySnapshotCurrent(matches[0]!)) {
       throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
     }
   }
