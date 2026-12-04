@@ -222,7 +222,7 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!)) {
+    if (matches.length !== 1 || !hasAllowedProductMediaRights(matches[0]!, allowShopeePublicPageMediaWithUnverifiedRights) || !await isIdentitySnapshotCurrent(matches[0]!)) {
       throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
     }
   }
