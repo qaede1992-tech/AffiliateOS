@@ -237,7 +237,7 @@ test("never downloads Shopee-owned CDN image or video URLs supplied in a product
   assert.equal(fetched, false);
   assert.equal(result.pageFetched, false);
   assert.equal(result.stored.length, 0);
-  const blockedShopeeMedia = result.skipped.filter((item) => /Shopee-hosted media requires a matching Shopee affiliate CSV import record and an approved media CDN hostname/.test(item.reason));
+  const blockedShopeeMedia = result.skipped.filter((item) => /Automated download of Shopee-hosted media is disabled pending explicit written authorization/.test(item.reason));
   assert.equal(blockedShopeeMedia.length, 2);
 });
 
@@ -1186,7 +1186,7 @@ test("uses Path 2 catalog discovery when explicit Shopee CDN media cannot be ing
   assert.equal(candidateWrites, 0, "empty catalog results must not create candidate rows");
   assert.equal(result.stored.length, 0);
   assert.equal(result.pageFetched, false);
-  assert.equal(result.skipped.filter((item) => /Shopee-hosted media requires a matching Shopee affiliate CSV import record and an approved media CDN hostname/.test(item.reason)).length, 2);
+  assert.equal(result.skipped.filter((item) => /Automated download of Shopee-hosted media is disabled pending explicit written authorization/.test(item.reason)).length, 2);
 });
 test("never fetches Shopee product HTML even when the legacy opt-in flag is enabled", async () => {
   const previous = process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY;
