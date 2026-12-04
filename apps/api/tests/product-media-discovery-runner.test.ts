@@ -104,6 +104,7 @@ test("Shopee unverified media readiness exception is Instagram-only and requires
     byteSize: 123,
     sha256: "a".repeat(64),
     sourceUrl: "https://down-id.img.susercontent.com/file/example.mp4",
+    sourcePublisher: null,
     sourceProvider: "shopee-public-page",
     rightsStatus: "unverified",
     rightsBasis: null,
