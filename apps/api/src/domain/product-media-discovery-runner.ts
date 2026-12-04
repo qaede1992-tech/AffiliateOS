@@ -119,16 +119,41 @@ const isShopeeOwnedMediaHost = (hostname: string): boolean => {
     host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com");
 };
 
+const isShopeeMediaCdnHost = (hostname: string): boolean => {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return host === "susercontent.com" || host.endsWith(".susercontent.com") ||
+    host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com");
+};
+
+const getShopeeCsvMediaImport = (
+  product: Product,
+  kind: "image" | "video"
+): { provider: "shopee-affiliate-csv"; sourceReference?: string; importedAt: string } | undefined => {
+  const mediaImport = product.discoverySignals?.mediaImport as Record<string, unknown> | undefined;
+  const imported = mediaImport?.[kind] as Record<string, unknown> | undefined;
+  if (imported?.source !== "shopee-affiliate-csv" ||
+      typeof imported.importedAt !== "string" ||
+      !Number.isFinite(Date.parse(imported.importedAt))) return undefined;
+  const sourceReference = typeof imported.sourceReference === "string" && imported.sourceReference.trim()
+    ? imported.sourceReference.trim().slice(0, 200)
+    : undefined;
+  return {
+    provider: "shopee-affiliate-csv",
+    ...(sourceReference ? { sourceReference } : {}),
+    importedAt: imported.importedAt
+  };
+};
+
 const hasUsableExplicitMediaUrl = (product: Product): boolean =>
-  [product.imageUrl, product.videoUrl].some((value) => {
+  ([["image", product.imageUrl], ["video", product.videoUrl]] as const).some(([kind, value]) => {
     if (!value?.trim()) return false;
     try {
       const url = new URL(value);
-      // Shopee-owned CDN URLs are deliberately never fetched. They must therefore
-      // not suppress Path 2 catalog discovery, which is the supported alternative
-      // when an imported Shopee row contains only platform-hosted media URLs.
-      return url.protocol === "https:" && !url.username && !url.password &&
-        !isShopeeOwnedMediaHost(url.hostname);
+      if (url.protocol !== "https:" || url.username || url.password) return false;
+      if (isShopeeOwnedMediaHost(url.hostname)) {
+        return isShopeeMediaCdnHost(url.hostname) && Boolean(getShopeeCsvMediaImport(product, kind));
+      }
+      return true;
     } catch {
       return false;
     }
@@ -395,10 +420,12 @@ export class ProductMediaDiscoveryRunner {
     // fetches. It does not bypass login, CAPTCHA, or other access controls.
     if (isShopeeHost(pageUrl.hostname)) {
       const publicPageDiscoveryEnabled = this.policy.shopeePublicPageDiscoveryEnabled === true;
+      const hasExplicitMedia = hasUsableExplicitMediaUrl(product);
       if (!publicPageDiscoveryEnabled) skipped.push({ url: pageUrl.toString(), reason: "Shopee product-page media extraction is disabled by configuration." });
+      else if (hasExplicitMedia) skipped.push({ url: pageUrl.toString(), reason: "Shopee product-page fetch skipped because an explicit, provenance-attributed media URL is already available." });
       let shopeePublicPageFetched = false;
 
-      if (publicPageDiscoveryEnabled) {
+      if (publicPageDiscoveryEnabled && !hasExplicitMedia) {
       // Try a bounded fetch of the public product page before external catalog
       // discovery. No session cookies, script execution, or access-control bypass.
       const publicPageFingerprint = createHash("sha256").update(JSON.stringify({
@@ -859,6 +886,7 @@ export class ProductMediaDiscoveryRunner {
         }
       }
       const catalogCandidates: ProductMediaCandidate[] = [];
+      const shopeeCsvCdnCandidates: ProductMediaCandidate[] = [];
       for (const candidate of [
         { kind: "video" as const, url: product.videoUrl },
         { kind: "image" as const, url: product.imageUrl }
@@ -869,40 +897,59 @@ export class ProductMediaDiscoveryRunner {
           if (mediaUrl.protocol !== "https:" || mediaUrl.username || mediaUrl.password) {
             throw new Error("Explicit catalog media URLs must use credential-free HTTPS.");
           }
+          const importProvenance = getShopeeCsvMediaImport(product, candidate.kind);
           if (isShopeeOwnedMediaHost(mediaUrl.hostname)) {
-            skipped.push({ url: mediaUrl.toString(), reason: "Shopee-hosted media is not fetched automatically; upload a seller-authorized or self-created file instead." });
+            if (!isShopeeMediaCdnHost(mediaUrl.hostname) || !importProvenance) {
+              skipped.push({ url: mediaUrl.toString(), reason: "Shopee-hosted media requires a matching Shopee affiliate CSV import record and an approved media CDN hostname." });
+              continue;
+            }
+            shopeeCsvCdnCandidates.push({
+              kind: candidate.kind,
+              url: mediaUrl.toString(),
+              source: "catalog",
+              importProvenance
+            });
             continue;
           }
-          const importedMedia = candidate.kind === "image"
-            ? product.discoverySignals?.mediaImport?.image
-            : product.discoverySignals?.mediaImport?.video;
           catalogCandidates.push({
             kind: candidate.kind,
             url: mediaUrl.toString(),
             source: "catalog",
-            ...(importedMedia ? { importProvenance: {
-              provider: importedMedia.source,
-              ...(importedMedia.sourceReference ? { sourceReference: importedMedia.sourceReference } : {}),
-              importedAt: importedMedia.importedAt
-            } } : {})
+            ...(importProvenance ? { importProvenance } : {})
           });
-        } catch (error) {
+        } catch {
           skipped.push({ url: candidate.url, reason: "Explicit catalog media URL could not be validated." });
         }
       }
+      const ingestionResults = [];
       if (catalogCandidates.length > 0) {
-        const ingested = await this.ingestion.ingest({
+        ingestionResults.push(await this.ingestion.ingest({
           productId: product.id,
           nonMediaEligibilityPassed: true,
           candidates: catalogCandidates
-        });
-        const stored = mergeStoredAssets(existing, ingested.stored);
+        }));
+      }
+      if (shopeeCsvCdnCandidates.length > 0) {
+        // Only CSV-attributed media on Shopee's public media CDNs may use this
+        // narrow transport allow-list. Rights remain unverified and publication
+        // still follows the existing rights and product-identity gates.
+        ingestionResults.push(await this.ingestion.ingest({
+          productId: product.id,
+          nonMediaEligibilityPassed: true,
+          candidates: shopeeCsvCdnCandidates,
+          transport: { allowedHosts: ["susercontent.com", "shopeeusercontent.com"] }
+        }));
+      }
+      if (ingestionResults.length > 0) {
+        const ingestedStored = ingestionResults.flatMap((result) => result.stored);
+        const ingestedSkipped = ingestionResults.flatMap((result) => result.skipped);
+        const stored = mergeStoredAssets(existing, ingestedStored);
         return {
           productId: product.id,
           pageFetched: shopeePublicPageFetched,
           hasVideo: stored.some((asset) => asset.bucket === this.bucketName && asset.kind === "video"),
           stored,
-          skipped: [...skipped, ...ingested.skipped],
+          skipped: [...skipped, ...ingestedSkipped],
           candidatesFound
         };
       }
