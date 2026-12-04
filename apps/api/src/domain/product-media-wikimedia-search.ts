@@ -120,6 +120,7 @@ const categoryQueries: Array<{ pattern: RegExp; query: string; queries?: string[
   { pattern: /\b(colander|strainer|tirisan|saringan sayuran|vegetable strainer)\b/i, query: "colander", relevant: /\b(colander|strainer|draining basket|vegetable strainer|food strainer)\b/i },
   { pattern: /\b(food container|food storage|kontainer|kotak penyimpanan makanan|wadah makanan)\b/i, query: "food container", relevant: /\b(food container|food storage container|plastic food container|kitchen storage container)\b/i, exclude: /\b(rat|mouse|mice|rodent|wildlife|pest|animal|bird|nest|feeding)\b/i },
   { pattern: /\b(blood pressure monitor|wrist blood pressure|tensimeter|sphygmomanometer|omron hem)\b/i, query: "blood pressure monitor", relevant: /\b(blood pressure monitor|blood pressure monitoring|sphygmomanometer)\b/i },
+  { pattern: /\b(digital thermometer|thermometer|termometer)\b/i, query: "digital thermometer", relevant: /\b(digital thermometer|thermometer|temperature measurement)\b/i },
   { pattern: /\b(label printer|printer label|niimbot|thermal label printer)\b/i, query: "label printer", relevant: /\b(label printer|label maker|thermal printer|label scanner)\b/i },
   { pattern: /\b(sneakers|sneaker|sepatu sneakers|sepatu olahraga)\b/i, query: "sneakers", relevant: /\b(sneaker|sneakers|athletic shoe|running shoe)\b/i },
 
@@ -204,11 +205,21 @@ export const buildWikimediaCommonsQueries = (identity: ProductMediaSearchIdentit
     .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
     .map((part) => part.trim());
   if (explicitIdentifiers.length > 0) {
-    const terms = [...explicitIdentifiers, identity.variant?.trim(), matchedCategory?.query]
-      .filter((part): part is string => typeof part === "string" && part.length > 0);
-    const primaryQuery = terms.join(" ").slice(0, 200);
-    // Structured identifiers must stay bound to one precise query; category fallbacks could return unrelated products.
-    return [primaryQuery];
+    const modelAndSku = [identity.model, identity.sku]
+      .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+      .map((part) => part.trim());
+    const identifierQuery = explicitIdentifiers.join(" ");
+    const categoryQuery = [...explicitIdentifiers, identity.variant?.trim(), matchedCategory?.query]
+      .filter((part): part is string => typeof part === "string" && part.length > 0)
+      .join(" ");
+    // Search the strongest model/SKU token first, then progressively add brand
+    // and product-class context. Candidate acceptance still enforces every
+    // supplied identifier, so broader provider retrieval cannot weaken identity checks.
+    return [...new Set([
+      modelAndSku.join(" "),
+      identifierQuery,
+      categoryQuery
+    ].map((query) => query.trim().slice(0, 200)).filter(Boolean))].slice(0, 3);
   }
 
   const titleTerms = meaningfulWikimediaTitleTokens(source);
