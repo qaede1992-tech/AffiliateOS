@@ -83,7 +83,7 @@ test("Shopee catalog discovery never fetches the Shopee product page and saves l
 });
 
 
-test("ingests Shopee CDN media only when it has Shopee affiliate CSV provenance", async () => {
+test("Shopee CDN media is never automatically fetched, even with CSV provenance", async () => {
   const product = {
     id: "225b1671-ee54-4bcb-ac32-e2bc0198c123",
     name: "Rak Lipstick",
@@ -103,8 +103,6 @@ test("ingests Shopee CDN media only when it has Shopee affiliate CSV provenance"
     }
   } as unknown as Product;
 
-  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWZkAAAAASUVORK5CYII=", "base64");
-  let allowedHosts: readonly string[] | undefined;
   let fetchCalls = 0;
   const saved: ProductMediaAsset[] = [];
   const storage = {
@@ -122,29 +120,19 @@ test("ingests Shopee CDN media only when it has Shopee affiliate CSV provenance"
   const runner = new ProductMediaDiscoveryRunner(
     storage,
     assets,
-    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000, shopeePublicPageDiscoveryEnabled: true },
-    async (url, options) => {
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000, shopeePublicPageDiscoveryEnabled: false },
+    async (..._args: Parameters<typeof fetchPublicHttps>) => {
       fetchCalls += 1;
-      allowedHosts = options.allowedHosts;
-      return {
-        url,
-        status: 200,
-        headers: { "content-type": "image/png" },
-        bytes: png
-      };
-    },
-    undefined
+      throw new Error("Shopee-owned media and product pages must not be fetched");
+    }
   );
 
   const result = await runner.discover(product, true);
 
-  assert.equal(fetchCalls, 1);
-  assert.deepEqual(allowedHosts, ["susercontent.com", "shopeeusercontent.com"]);
-  assert.equal(result.stored.length, 1);
-  assert.equal(saved[0]?.sourceImportProvider, "shopee-affiliate-csv");
-  assert.equal(saved[0]?.sourceImportReference, "affiliate-feed-batch-2026-12-04");
-  assert.equal(saved[0]?.rightsStatus, "unverified");
-  assert.ok(result.skipped.some((item) => item.reason.includes("page fetch skipped because an explicit, provenance-attributed media URL is already available")));
+  assert.equal(fetchCalls, 0);
+  assert.equal(result.stored.length, 0);
+  assert.equal(saved.length, 0);
+  assert.ok(result.skipped.some((item) => item.reason.includes("Automated download of Shopee-hosted media is disabled")));
 });
 
 test("Shopee CDN media without matching CSV provenance is never fetched", async () => {
