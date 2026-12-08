@@ -229,7 +229,9 @@ export function ProductMediaCandidateReviewPanel() {
                 <div className="product-media-candidate-content">
                   <div className="product-media-candidate-title-row">
                     <h4>{candidate.title}</h4>
-                    <span className={candidate.identityScore >= 80 ? "candidate-score strong" : "candidate-score"}>{candidate.identityScore}/100</span>
+                    <span className={candidate.identityScore >= 80 ? "candidate-score strong" : "candidate-score"}>
+                      {candidate.provider === "external_public_listing" ? `Skor teks: ${candidate.identityScore}/100` : `${candidate.identityScore}/100`}
+                    </span>
                   </div>
                   <p className="candidate-meta">{candidate.provider.replaceAll("_", " ")} · {candidate.identityStatus === "strong_match" ? "Kecocokan kuat" : "Perlu review"}</p>
                   <p>{candidate.identityReasons.join(" · ") || "Tidak ada alasan tambahan dari proses pencarian."}</p>
