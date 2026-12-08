@@ -152,7 +152,7 @@ export const evaluateProductMediaIdentity = (
   const productNameScore = overlap(productNameTokens, actualTokens);
   if (titleScore > 0) reasons.push(`Kemiripan token identitas non-merek: ${Math.round(titleScore * 100)}%.`);
   if (productNameTokens.size > 0) {
-    reasons.push(`Kemiripan nama produk non-merek: ${Math.round(productNameScore * 100)}%.`);
+    reasons.push(`Kemiripan nama produk: ${Math.round(productNameScore * 100)}% (dihitung tanpa syarat kecocokan merek).`);
   }
   const score = Math.round(Math.min(1, titleScore * 0.8 + (identifierMatches ? 0.15 : 0) + (variantMatches && variant ? 0.05 : 0)) * 100);
 
