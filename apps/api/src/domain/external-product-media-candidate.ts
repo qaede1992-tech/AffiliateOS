@@ -129,9 +129,9 @@ export class ExternalProductMediaCandidateService {
       try {
         const segments = new URL(value).pathname.split("/").filter(Boolean);
         const productIndex = segments.indexOf("product");
-        if (productIndex >= 0 && /^\\d+$/.test(segments[productIndex + 1] ?? "")) return segments[productIndex + 1] ?? null;
-        const listingSegment = segments.find((segment) => /(?:-i|\\.i)\\.\\d+\\.\\d+/.test(segment));
-        return listingSegment?.match(/(?:-i|\\.i)\\.(\\d+)\\.\\d+/)?.[1] ?? null;
+        if (productIndex >= 0 && /^\d+$/.test(segments[productIndex + 1] ?? "")) return segments[productIndex + 1] ?? null;
+        const listingSegment = segments.find((segment) => /(?:-i|\.i)\.\d+\.\d+/.test(segment));
+        return listingSegment?.match(/(?:-i|\.i)\.(\d+)\.\d+/)?.[1] ?? null;
       } catch {
         return null;
       }
