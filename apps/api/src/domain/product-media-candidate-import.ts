@@ -1,7 +1,7 @@
 import type { AffiliateOffer, Product } from "@affiliateos/shared";
 import type { AutonomousDecisionAuditReader } from "./autonomous-decision-audit.js";
 import type { PreMediaEligibilityRepository } from "./pre-media-eligibility.js";
-import { MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRecord, type ProductMediaCandidateRepository } from "./product-media-candidate.js";
+import { MINIMUM_MANUAL_REVIEW_IDENTITY_SCORE, MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRecord, type ProductMediaCandidateRepository } from "./product-media-candidate.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository, ProductMediaIngestionService } from "./product-media-ingestion.js";
 import { hashProductMediaIdentitySnapshot, isProductMediaIdentitySnapshot } from "./product-media-identity-snapshot.js";
 
@@ -71,7 +71,7 @@ export class ProductMediaCandidateImportService {
     if (!candidate || candidate.productId !== productId) {
       throw new ProductMediaCandidateImportError("CANDIDATE_NOT_FOUND", "The media candidate was not found for this product.", 404);
     }
-    if (candidate.identityScore < MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE) {
+    if (candidate.identityScore < MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE && !(candidate.identityStatus === "review_required" && candidate.identityScore >= MINIMUM_MANUAL_REVIEW_IDENTITY_SCORE)) {
       throw new ProductMediaCandidateImportError("CANDIDATE_NOT_APPROVED", "The candidate does not meet the minimum product identity threshold.", 409);
     }
     if (candidate.reviewStatus !== "approved") {
