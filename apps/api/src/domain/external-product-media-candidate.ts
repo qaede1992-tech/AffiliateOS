@@ -109,7 +109,7 @@ export class ExternalProductMediaCandidateService {
     const modelId = sourceUrl.searchParams.get("display_model_id") ??
       sourceUrl.searchParams.get("model_id") ??
       nestedModelId;
-    const sourceMetadata = { marketplace: "shopee" as const, sellerId, itemId, modelId: modelId && /^\\d+$/.test(modelId) ? modelId : null, galleryIndex: input.galleryIndex ?? null };
+    const sourceMetadata = { marketplace: "shopee" as const, sellerId, itemId, modelId: modelId && /^\d+$/.test(modelId) ? modelId : null, galleryIndex: input.galleryIndex ?? null };
 
     const title = input.title.trim().slice(0, 500);
     if (!title) throw new ExternalProductMediaCandidateError("INVALID_SOURCE_URL", "A source listing title is required.", 400);
