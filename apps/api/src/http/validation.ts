@@ -60,7 +60,8 @@ export const externalProductMediaCandidateSchema = z.object({
   mediaUrl: externalMediaCandidateUrl,
   landingPageUrl: externalMediaCandidateUrl,
   title: nonEmptyText.max(500),
-  sourcePublisher: nonEmptyText.max(255).optional()
+  sourcePublisher: nonEmptyText.max(255).optional(),
+  galleryIndex: z.number().int().min(0).max(100).optional()
 });
 
 export const productMediaCandidateListQuerySchema = z.object({ status: z.enum(["pending", "approved", "rejected"]).optional() });
