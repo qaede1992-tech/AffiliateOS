@@ -1751,17 +1751,24 @@ test("Shopee external media candidate intake is visible in the admin pending rev
   });
 
   try {
-    const registered = await services.externalProductMediaCandidateIntake.register(productId, {
-      mediaKind: "image",
-      mediaUrl: "https://down-id.img.susercontent.com/file/public-image",
-      landingPageUrl: "https://shopee.co.id/GSM-Crisper-Tray-i.1087682735.29266113579",
-      title: "GSM Crisper Tray Cooper Carbon Steel Ceramic",
-      sourcePublisher: "Shopee",
-      galleryIndex: 0
+    const registration = await app.inject({
+      method: "POST",
+      url: `/api/v1/products/${productId}/media-candidates/external`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        mediaKind: "image",
+        mediaUrl: "https://down-id.img.susercontent.com/file/public-image",
+        landingPageUrl: "https://shopee.co.id/GSM-Crisper-Tray-i.1087682735.29266113579",
+        title: "GSM Crisper Tray Cooper Carbon Steel Ceramic",
+        sourcePublisher: "Shopee",
+        galleryIndex: 0
+      }
     });
-    assert.equal(registered.candidate.reviewStatus, "pending");
-    assert.equal(registered.candidate.identityStatus, "review_required");
-    assert.equal(registered.candidate.rightsStatus, "unverified");
+    assert.equal(registration.statusCode, 201, registration.body);
+    const registered = registration.json();
+    assert.equal(registered.reviewStatus, "pending");
+    assert.equal(registered.identityStatus, "review_required");
+    assert.equal(registered.rightsStatus, "unverified");
 
     const response = await app.inject({
       method: "GET",
