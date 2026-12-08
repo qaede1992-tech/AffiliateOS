@@ -552,7 +552,7 @@ export class ProductMediaDiscoveryRunner {
                       mediaKind: candidate.kind,
                       mediaUrl: candidate.url,
                       landingPageUrl: page.url,
-                      title: product.name,
+                      title: candidate.title ?? "Judul sumber tidak tersedia",
                       sourcePublisher: "Shopee",
                       galleryIndex
                     });
