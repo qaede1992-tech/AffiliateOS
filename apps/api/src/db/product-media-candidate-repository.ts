@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, or, sql } from "drizzle-orm";
 import { buildProductMediaIdentitySnapshot, hashProductMediaIdentitySnapshot } from "../domain/product-media-identity-snapshot.js";
 import type { ProductMediaIdentitySnapshot } from "../domain/product-media-identity-snapshot.js";
 import { MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRecord, type ProductMediaCandidateRepository, type ProductMediaCandidateReviewAudit, type ProductMediaCandidateReviewCommand } from "../domain/product-media-candidate.js";
@@ -75,7 +75,7 @@ export class DrizzleProductMediaCandidateRepository implements ProductMediaCandi
   async listPendingByProduct(productId: string, limit = 20): Promise<ProductMediaCandidateRecord[]> {
     const boundedLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
     const rows = await this.db.select().from(productMediaCandidates)
-      .where(and(eq(productMediaCandidates.productId, productId), eq(productMediaCandidates.reviewStatus, "pending"), gte(productMediaCandidates.identityScore, MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE)))
+      .where(and(eq(productMediaCandidates.productId, productId), eq(productMediaCandidates.reviewStatus, "pending"), or(gte(productMediaCandidates.identityScore, MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE), eq(productMediaCandidates.identityStatus, "review_required"))))
       .orderBy(desc(productMediaCandidates.createdAt)).limit(boundedLimit);
     return rows.map(toCandidate);
   }
@@ -88,7 +88,7 @@ export class DrizzleProductMediaCandidateRepository implements ProductMediaCandi
     const boundedLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
     const rows = await this.db.select().from(productMediaCandidates)
       .where(status === "pending"
-        ? and(eq(productMediaCandidates.productId, productId), eq(productMediaCandidates.reviewStatus, status), gte(productMediaCandidates.identityScore, MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE))
+        ? and(eq(productMediaCandidates.productId, productId), eq(productMediaCandidates.reviewStatus, status), or(gte(productMediaCandidates.identityScore, MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE), eq(productMediaCandidates.identityStatus, "review_required")))
         : and(eq(productMediaCandidates.productId, productId), eq(productMediaCandidates.reviewStatus, status)))
       .orderBy(desc(productMediaCandidates.createdAt)).limit(boundedLimit);
     return rows.map(toCandidate);
