@@ -65,7 +65,15 @@ test("accepts a same-seller related Shopee listing only as a manual-review lead"
   assert.ok(result.candidate.identityReasons.some((reason) => reason.includes("Kemiripan visual 50–70%")));
 });
 
-test("extracts seller provenance from both Shopee product path and listing slug formats", async () => {\n  const { service } = makeService();\n  const pathResult = await service.register(product.id, { ...input, landingPageUrl: "https://shopee.co.id/product/1087682735/29266113579" });\n  assert.ok(pathResult.candidate.identityReasons.some((reason) => reason.includes("Seller ID sumber sama dengan seller produk")));\n  const slugResult = await service.register(product.id, input);\n  assert.ok(slugResult.candidate.identityReasons.some((reason) => reason.includes("Seller ID sumber sama dengan seller produk")));\n});\n\ntest("extracts Shopee model id from the source URL without treating it as target item identity", async () => {
+test("extracts seller provenance from both Shopee product path and listing slug formats", async () => {
+  const { service } = makeService();
+  const pathResult = await service.register(product.id, { ...input, landingPageUrl: "https://shopee.co.id/product/1087682735/29266113579" });
+  assert.ok(pathResult.candidate.identityReasons.some((reason) => reason.includes("Seller ID sumber sama dengan seller produk")));
+  const slugResult = await service.register(product.id, input);
+  assert.ok(slugResult.candidate.identityReasons.some((reason) => reason.includes("Seller ID sumber sama dengan seller produk")));
+});
+
+test("extracts Shopee model id from the source URL without treating it as target item identity", async () => {
   const { service } = makeService();
   const result = await service.register(product.id, { ...input, landingPageUrl: "https://shopee.co.id/item-i.1087682735.29266113579?extraParams=%7B%22display_model_id%22%3A431535459369%7D" });
   assert.deepEqual(result.candidate.sourceMetadata, { marketplace: "shopee", sellerId: "1087682735", itemId: "29266113579", modelId: "431535459369", galleryIndex: 2 });
