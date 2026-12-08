@@ -75,7 +75,7 @@ test("public Shopee page media is registered for manual review without downloadi
     mediaKind: "image",
     mediaUrl: "https://down-id.img.susercontent.com/file/gallery-1.jpg",
     landingPageUrl: product.productUrl,
-    title: product.name,
+    title: "Judul sumber tidak tersedia",
     sourcePublisher: "Shopee",
     galleryIndex: 0
   });
@@ -608,7 +608,7 @@ test("public Shopee listing HTML flows through the parser and real intake servic
     { async findById(id: string) { return id === product.id ? product : undefined; } },
     candidateRepository
   );
-  const html = '<html><head><meta property="og:image" content="https://down-id.img.susercontent.com/file/gallery-1.jpg"></head></html>';
+  const html = '<html><head><meta property="og:title" content="Rak Lipstick Toko Contoh"><meta property="og:image" content="https://down-id.img.susercontent.com/file/gallery-1.jpg"></head></html>';
   let fetchCalls = 0;
   const runner = new ProductMediaDiscoveryRunner(
     { bucketName: "affiliate-media" } as ProductMediaStorageClient,
@@ -646,6 +646,7 @@ test("public Shopee listing HTML flows through the parser and real intake servic
   assert.equal(candidate.rightsStatus, "unverified");
   assert.equal(candidate.landingPageUrl, product.productUrl);
   assert.equal(candidate.imageUrl, "https://down-id.img.susercontent.com/file/gallery-1.jpg");
+  assert.equal(candidate.title, "Rak Lipstick Toko Contoh");
   assert.deepEqual(candidate.sourceMetadata, {
     marketplace: "shopee",
     sellerId: "123",
