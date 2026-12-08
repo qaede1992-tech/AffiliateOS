@@ -382,7 +382,11 @@ export async function searchWikimediaCommonsProductMedia(
         const targetCandidates = mediaKind === "video" ? videoCandidates : imageCandidates;
         targetCandidates.set(landingPageUrl, candidate);
         }
+        // Preserve the existing category-fallback behavior: once a category
+        // yields candidates, do not spend requests on lower-priority categories.
+        if (options.stopAfterFirstNonEmpty && imageCandidates.size + videoCandidates.size > 0) break;
       }
+      if (options.stopAfterFirstNonEmpty && imageCandidates.size + videoCandidates.size > 0) break;
     }
     const sortByIdentity = (items: Map<string, ProductMediaCatalogCandidate>) =>
       [...items.values()].sort((left, right) => right.identityScore - left.identityScore);
