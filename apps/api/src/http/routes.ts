@@ -713,7 +713,7 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
         candidateId: result.candidate.id,
         provider: result.candidate.provider,
         mediaKind: result.candidate.mediaKind,
-        identityScore: result.candidate.identityScore,
+        identityScore: String(result.candidate.identityScore),
         rightsStatus: result.candidate.rightsStatus
       });
       return reply.status(result.created ? 201 : 200).send(result.candidate);
