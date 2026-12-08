@@ -105,8 +105,7 @@ export class ExternalProductMediaCandidateService {
     };
     const productSellerId = extractSellerId(product.productUrl);
     const sourceSellerId = extractSellerId(landingPageUrl);
-    const sameSellerReviewLead = match.status === "rejected" &&
-      productSellerId !== null &&
+    const sameSellerReviewLead = productSellerId !== null &&
       sourceSellerId !== null &&
       productSellerId === sourceSellerId &&
       match.score >= 40;
@@ -116,7 +115,10 @@ export class ExternalProductMediaCandidateService {
 
     const identityStatus = match.status === "rejected" ? "review_required" as const : match.status;
     const identityScore = sameSellerReviewLead ? Math.max(match.score, 40) : match.score;
-    const identityReasons = sameSellerReviewLead
+    const sameSellerEvidence = productSellerId !== null &&
+      sourceSellerId !== null &&
+      productSellerId === sourceSellerId;
+    const identityReasons = sameSellerEvidence
       ? [...match.reasons, "Seller ID listing sumber sama dengan seller produk, tetapi item ID berbeda atau identitas SKU belum terbukti. Didaftarkan hanya untuk pemeriksaan manual."]
       : match.reasons;
 
