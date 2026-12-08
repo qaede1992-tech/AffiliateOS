@@ -1,0 +1,129 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { Product } from "@affiliateos/shared";
+import { evaluateProductMediaIdentity } from "./product-media-catalog-search.js";
+import { MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRecord, type ProductMediaCandidateRepository } from "./product-media-candidate.js";
+
+export class ExternalProductMediaCandidateError extends Error {
+  constructor(
+    readonly code: "PRODUCT_NOT_FOUND" | "PRODUCT_INACTIVE" | "NOT_SHOPEE_PRODUCT" | "INVALID_SOURCE_URL" | "IDENTITY_NOT_MATCHED",
+    message: string,
+    readonly statusCode: number
+  ) {
+    super(message);
+    this.name = "ExternalProductMediaCandidateError";
+  }
+}
+
+export interface ExternalProductMediaCandidateInput {
+  mediaKind: "image" | "video";
+  mediaUrl: string;
+  landingPageUrl: string;
+  title: string;
+  sourcePublisher?: string;
+}
+
+const safePublicHttpsUrl = (value: string): string | undefined => {
+  if (value.length > 2048) return undefined;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/\.$/, "");
+    if (url.protocol !== "https:" || url.username || url.password ||
+        !host.includes(".") || host === "localhost" ||
+        /^(?:127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host) ||
+        /^172\.(?:1[6-9]|2\d|3[01])\./.test(host) ||
+        host.endsWith(".local") || host.endsWith(".internal") ||
+        host.endsWith(".test") || host.endsWith(".invalid") ||
+        host.endsWith(".example") || host.endsWith(".localhost")) return undefined;
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+};
+
+const isShopeeUrl = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/\.$/, "");
+    return url.protocol === "https:" && !url.username && !url.password &&
+      (host === "shopee.co.id" || host.endsWith(".shopee.co.id") ||
+       host === "shopee.com" || host.endsWith(".shopee.com"));
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Adds a public external listing as a review lead only. It never fetches media,
+ * verifies rights, or creates a publishable asset.
+ */
+export class ExternalProductMediaCandidateService {
+  constructor(
+    private readonly products: { findById(id: string): Promise<Product | undefined> },
+    private readonly candidates: ProductMediaCandidateRepository,
+    private readonly now: () => Date = () => new Date()
+  ) {}
+
+  async register(productId: string, input: ExternalProductMediaCandidateInput): Promise<{ candidate: ProductMediaCandidateRecord; created: boolean }> {
+    const product = await this.products.findById(productId);
+    if (!product) throw new ExternalProductMediaCandidateError("PRODUCT_NOT_FOUND", "Product was not found.", 404);
+    if (product.status !== "active") throw new ExternalProductMediaCandidateError("PRODUCT_INACTIVE", "Only active products can receive media candidates.", 409);
+    if (!isShopeeUrl(product.productUrl)) throw new ExternalProductMediaCandidateError("NOT_SHOPEE_PRODUCT", "External listing intake is limited to Shopee products.", 400);
+
+    const mediaUrl = safePublicHttpsUrl(input.mediaUrl);
+    const landingPageUrl = safePublicHttpsUrl(input.landingPageUrl);
+    if (!mediaUrl || !landingPageUrl || !isShopeeUrl(landingPageUrl)) {
+      throw new ExternalProductMediaCandidateError("INVALID_SOURCE_URL", "Media and source URLs must be public HTTPS URLs, and the source page must be a public Shopee listing.", 400);
+    }
+
+    const title = input.title.trim().slice(0, 500);
+    if (!title) throw new ExternalProductMediaCandidateError("INVALID_SOURCE_URL", "A source listing title is required.", 400);
+    const identity = product.discoverySignals?.productIdentity;
+    const match = evaluateProductMediaIdentity({
+      name: product.name,
+      category: product.category,
+      brand: identity?.brand,
+      model: identity?.model,
+      sku: identity?.sku,
+      variant: identity?.variant
+    }, title);
+    if (match.status === "rejected" || match.score < MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE) {
+      throw new ExternalProductMediaCandidateError("IDENTITY_NOT_MATCHED", "The source title does not meet the minimum product-identity threshold; no candidate was stored.", 422);
+    }
+
+    const now = this.now().toISOString();
+    const candidateId = randomUUID();
+    const candidateHash = createHash("sha256")
+      .update(input.mediaKind + "|" + landingPageUrl + "|" + mediaUrl)
+      .digest("hex");
+    const record: ProductMediaCandidateRecord = {
+      id: candidateId,
+      productId,
+      provider: "external_public_listing",
+      candidateHash,
+      query: "external-public-listing",
+      title,
+      mediaKind: input.mediaKind,
+      imageUrl: input.mediaKind === "image" ? mediaUrl : null,
+      videoUrl: input.mediaKind === "video" ? mediaUrl : null,
+      landingPageUrl,
+      creator: null,
+      creatorUrl: null,
+      license: null,
+      licenseVersion: null,
+      licenseUrl: null,
+      sourcePublisher: input.sourcePublisher?.trim().slice(0, 255) || null,
+      identityScore: match.score,
+      identityStatus: match.status,
+      identityReasons: [...match.reasons, "Kandidat berasal dari pendaftaran sumber publik eksternal; kecocokan dan hak penggunaan tetap memerlukan pemeriksaan admin."],
+      reviewStatus: "pending",
+      rightsStatus: "unverified",
+      reviewedBy: null,
+      reviewedAt: null,
+      reviewReason: null,
+      createdAt: now,
+      updatedAt: now
+    };
+    const saved = await this.candidates.saveMany([record]);
+    return { candidate: saved[0] ?? record, created: saved.length > 0 };
+  }
+}

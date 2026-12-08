@@ -22,7 +22,8 @@ export type AuditEvent =
   | "product_ai_abstract_illustration_generated"
   | "illustrative_product_video_asset_generated"
   | "shopee_product_media_discovery_completed"
-  | "pre_media_eligibility_refreshed";
+  | "pre_media_eligibility_refreshed"
+  | "external_product_media_candidate_registered";
 
 export function auditSecurityEvent(
   log: FastifyBaseLogger,
