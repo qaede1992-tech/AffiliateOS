@@ -93,7 +93,7 @@ const overlap = (expected: Set<string>, actual: Set<string>): number => {
 /** Builds a bounded, descriptive query without embedding marketplace URLs. */
 export const buildProductMediaSearchQuery = (identity: ProductMediaSearchIdentity): string => {
   const brandTokens = terms(identity.brand ?? "");
-  const nameWithoutBrand = identity.name.split(/\\s+/)
+  const nameWithoutBrand = identity.name.split(/\s+/)
     .filter((part) => !brandTokens.has(normalize(part)))
     .join(" ");
   const parts = [nameWithoutBrand, identity.model, identity.sku, identity.variant, identity.category]
