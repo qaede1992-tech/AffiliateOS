@@ -92,11 +92,7 @@ const overlap = (expected: Set<string>, actual: Set<string>): number => {
 
 /** Builds a bounded, descriptive query without embedding marketplace URLs. */
 export const buildProductMediaSearchQuery = (identity: ProductMediaSearchIdentity): string => {
-  const brandTokens = terms(identity.brand ?? "");
-  const nameWithoutBrand = identity.name.split(/\s+/)
-    .filter((part) => !brandTokens.has(normalize(part)))
-    .join(" ");
-  const parts = [nameWithoutBrand, identity.model, identity.sku, identity.variant, identity.category]
+  const parts = [identity.brand, identity.name, identity.model, identity.sku, identity.variant, identity.category]
     .filter((part): part is string => typeof part === "string" && part.trim().length > 0);
   return [...new Set(parts.map((part) => part.trim()))].join(" ").slice(0, 200);
 };
@@ -195,7 +191,8 @@ export const evaluateProductMediaIdentity = (
     };
   }
 
-  if (!identifierMatches && titleScore >= 0.4 && productNameScore >= 0.4) {
+  const sharedProductTokens = [...productNameTokens].filter((token) => actualTokens.has(token));
+  if (!identifierMatches && titleScore >= 0.4 && productNameScore >= 0.4 && sharedProductTokens.length >= 2) {
     return {
       score: Math.max(score, Math.round(titleScore * 100)),
       status: "review_required",
