@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { Product } from "@affiliateos/shared";
+import type { ProductMediaCandidateRecord, ProductMediaCandidateRepository } from "../src/domain/product-media-candidate.js";
+import { ExternalProductMediaCandidateError, ExternalProductMediaCandidateService } from "../src/domain/external-product-media-candidate.js";
+
+const product = {
+  id: "33333333-3333-4333-8333-333333333333",
+  status: "active",
+  name: "GSM Crisper Tray Cooper Carbon Steel Ceramic",
+  category: "Kitchen",
+  productUrl: "https://shopee.co.id/product/1087682735/23059146337",
+  discoverySignals: { productIdentity: { brand: "GSM" } }
+} as unknown as Product;
+
+const input = {
+  mediaKind: "image" as const,
+  mediaUrl: "https://down-id.img.susercontent.com/file/public-image",
+  landingPageUrl: "https://shopee.co.id/GSM-Crisper-Tray-i.1087682735.29266113579",
+  title: "GSM Crisper Tray Cooper Carbon Steel Ceramic"
+};
+
+function makeService(options: { product?: Product; save?: (records: ProductMediaCandidateRecord[]) => Promise<ProductMediaCandidateRecord[]> } = {}) {
+  let saved: ProductMediaCandidateRecord[] = [];
+  const repository = {
+    async saveMany(records: ProductMediaCandidateRecord[]) {
+      saved = records;
+      return options.save ? options.save(records) : records;
+    }
+  } as ProductMediaCandidateRepository;
+  const service = new ExternalProductMediaCandidateService(
+    { async findById() { return options.product ?? product; } },
+    repository,
+    () => new Date("2026-12-08T00:00:00.000Z")
+  );
+  return { service, saved: () => saved };
+}
+
+test("registers an external Shopee listing as a pending unverified candidate without fetching media", async () => {
+  const { service, saved } = makeService();
+  const result = await service.register(product.id, input);
+  assert.equal(saved().length, 1);
+  assert.equal(result.candidate.provider, "external_public_listing");
+  assert.equal(result.candidate.reviewStatus, "pending");
+  assert.equal(result.candidate.rightsStatus, "unverified");
+  assert.equal(result.candidate.mediaKind, "image");
+  assert.equal(result.candidate.videoUrl, null);
+  assert.equal(result.candidate.identityStatus === "rejected", false);
+});
+
+test("rejects unrelated listing titles before persisting a candidate", async () => {
+  const { service, saved } = makeService();
+  await assert.rejects(
+    () => service.register(product.id, { ...input, title: "Wireless Bluetooth Earbuds" }),
+    (error: unknown) => error instanceof ExternalProductMediaCandidateError && error.code === "IDENTITY_NOT_MATCHED"
+  );
+  assert.equal(saved().length, 0);
+});
+
+test("rejects non-Shopee landing pages and non-public media URLs", async () => {
+  const { service, saved } = makeService();
+  await assert.rejects(
+    () => service.register(product.id, { ...input, landingPageUrl: "https://example.com/item" }),
+    (error: unknown) => error instanceof ExternalProductMediaCandidateError && error.code === "INVALID_SOURCE_URL"
+  );
+  await assert.rejects(
+    () => service.register(product.id, { ...input, mediaUrl: "https://127.0.0.1/private" }),
+    (error: unknown) => error instanceof ExternalProductMediaCandidateError && error.code === "INVALID_SOURCE_URL"
+  );
+  assert.equal(saved().length, 0);
+});
+
+test("does not accept an inactive product or a non-Shopee product", async () => {
+  const inactive = makeService({ product: { ...product, status: "inactive" } as Product });
+  await assert.rejects(() => inactive.service.register(product.id, input),
+    (error: unknown) => error instanceof ExternalProductMediaCandidateError && error.code === "PRODUCT_INACTIVE");
+  const other = makeService({ product: { ...product, productUrl: "https://example.com/item" } as Product });
+  await assert.rejects(() => other.service.register(product.id, input),
+    (error: unknown) => error instanceof ExternalProductMediaCandidateError && error.code === "NOT_SHOPEE_PRODUCT");
+});
