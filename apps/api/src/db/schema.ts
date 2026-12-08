@@ -177,6 +177,7 @@ export const productMediaCandidates = pgTable("product_media_candidates", {
   imageUrl: varchar("image_url", { length: 2048 }),
   videoUrl: varchar("video_url", { length: 2048 }),
   landingPageUrl: varchar("landing_page_url", { length: 2048 }).notNull(),
+  sourceMetadata: jsonb("source_metadata").$type<{ marketplace: "shopee"; sellerId: string | null; itemId: string | null; modelId: string | null; galleryIndex: number | null }>(),
   creator: varchar("creator", { length: 500 }),
   creatorUrl: varchar("creator_url", { length: 2048 }),
   license: varchar("license", { length: 40 }),
