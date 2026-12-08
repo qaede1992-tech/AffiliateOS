@@ -16,6 +16,7 @@ export interface ProductMediaCandidateRecord {
   imageUrl: string | null;
   videoUrl: string | null;
   landingPageUrl: string;
+  sourceMetadata?: { marketplace: "shopee"; sellerId: string | null; itemId: string | null; modelId: string | null; galleryIndex: number | null } | null;
   creator: string | null;
   creatorUrl: string | null;
   license: string | null;
