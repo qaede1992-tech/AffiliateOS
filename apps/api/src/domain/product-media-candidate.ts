@@ -1,5 +1,7 @@
 /** Candidates below this score are category-only leads, not reviewable product media. */
 export const MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE = 50;
+/** Lower bound for explicitly admin-reviewed identity leads; never an automatic match. */
+export const MINIMUM_MANUAL_REVIEW_IDENTITY_SCORE = 40;
 
 import type { ProductMediaIdentitySnapshot } from "./product-media-identity-snapshot.js";
 
