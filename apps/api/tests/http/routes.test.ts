@@ -1711,3 +1711,73 @@ test("POST /api/v1/products/:productId/media-upload requires operator authorizat
     await app.close();
   }
 });
+
+
+test("Shopee external media candidate intake is visible in the admin pending review queue", async () => {
+  const { createInMemoryServices } = await import("../../src/domain/container.js");
+  const { ExternalProductMediaCandidateService } = await import("../../src/domain/external-product-media-candidate.js");
+  const services = createInMemoryServices();
+  const productId = "33333333-3333-4333-8333-333333333333";
+  const product = {
+    id: productId,
+    status: "active",
+    name: "GSM Crisper Tray Cooper Carbon Steel Ceramic",
+    category: "Kitchen",
+    productUrl: "https://shopee.co.id/product/1087682735/23059146337",
+    discoverySignals: { productIdentity: { brand: "GSM" } }
+  };
+  const persisted = new Map<string, any>();
+  const candidateRepository = {
+    async saveMany(records: any[]) {
+      for (const record of records) {
+        const key = [record.productId, record.provider, record.candidateHash].join(":");
+        const existing = persisted.get(key);
+        persisted.set(key, existing ? { ...existing, ...record, id: existing.id } : record);
+      }
+      return records.map((record) => persisted.get([record.productId, record.provider, record.candidateHash].join(":")));
+    },
+    async listPendingByProduct(id: string) {
+      return [...persisted.values()].filter((candidate) => candidate.productId === id && candidate.reviewStatus === "pending");
+    }
+  };
+  services.externalProductMediaCandidateIntake = new ExternalProductMediaCandidateService(
+    { async findById(id: string) { return id === productId ? product as never : undefined; } },
+    candidateRepository as never
+  );
+  services.productMediaCandidates = candidateRepository as never;
+  const token = "shopee-media-review-admin-token-1234";
+  const app = createApp(services, {
+    auth: { enabled: true, token, operatorId: "admin-review-test", role: "admin" }
+  });
+
+  try {
+    const registered = await services.externalProductMediaCandidateIntake.register(productId, {
+      mediaKind: "image",
+      mediaUrl: "https://down-id.img.susercontent.com/file/public-image",
+      landingPageUrl: "https://shopee.co.id/GSM-Crisper-Tray-i.1087682735.29266113579",
+      title: "GSM Crisper Tray Cooper Carbon Steel Ceramic",
+      sourcePublisher: "Shopee",
+      galleryIndex: 0
+    });
+    assert.equal(registered.candidate.reviewStatus, "pending");
+    assert.equal(registered.candidate.identityStatus, "review_required");
+    assert.equal(registered.candidate.rightsStatus, "unverified");
+
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/products/${productId}/media-candidates?status=pending`,
+      headers: { authorization: `Bearer ${token}` }
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    const queue = response.json().data;
+    assert.equal(queue.length, 1);
+    assert.equal(queue[0].provider, "external_public_listing");
+    assert.equal(queue[0].landingPageUrl, "https://shopee.co.id/GSM-Crisper-Tray-i.1087682735.29266113579");
+    assert.equal(queue[0].imageUrl, "https://down-id.img.susercontent.com/file/public-image");
+    assert.equal(queue[0].sourceMetadata.galleryIndex, 0);
+    assert.equal(queue[0].rightsStatus, "unverified");
+    assert.equal(queue[0].reviewStatus, "pending");
+  } finally {
+    await app.close();
+  }
+});
