@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, or, sql } from "drizzle-orm";
 import { buildProductMediaIdentitySnapshot, hashProductMediaIdentitySnapshot } from "../domain/product-media-identity-snapshot.js";
 import type { ProductMediaIdentitySnapshot } from "../domain/product-media-identity-snapshot.js";
-import { MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRecord, type ProductMediaCandidateRepository, type ProductMediaCandidateReviewAudit, type ProductMediaCandidateReviewCommand } from "../domain/product-media-candidate.js";
+import { MINIMUM_MANUAL_REVIEW_IDENTITY_SCORE, MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRecord, type ProductMediaCandidateRepository, type ProductMediaCandidateReviewAudit, type ProductMediaCandidateReviewCommand } from "../domain/product-media-candidate.js";
 import { products, productMediaCandidates, productMediaCandidateReviewAudits } from "./schema.js";
 
 type DatabaseExecutor = any;
@@ -75,7 +75,7 @@ export class DrizzleProductMediaCandidateRepository implements ProductMediaCandi
   async listPendingByProduct(productId: string, limit = 20): Promise<ProductMediaCandidateRecord[]> {
     const boundedLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
     const rows = await this.db.select().from(productMediaCandidates)
-      .where(and(eq(productMediaCandidates.productId, productId), eq(productMediaCandidates.reviewStatus, "pending"), or(gte(productMediaCandidates.identityScore, MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE), eq(productMediaCandidates.identityStatus, "review_required"))))
+      .where(and(eq(productMediaCandidates.productId, productId), eq(productMediaCandidates.reviewStatus, "pending"), or(gte(productMediaCandidates.identityScore, MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE), and(eq(productMediaCandidates.identityStatus, "review_required"), gte(productMediaCandidates.identityScore, MINIMUM_MANUAL_REVIEW_IDENTITY_SCORE)))))
       .orderBy(desc(productMediaCandidates.createdAt)).limit(boundedLimit);
     return rows.map(toCandidate);
   }
@@ -88,7 +88,7 @@ export class DrizzleProductMediaCandidateRepository implements ProductMediaCandi
     const boundedLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
     const rows = await this.db.select().from(productMediaCandidates)
       .where(status === "pending"
-        ? and(eq(productMediaCandidates.productId, productId), eq(productMediaCandidates.reviewStatus, status), or(gte(productMediaCandidates.identityScore, MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE), eq(productMediaCandidates.identityStatus, "review_required")))
+        ? and(eq(productMediaCandidates.productId, productId), eq(productMediaCandidates.reviewStatus, status), or(gte(productMediaCandidates.identityScore, MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE), and(eq(productMediaCandidates.identityStatus, "review_required"), gte(productMediaCandidates.identityScore, MINIMUM_MANUAL_REVIEW_IDENTITY_SCORE))))
         : and(eq(productMediaCandidates.productId, productId), eq(productMediaCandidates.reviewStatus, status)))
       .orderBy(desc(productMediaCandidates.createdAt)).limit(boundedLimit);
     return rows.map(toCandidate);
@@ -108,7 +108,7 @@ export class DrizzleProductMediaCandidateRepository implements ProductMediaCandi
       )).limit(1).for("update");
       const existing = rows[0];
       if (!existing) return undefined;
-      if (command.status === "approved" && existing.identityScore < MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE) return undefined;
+      if (command.status === "approved" && existing.identityScore < MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE && !(existing.identityStatus === "review_required" && existing.identityScore >= MINIMUM_MANUAL_REVIEW_IDENTITY_SCORE)) return undefined;
       const reviewedAt = new Date().toISOString();
       const nextStatus = command.status;
       let productIdentitySnapshot: ProductMediaIdentitySnapshot | null = null;
