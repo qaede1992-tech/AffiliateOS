@@ -48,6 +48,21 @@ test("registers an external Shopee listing as a pending unverified candidate wit
   assert.equal(result.candidate.identityStatus === "rejected", false);
 });
 
+test("accepts a same-seller related Shopee listing only as a manual-review lead", async () => {
+  const { service, saved } = makeService();
+  const result = await service.register(product.id, {
+    ...input,
+    landingPageUrl: "https://shopee.co.id/GSM-Peniris-Minyak-Cooper-Crisper-Tray-i.1087682735.29266113579",
+    title: "GSM Peniris Minyak Cooper Crisper Tray Fika / Peniris makanan Gorengan"
+  });
+  assert.equal(saved().length, 1);
+  assert.equal(result.candidate.identityStatus, "review_required");
+  assert.equal(result.candidate.reviewStatus, "pending");
+  assert.equal(result.candidate.rightsStatus, "unverified");
+  assert.ok(result.candidate.identityReasons.some((reason) => reason.includes("seller ID") || reason.includes("Seller ID")));
+  assert.ok(result.candidate.identityReasons.some((reason) => reason.includes("item ID berbeda")));
+});
+
 test("rejects unrelated listing titles before persisting a candidate", async () => {
   const { service, saved } = makeService();
   await assert.rejects(

@@ -86,9 +86,39 @@ export class ExternalProductMediaCandidateService {
       sku: identity?.sku,
       variant: identity?.variant
     }, title);
-    if (match.status === "rejected" || match.score < MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE) {
+    // A matching seller is useful provenance, but never proves that two
+    // listings are the same SKU. Permit a narrowly bounded same-seller lead
+    // into the existing human-review queue when the title has some overlap.
+    // This exception cannot create an asset or bypass rights review.
+    const extractSellerId = (value: string): string | null => {
+      try {
+        const segments = new URL(value).pathname.split("/").filter(Boolean);
+        const productIndex = segments.indexOf("product");
+        if (productIndex >= 0 && Number.isSafeInteger(Number(segments[productIndex + 1])) && (segments[productIndex + 1] ?? "").length > 0) {
+          return segments[productIndex + 1] ?? null;
+        }
+        const listingSegment = segments.find((segment) => /(?:-i|\.i)\.\d+\.\d+/.test(segment));
+        return listingSegment?.match(/(?:-i|\.i)\.(\d+)\.\d+/)?.[1] ?? null;
+      } catch {
+        return null;
+      }
+    };
+    const productSellerId = extractSellerId(product.productUrl);
+    const sourceSellerId = extractSellerId(landingPageUrl);
+    const sameSellerReviewLead = match.status === "rejected" &&
+      productSellerId !== null &&
+      sourceSellerId !== null &&
+      productSellerId === sourceSellerId &&
+      match.score >= 40;
+    if ((match.status === "rejected" || match.score < MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE) && !sameSellerReviewLead) {
       throw new ExternalProductMediaCandidateError("IDENTITY_NOT_MATCHED", "The source title does not meet the minimum product-identity threshold; no candidate was stored.", 422);
     }
+
+    const identityStatus = match.status === "rejected" ? "review_required" as const : match.status;
+    const identityScore = sameSellerReviewLead ? Math.max(match.score, 40) : match.score;
+    const identityReasons = sameSellerReviewLead
+      ? [...match.reasons, "Seller ID listing sumber sama dengan seller produk, tetapi item ID berbeda atau identitas SKU belum terbukti. Didaftarkan hanya untuk pemeriksaan manual."]
+      : match.reasons;
 
     const now = this.now().toISOString();
     const candidateId = randomUUID();
@@ -112,9 +142,9 @@ export class ExternalProductMediaCandidateService {
       licenseVersion: null,
       licenseUrl: null,
       sourcePublisher: input.sourcePublisher?.trim().slice(0, 255) || null,
-      identityScore: match.score,
-      identityStatus: match.status,
-      identityReasons: [...match.reasons, "Kandidat berasal dari pendaftaran sumber publik eksternal; kecocokan dan hak penggunaan tetap memerlukan pemeriksaan admin."],
+      identityScore,
+      identityStatus,
+      identityReasons: [...identityReasons, "Kandidat berasal dari pendaftaran sumber publik eksternal; kecocokan dan hak penggunaan tetap memerlukan pemeriksaan admin."],
       reviewStatus: "pending",
       rightsStatus: "unverified",
       reviewedBy: null,
