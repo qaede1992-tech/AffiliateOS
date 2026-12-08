@@ -285,7 +285,7 @@ test("Wikimedia tries bounded category fallbacks until a lipstick organizer cand
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
     const query = url.searchParams.get("gsrsearch") ?? "";
     wikimediaQueries.push(query);
-    if (wikimediaQueries.length < 3) {
+    if (!query.includes("lipstick storage rack") || query.includes("filetype:video")) {
       return new Response(JSON.stringify({ query: { pages: [] } }), {
         status: 200,
         headers: { "content-type": "application/json" }
@@ -338,10 +338,16 @@ test("Wikimedia tries bounded category fallbacks until a lipstick organizer cand
     );
 
     const result = await runner.discover(product, true);
-    assert.equal(wikimediaQueries.length, 3);
+    assert.equal(wikimediaQueries.length, 6);
     assert.ok(wikimediaQueries[0]?.includes("top006"));
-    assert.equal(wikimediaQueries[1], "lipstick holder organizer");
-    assert.equal(wikimediaQueries[2], "lipstick storage rack");
+    assert.deepEqual(wikimediaQueries, [
+      "rak lipstick tempat meja slot top006",
+      "rak lipstick tempat meja slot top006 filetype:video",
+      "lipstick holder organizer",
+      "lipstick holder organizer filetype:video",
+      "lipstick storage rack",
+      "lipstick storage rack filetype:video"
+    ]);
     assert.equal(result.candidatesFound, 1);
     assert.equal(saved.length, 1);
     assert.equal(saved[0]?.query, "lipstick storage rack");
@@ -372,7 +378,7 @@ test("Openverse 403 still permits all three bounded Wikimedia lipstick-organizer
   const wikimediaFetch: typeof fetch = async (input) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
     wikimediaQueries.push(url.searchParams.get("gsrsearch") ?? "");
-    if (wikimediaQueries.length < 3) {
+    if (!wikimediaQueries.at(-1)?.includes("lipstick storage rack") || wikimediaQueries.at(-1)?.includes("filetype:video")) {
       return new Response(JSON.stringify({ query: { pages: [] } }), {
         status: 200, headers: { "content-type": "application/json" }
       });
@@ -423,8 +429,11 @@ test("Openverse 403 still permits all three bounded Wikimedia lipstick-organizer
     const result = await runner.discover(product, true);
     assert.deepEqual(wikimediaQueries, [
       "rak lipstick tempat meja slot top006",
+      "rak lipstick tempat meja slot top006 filetype:video",
       "lipstick holder organizer",
-      "lipstick storage rack"
+      "lipstick holder organizer filetype:video",
+      "lipstick storage rack",
+      "lipstick storage rack filetype:video"
     ]);
     assert.equal(result.candidatesFound, 1);
     assert.equal(saved.length, 1);

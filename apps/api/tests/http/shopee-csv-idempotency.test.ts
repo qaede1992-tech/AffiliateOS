@@ -274,7 +274,7 @@ test("Shopee CSV import carries brand, model, SKU, and variant into product disc
     assert.match(openverseRequest.searchParams.get("q") ?? "", /AquaPro.*AP-1000.*SKU-AP-1000-BLK.*Hitam 1 Liter/);
     assert.ok(wikimediaRequest, "empty Openverse results must reach the bounded Wikimedia fallback");
     assert.equal(wikimediaRequest.searchParams.get("gsrsearch"), wikimediaQueries[0]);
-    assert.equal(outboundRequests.length, 2, "one Openverse request and one Wikimedia request are allowed per discovery cycle");
+    assert.equal(outboundRequests.length, 3, "one Openverse request and a bounded general/video Wikimedia pair are allowed per discovery cycle");
     assert.equal(savedCandidates.length, 0, "empty provider responses must not create unreviewable media candidates");
   } finally {
     await app.close();

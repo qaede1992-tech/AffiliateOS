@@ -762,3 +762,47 @@ test("uses exactly one Wikimedia query when structured identifiers exist even fo
   });
   assert.deepEqual(queries, ["ExampleBrand Top006 SKU-42 lipstick organizer rack"]);
 });
+
+
+test("runs a video-constrained Commons query and prioritizes a matching video over image results", async () => {
+  const requestedUrls: string[] = [];
+  const fetchImpl: typeof fetch = async (input) => {
+    const requestedUrl = String(input);
+    requestedUrls.push(requestedUrl);
+    const isVideoQuery = new URL(requestedUrl).searchParams.get("gsrsearch")?.includes("filetype:video") ?? false;
+    const page = isVideoQuery ? {
+      title: "File:Sony WH-1000XM5 Wireless Headphones demonstration.webm",
+      imageinfo: [{
+        url: "https://upload.wikimedia.org/wikipedia/commons/demo.webm",
+        descriptionurl: "https://commons.wikimedia.org/wiki/File:Sony_WH-1000XM5_demonstration.webm",
+        mime: "video/webm",
+        extmetadata: {
+          LicenseShortName: { value: "CC BY 4.0" },
+          LicenseUrl: { value: "https://creativecommons.org/licenses/by/4.0/" }
+        }
+      }]
+    } : {
+      title: "File:Sony WH-1000XM5 Wireless Headphones.jpg",
+      imageinfo: [{
+        thumburl: "https://upload.wikimedia.org/thumb.jpg",
+        descriptionurl: "https://commons.wikimedia.org/wiki/File:Sony_WH-1000XM5.jpg",
+        mime: "image/jpeg",
+        extmetadata: {
+          LicenseShortName: { value: "CC BY 4.0" },
+          LicenseUrl: { value: "https://creativecommons.org/licenses/by/4.0/" }
+        }
+      }]
+    };
+    return new Response(JSON.stringify({ query: { pages: [page] } }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+
+  const results = await searchWikimediaCommonsProductMedia(identity, { fetchImpl, maxResults: 1, maxRequests: 2 });
+  assert.equal(requestedUrls.length, 2);
+  assert.equal(new URL(requestedUrls[1] ?? "").searchParams.get("gsrsearch"), "sony wh wireless headphones 1000xm5 filetype:video");
+  assert.equal(results.length, 1);
+  assert.equal(results[0]?.mediaKind, "video");
+  assert.equal(results[0]?.videoUrl, "https://upload.wikimedia.org/wikipedia/commons/demo.webm");
+});
