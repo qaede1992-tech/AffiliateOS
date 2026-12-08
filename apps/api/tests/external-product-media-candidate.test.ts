@@ -72,13 +72,15 @@ test("extracts Shopee model id from the source URL without treating it as target
   assert.notEqual(result.candidate.sourceMetadata?.itemId, "23059146337");
 });
 
-test("rejects unrelated listing titles before persisting a candidate", async () => {
+test("admits unrelated Shopee listing titles as manual visual-review leads", async () => {
   const { service, saved } = makeService();
-  await assert.rejects(
-    () => service.register(product.id, { ...input, title: "Wireless Bluetooth Earbuds" }),
-    (error: unknown) => error instanceof ExternalProductMediaCandidateError && error.code === "IDENTITY_NOT_MATCHED"
-  );
-  assert.equal(saved().length, 0);
+  const result = await service.register(product.id, { ...input, title: "Wireless Bluetooth Earbuds" });
+  assert.equal(saved().length, 1);
+  assert.equal(result.candidate.identityStatus, "review_required");
+  assert.equal(result.candidate.identityScore, 0);
+  assert.equal(result.candidate.reviewStatus, "pending");
+  assert.equal(result.candidate.rightsStatus, "unverified");
+  assert.ok(result.candidate.identityReasons.some((reason) => reason.includes("bukan skor visual")));
 });
 
 test("rejects non-Shopee landing pages and non-public media URLs", async () => {
