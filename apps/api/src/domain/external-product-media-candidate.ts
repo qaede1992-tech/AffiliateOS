@@ -90,8 +90,26 @@ export class ExternalProductMediaCandidateService {
       sellerId = ids?.[1] ?? null;
       itemId = ids?.[2] ?? null;
     }
-    const modelId = sourceUrl.searchParams.get("display_model_id") ?? sourceUrl.searchParams.get("model_id");
-    const sourceMetadata = { marketplace: "shopee" as const, sellerId, itemId, modelId: modelId && /^\d+$/.test(modelId) ? modelId : null, galleryIndex: input.galleryIndex ?? null };
+    const extraParams = sourceUrl.searchParams.get("extraParams");
+    let nestedModelId: string | null = null;
+    if (extraParams) {
+      try {
+        const parsedExtraParams: unknown = JSON.parse(extraParams);
+        if (parsedExtraParams && typeof parsedExtraParams === "object" && !Array.isArray(parsedExtraParams)) {
+          const values = parsedExtraParams as Record<string, unknown>;
+          const candidateModelId = values.display_model_id ?? values.model_id;
+          if (typeof candidateModelId === "string" || typeof candidateModelId === "number") {
+            nestedModelId = String(candidateModelId);
+          }
+        }
+      } catch {
+        // Ignore malformed optional listing metadata; it must not block intake.
+      }
+    }
+    const modelId = sourceUrl.searchParams.get("display_model_id") ??
+      sourceUrl.searchParams.get("model_id") ??
+      nestedModelId;
+    const sourceMetadata = { marketplace: "shopee" as const, sellerId, itemId, modelId: modelId && /^\\d+$/.test(modelId) ? modelId : null, galleryIndex: input.galleryIndex ?? null };
 
     const title = input.title.trim().slice(0, 500);
     if (!title) throw new ExternalProductMediaCandidateError("INVALID_SOURCE_URL", "A source listing title is required.", 400);
