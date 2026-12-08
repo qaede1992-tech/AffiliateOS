@@ -10,6 +10,81 @@ import type { ProductMediaCandidateRepository } from "../src/domain/product-medi
 import type { ProductMediaStorageClient } from "../src/domain/supabase-storage.js";
 import { fetchPublicHttps } from "../src/domain/public-https-fetch.js";
 
+test("public Shopee page media is registered for manual review without downloading or creating assets", async () => {
+  const product = {
+    id: "225b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Rak Lipstick",
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: null,
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: null
+  } as unknown as Product;
+
+  let fetchCalls = 0;
+  let uploadCalls = 0;
+  const registered: Array<Record<string, unknown>> = [];
+  const storage = {
+    bucketName: "affiliate-media",
+    async upload() {
+      uploadCalls += 1;
+      throw new Error("Shopee discovery must not create stored media assets");
+    }
+  } as unknown as ProductMediaStorageClient;
+  const assets = {
+    async listByProduct() { return []; },
+    async save() { throw new Error("Shopee discovery must not persist media assets"); }
+  } as unknown as ProductMediaAssetRepository;
+  const intake = {
+    async register(productId: string, input: Record<string, unknown>) {
+      registered.push({ productId, ...input });
+      return { candidate: {}, created: true };
+    }
+  };
+
+  const html = '<html><head><meta property="og:image" content="https://down-id.img.susercontent.com/file/gallery-1.jpg"></head></html>';
+  const runner = new ProductMediaDiscoveryRunner(
+    storage,
+    assets,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000, shopeePublicPageDiscoveryEnabled: true },
+    async (url) => {
+      fetchCalls += 1;
+      assert.equal(url, product.productUrl, "only the public listing HTML may be fetched");
+      return {
+        url,
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+        bytes: new TextEncoder().encode(html)
+      };
+    },
+    undefined,
+    {},
+    undefined,
+    fetch,
+    intake as never
+  );
+
+  const result = await runner.discover(product, true);
+
+  assert.equal(fetchCalls, 1, "media bytes must not be downloaded");
+  assert.equal(uploadCalls, 0, "no media asset may be created during discovery");
+  assert.equal(registered.length, 1);
+  assert.deepEqual(registered[0], {
+    productId: product.id,
+    mediaKind: "image",
+    mediaUrl: "https://down-id.img.susercontent.com/file/gallery-1.jpg",
+    landingPageUrl: product.productUrl,
+    title: product.name,
+    sourcePublisher: "Shopee",
+    galleryIndex: 0
+  });
+  assert.equal(result.candidatesFound, 1);
+  assert.equal(result.stored.length, 0);
+  assert.equal(result.pageFetched, true);
+});
+
+
 test("Shopee catalog discovery never fetches the Shopee product page and saves leads as unverified", async () => {
   resetOpenverseCircuitForTests();
   const product = {
