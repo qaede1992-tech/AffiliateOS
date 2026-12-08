@@ -92,7 +92,7 @@ const overlap = (expected: Set<string>, actual: Set<string>): number => {
 
 /** Builds a bounded, descriptive query without embedding marketplace URLs. */
 export const buildProductMediaSearchQuery = (identity: ProductMediaSearchIdentity): string => {
-  const parts = [identity.brand, identity.name, identity.model, identity.sku, identity.variant, identity.category]
+  const parts = [identity.name, identity.model, identity.sku, identity.variant, identity.category]
     .filter((part): part is string => typeof part === "string" && part.trim().length > 0);
   return [...new Set(parts.map((part) => part.trim()))].join(" ").slice(0, 200);
 };
@@ -106,11 +106,19 @@ export const evaluateProductMediaIdentity = (
   identity: ProductMediaSearchIdentity,
   candidateTitle: string
 ): { score: number; status: ProductMediaCatalogCandidate["identityStatus"]; reasons: string[] } => {
-  const expectedText = [identity.brand, identity.name, identity.model, identity.sku, identity.variant]
-    .filter((value): value is string => Boolean(value?.trim())).join(" ");
   const actualTokens = terms(candidateTitle);
-  const expectedTokens = terms(expectedText);
-  const reasons: string[] = [];
+  // Brand is descriptive metadata, not a product-identity constraint. Remove
+  // brand tokens even when they are embedded in the product name so a visually
+  // equivalent item from another maker remains eligible for manual review.
+  const productNameTokens = terms(identity.name);
+  for (const token of terms(identity.brand ?? "")) productNameTokens.delete(token);
+  const expectedTokens = new Set([
+    ...productNameTokens,
+    ...terms(identity.model ?? ""),
+    ...terms(identity.sku ?? ""),
+    ...terms(identity.variant ?? "")
+  ]);
+  const reasons: string[] = ["Merek tidak digunakan sebagai syarat kecocokan produk."];
 
   // Every supplied structured identifier is a hard constraint. Checking only
   // model while ignoring SKU can attach media for a different sellable item.
@@ -135,28 +143,22 @@ export const evaluateProductMediaIdentity = (
     reasons.push(`${identifier.label} cocok secara tekstual.`);
   }
 
-  const brand = identity.brand?.trim();
-  const brandMatches = !brand || hasExactIdentifier(candidateTitle, brand);
-  if (brand && brandMatches) reasons.push("Merek cocok secara tekstual.");
-  if (brand && !brandMatches) reasons.push("Merek tidak ditemukan pada judul hasil.");
-
   const variant = identity.variant?.trim();
   const variantMatches = !variant || hasExactIdentifier(candidateTitle, variant);
   if (variant && variantMatches) reasons.push("Varian cocok secara tekstual.");
   if (variant && !variantMatches) reasons.push("Varian tidak ditemukan pada judul hasil.");
 
   const titleScore = overlap(expectedTokens, actualTokens);
-  const productNameTokens = terms(identity.name);
   const productNameScore = overlap(productNameTokens, actualTokens);
-  if (titleScore > 0) reasons.push(`Kemiripan token identitas: ${Math.round(titleScore * 100)}%.`);
+  if (titleScore > 0) reasons.push(`Kemiripan token identitas non-merek: ${Math.round(titleScore * 100)}%.`);
   if (productNameTokens.size > 0) {
-    reasons.push(`Kemiripan nama produk: ${Math.round(productNameScore * 100)}%.`);
+    reasons.push(`Kemiripan nama produk non-merek: ${Math.round(productNameScore * 100)}%.`);
   }
-  const score = Math.round(Math.min(1, titleScore * 0.55 + (brandMatches && brand ? 0.15 : 0) + (identifierMatches ? 0.35 : 0) + (variantMatches && variant ? 0.1 : 0)) * 100);
+  const score = Math.round(Math.min(1, titleScore * 0.8 + (identifierMatches ? 0.15 : 0) + (variantMatches && variant ? 0.05 : 0)) * 100);
 
-  if (identifierMatches && brandMatches && variantMatches) {
-    // Model, brand, and variant can also appear in accessory listings. Keep
-    // those candidates reviewable without treating them as strong product matches.
+  if (identifierMatches && variantMatches) {
+    // Model/SKU and variant can also appear in accessory listings. Keep
+    // candidates reviewable without treating title similarity as visual proof.
     if (productNameTokens.size > 0 && productNameScore < 0.7) {
       return {
         score,
@@ -166,7 +168,7 @@ export const evaluateProductMediaIdentity = (
     }
     return { score: Math.max(score, 90), status: "strong_match", reasons };
   }
-  if (identifierMatches && brandMatches && variant && !variantMatches) {
+  if (identifierMatches && variant && !variantMatches) {
     return { score, status: "review_required", reasons: [...reasons, "Model cocok, tetapi varian belum terbukti cocok; perlu pemeriksaan manual."] };
   }
   // A bounded semantic synonym rule admits lipstick storage accessories for
@@ -189,11 +191,11 @@ export const evaluateProductMediaIdentity = (
     };
   }
 
-  if (!identifierMatches && brandMatches && titleScore >= 0.65) {
+  if (!identifierMatches && titleScore >= 0.4 && productNameScore >= 0.4) {
     return {
       score: Math.max(score, Math.round(titleScore * 100)),
       status: "review_required",
-      reasons: [...reasons, "Kecocokan judul saja tidak membuktikan model atau varian; wajib diperiksa manusia."]
+      reasons: [...reasons, "Kemiripan kategori/nama cukup untuk antrean review; bentuk, fungsi, material, warna, dan variasi harus dibandingkan secara visual oleh admin."]
     };
   }
   return { score, status: "rejected", reasons: [...reasons, "Kecocokan identitas belum cukup kuat."] };
