@@ -144,6 +144,33 @@ test("imports only an approved candidate for a recently selected active product"
   assert.equal(result.alreadyImported, false);
 });
 
+test("imports an explicitly approved manual-review lead at score 46 without verifying rights", async () => {
+  const manualCandidate = {
+    ...candidate,
+    identityScore: 46,
+    identityStatus: "review_required" as const,
+    reviewStatus: "approved" as const,
+    rightsStatus: "unverified" as const
+  };
+  const { service, ingestionCalls } = makeService({ candidate: manualCandidate });
+  const result = await service.importApprovedCandidate(productId, candidateId);
+  assert.equal(ingestionCalls(), 1);
+  assert.equal(result.asset.rightsStatus, "unverified");
+});
+
+test("does not import a manual-review lead below the score-40 floor", async () => {
+  const manualCandidate = {
+    ...candidate,
+    identityScore: 39,
+    identityStatus: "review_required" as const,
+    reviewStatus: "approved" as const
+  };
+  const { service, ingestionCalls } = makeService({ candidate: manualCandidate });
+  await assert.rejects(() => service.importApprovedCandidate(productId, candidateId),
+    (error: unknown) => error instanceof ProductMediaCandidateImportError && error.code === "CANDIDATE_NOT_APPROVED");
+  assert.equal(ingestionCalls(), 0);
+});
+
 test("rejects a candidate that has not been approved", async () => {
   const { service, ingestionCalls } = makeService({ candidate: { ...candidate, reviewStatus: "pending" } });
   await assert.rejects(() => service.importApprovedCandidate(productId, candidateId),
