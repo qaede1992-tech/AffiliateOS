@@ -14,12 +14,12 @@ test("different brand remains eligible when non-brand product identity is simila
   assert.ok(result.reasons.some((reason) => reason.includes("dibandingkan secara visual")));
 });
 
-test("catalog query does not require the product brand", () => {
+test("catalog query may use brand as a search hint without requiring brand equality", () => {
   const query = buildProductMediaSearchQuery({
     name: "GSM Crisper Tray Cooper Carbon Steel Ceramic",
     brand: "GSM"
   });
-  assert.equal(query.includes("GSM"), false);
+  assert.equal(query.includes("GSM"), true);
   assert.match(query, /Crisper Tray Cooper Carbon Steel Ceramic/);
 });
 
