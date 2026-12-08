@@ -228,8 +228,8 @@ export const extractProductMediaCandidates = (
     }
   }
   if (!pageTitle) {
-    const titleMatch = html.match(/<title\\b[^>]*>([\\s\\S]*?)<\\/title\\s*>/i);
-    const rawTitle = titleMatch?.[1]?.replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim();
+    const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i);
+    const rawTitle = titleMatch?.[1]?.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
     if (rawTitle) pageTitle = decodeEntities(rawTitle);
   }
 
