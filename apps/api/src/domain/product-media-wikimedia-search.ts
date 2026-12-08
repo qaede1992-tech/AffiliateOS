@@ -271,8 +271,8 @@ export async function searchWikimediaCommonsProductMedia(
   }
 
   const maxRequests = options.maxRequests ?? 1;
-  if (!Number.isSafeInteger(maxRequests) || maxRequests < 1 || maxRequests > 3) {
-    throw new Error("maxRequests must be an integer between 1 and 3.");
+  if (!Number.isSafeInteger(maxRequests) || maxRequests < 1 || maxRequests > 6) {
+    throw new Error("maxRequests must be an integer between 1 and 6.");
   }
 
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -288,10 +288,13 @@ export async function searchWikimediaCommonsProductMedia(
   try {
     const imageCandidates = new Map<string, ProductMediaCatalogCandidate>();
     const videoCandidates = new Map<string, ProductMediaCatalogCandidate>();
-    for (const query of queries.slice(0, maxRequests)) {
+    let requestCount = 0;
+    for (const query of queries) {
       // Commons' default search is image-heavy. A bounded second query prevents
       // image results from starving video discovery for the selected product.
       for (const searchQuery of [query, `${query} filetype:video`]) {
+        if (requestCount >= maxRequests) break;
+        requestCount += 1;
         const endpoint = new URL("https://commons.wikimedia.org/w/api.php");
         for (const [key, value] of Object.entries({
           action: "query",
@@ -386,6 +389,7 @@ export async function searchWikimediaCommonsProductMedia(
       // Preserve the existing category-fallback behavior, but always complete
       // both general and video-specific searches for the current category.
       if (options.stopAfterFirstNonEmpty && imageCandidates.size + videoCandidates.size > 0) break;
+      if (requestCount >= maxRequests) break;
     }
     const sortByIdentity = (items: Map<string, ProductMediaCatalogCandidate>) =>
       [...items.values()].sort((left, right) => right.identityScore - left.identityScore);
