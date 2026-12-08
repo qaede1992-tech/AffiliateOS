@@ -26,6 +26,7 @@ export function ProductMediaCandidateReviewPanel() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const sequence = useRef(0);
+  const selectedProduct = products.find((product) => product.id === productId);
 
   useEffect(() => {
     const element = panelRef.current;
@@ -203,12 +204,27 @@ export function ProductMediaCandidateReviewPanel() {
             const latestAudit = audits[candidate.id]?.[0];
             return (
               <article className="product-media-candidate-card" key={candidate.id}>
-                <div className="product-media-candidate-preview">
-                  {candidate.mediaKind === "video" && candidate.videoUrl ? (
-                    <video src={candidate.videoUrl} aria-label={candidate.title} controls preload="metadata" />
-                  ) : candidate.imageUrl ? (
-                    <img src={candidate.imageUrl} alt={candidate.title} loading="lazy" referrerPolicy="no-referrer" />
-                  ) : <p>Pratinjau media tidak tersedia.</p>}
+                <div className="product-media-comparison" aria-label={`Perbandingan media produk ${selectedProduct?.name ?? candidate.title}`}>
+                  <div className="product-media-comparison-item">
+                    <span className="product-media-comparison-label">Referensi produk AffiliateOS</span>
+                    <div className="product-media-candidate-preview">
+                      {selectedProduct?.imageUrl ? (
+                        <img src={selectedProduct.imageUrl} alt={`Gambar referensi ${selectedProduct.name}`} loading="lazy" referrerPolicy="no-referrer" />
+                      ) : <p>Gambar referensi produk belum tersedia.</p>}
+                    </div>
+                    <span className="product-media-comparison-caption">{selectedProduct?.name ?? "Produk terpilih"}</span>
+                  </div>
+                  <div className="product-media-comparison-item">
+                    <span className="product-media-comparison-label">Kandidat media · {candidate.mediaKind === "video" ? "Video" : "Gambar"}</span>
+                    <div className="product-media-candidate-preview">
+                      {candidate.mediaKind === "video" && candidate.videoUrl ? (
+                        <video src={candidate.videoUrl} aria-label={candidate.title} controls preload="metadata" />
+                      ) : candidate.imageUrl ? (
+                        <img src={candidate.imageUrl} alt={`Kandidat media ${candidate.title}`} loading="lazy" referrerPolicy="no-referrer" />
+                      ) : <p>Pratinjau kandidat tidak tersedia.</p>}
+                    </div>
+                    <span className="product-media-comparison-caption">{candidate.title}</span>
+                  </div>
                 </div>
                 <div className="product-media-candidate-content">
                   <div className="product-media-candidate-title-row">
