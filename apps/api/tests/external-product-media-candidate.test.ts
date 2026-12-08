@@ -17,7 +17,8 @@ const input = {
   mediaKind: "image" as const,
   mediaUrl: "https://down-id.img.susercontent.com/file/public-image",
   landingPageUrl: "https://shopee.co.id/GSM-Crisper-Tray-i.1087682735.29266113579",
-  title: "GSM Crisper Tray Cooper Carbon Steel Ceramic"
+  title: "GSM Crisper Tray Cooper Carbon Steel Ceramic",
+  galleryIndex: 2
 };
 
 function makeService(options: { product?: Product; save?: (records: ProductMediaCandidateRecord[]) => Promise<ProductMediaCandidateRecord[]> } = {}) {
@@ -45,6 +46,7 @@ test("registers an external Shopee listing as a pending unverified candidate wit
   assert.equal(result.candidate.rightsStatus, "unverified");
   assert.equal(result.candidate.mediaKind, "image");
   assert.equal(result.candidate.videoUrl, null);
+  assert.deepEqual(result.candidate.sourceMetadata, { marketplace: "shopee", sellerId: "1087682735", itemId: "29266113579", modelId: null, galleryIndex: 2 });
   assert.equal(result.candidate.identityStatus === "rejected", false);
 });
 
@@ -61,6 +63,13 @@ test("accepts a same-seller related Shopee listing only as a manual-review lead"
   assert.equal(result.candidate.rightsStatus, "unverified");
   assert.ok(result.candidate.identityReasons.some((reason) => reason.includes("seller ID") || reason.includes("Seller ID")));
   assert.ok(result.candidate.identityReasons.some((reason) => reason.includes("item ID berbeda")));
+});
+
+test("extracts Shopee model id from the source URL without treating it as target item identity", async () => {
+  const { service } = makeService();
+  const result = await service.register(product.id, { ...input, landingPageUrl: "https://shopee.co.id/item-i.1087682735.29266113579?extraParams=%7B%22display_model_id%22%3A431535459369%7D" });
+  assert.deepEqual(result.candidate.sourceMetadata, { marketplace: "shopee", sellerId: "1087682735", itemId: "29266113579", modelId: "431535459369", galleryIndex: 2 });
+  assert.notEqual(result.candidate.sourceMetadata?.itemId, "23059146337");
 });
 
 test("rejects unrelated listing titles before persisting a candidate", async () => {
