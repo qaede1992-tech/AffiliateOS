@@ -20,6 +20,7 @@ export interface ExternalProductMediaCandidateInput {
   landingPageUrl: string;
   title: string;
   sourcePublisher?: string;
+  galleryIndex?: number;
 }
 
 const safePublicHttpsUrl = (value: string): string | undefined => {
@@ -74,6 +75,23 @@ export class ExternalProductMediaCandidateService {
     if (!mediaUrl || !landingPageUrl || !isShopeeUrl(landingPageUrl)) {
       throw new ExternalProductMediaCandidateError("INVALID_SOURCE_URL", "Media and source URLs must be public HTTPS URLs, and the source page must be a public Shopee listing.", 400);
     }
+
+    const sourceUrl = new URL(landingPageUrl);
+    const listingPath = sourceUrl.pathname.split("/").filter(Boolean);
+    let sellerId: string | null = null;
+    let itemId: string | null = null;
+    const productPathIndex = listingPath.indexOf("product");
+    if (productPathIndex >= 0 && /^\d+$/.test(listingPath[productPathIndex + 1] ?? "") && /^\d+$/.test(listingPath[productPathIndex + 2] ?? "")) {
+      sellerId = listingPath[productPathIndex + 1] ?? null;
+      itemId = listingPath[productPathIndex + 2] ?? null;
+    } else {
+      const slug = listingPath.find((segment) => /(?:-i|\.i)\.\d+\.\d+/.test(segment));
+      const ids = slug?.match(/(?:-i|\.i)\.(\d+)\.(\d+)/);
+      sellerId = ids?.[1] ?? null;
+      itemId = ids?.[2] ?? null;
+    }
+    const modelId = sourceUrl.searchParams.get("display_model_id") ?? sourceUrl.searchParams.get("model_id");
+    const sourceMetadata = { marketplace: "shopee" as const, sellerId, itemId, modelId: modelId && /^\d+$/.test(modelId) ? modelId : null, galleryIndex: input.galleryIndex ?? null };
 
     const title = input.title.trim().slice(0, 500);
     if (!title) throw new ExternalProductMediaCandidateError("INVALID_SOURCE_URL", "A source listing title is required.", 400);
@@ -138,6 +156,7 @@ export class ExternalProductMediaCandidateService {
       imageUrl: input.mediaKind === "image" ? mediaUrl : null,
       videoUrl: input.mediaKind === "video" ? mediaUrl : null,
       landingPageUrl,
+      sourceMetadata,
       creator: null,
       creatorUrl: null,
       license: null,
