@@ -6,10 +6,11 @@ import type { Services } from "../domain/container.js";
 import type { PublicShopCatalogItem } from "../domain/repository.js";
 import type { ProviderEventStore } from "../db/provider-events.js";
 import { captureRawBody, getRawBody } from "./raw-body.js";
-import { createAffiliateSchema, affiliateOfferVerificationQuerySchema, productCollectionQuerySchema, affiliateOfferCollectionQuerySchema, createConversionSchema, createOfferSchema, scoreProductSchema, conversionIdSchema, createConversionAttributionSchema, marketplaceLinkSchema, marketplaceProductParamsSchema, marketplaceSearchSchema, marketplaceSlugSchema, marketplaceConversionSyncSchema, createMarketplaceConnectionSchema, marketplaceEnableSchema, bindAffiliateAccountSchema, updateMarketplaceConnectionSchema, createCampaignSchema, updateCampaignSchema, campaignCollectionQuerySchema, campaignIdSchema, campaignOfferParamsSchema, autonomousRunIdSchema, autonomousRunQuerySchema, autonomousDecisionAuditQuerySchema, trackingLinkQuerySchema, trackingLinkCollectionQuerySchema, trackingLinkStatsBatchSchema, createTrackingLinkSchema, trackingLinkIdSchema, recordClickSchema, contentQuerySchema, contentCollectionQuerySchema, contentIdSchema, contentStoryProductsSchema, attachProductMediaSchema, createContentSchema, updateContentSchema, scheduleContentSchema, socialAccountIdSchema, createSocialAccountSchema, updateSocialAccountSchema, socialCredentialRotationSchema, socialOAuthStartSchema, socialOAuthCallbackSchema, publicationJobIdSchema, publicationJobCollectionQuerySchema, tiktokPublicationApprovalSchema, importShopeeAffiliateFeedSchema, importShopeeAffiliateCsvSchema, productMediaParamsSchema, updateProductMediaSchema, updateProductIdentitySchema, generateProductImageSchema, reviewProductMediaIdentitySchema, productMediaRightsParamsSchema, deleteProductMediaSchema, updateProductMediaRightsSchema, productMediaCandidateListQuerySchema, productMediaCandidateReviewParamsSchema, reviewProductMediaCandidateSchema, shopeeCommissionReportSchema, publicShopQuerySchema, createShopeeAffiliateLinkIntakeSchema, shopeeAffiliateLinkIntakeParamsSchema } from "./validation.js";
+import { createAffiliateSchema, affiliateOfferVerificationQuerySchema, productCollectionQuerySchema, affiliateOfferCollectionQuerySchema, createConversionSchema, createOfferSchema, scoreProductSchema, conversionIdSchema, createConversionAttributionSchema, marketplaceLinkSchema, marketplaceProductParamsSchema, marketplaceSearchSchema, marketplaceSlugSchema, marketplaceConversionSyncSchema, createMarketplaceConnectionSchema, marketplaceEnableSchema, bindAffiliateAccountSchema, updateMarketplaceConnectionSchema, createCampaignSchema, updateCampaignSchema, campaignCollectionQuerySchema, campaignIdSchema, campaignOfferParamsSchema, autonomousRunIdSchema, autonomousRunQuerySchema, autonomousDecisionAuditQuerySchema, trackingLinkQuerySchema, trackingLinkCollectionQuerySchema, trackingLinkStatsBatchSchema, createTrackingLinkSchema, trackingLinkIdSchema, recordClickSchema, contentQuerySchema, contentCollectionQuerySchema, contentIdSchema, contentStoryProductsSchema, attachProductMediaSchema, createContentSchema, updateContentSchema, scheduleContentSchema, socialAccountIdSchema, createSocialAccountSchema, updateSocialAccountSchema, socialCredentialRotationSchema, socialOAuthStartSchema, socialOAuthCallbackSchema, publicationJobIdSchema, publicationJobCollectionQuerySchema, tiktokPublicationApprovalSchema, importShopeeAffiliateFeedSchema, importShopeeAffiliateCsvSchema, productMediaParamsSchema, updateProductMediaSchema, updateProductIdentitySchema, generateProductImageSchema, reviewProductMediaIdentitySchema, productMediaRightsParamsSchema, deleteProductMediaSchema, updateProductMediaRightsSchema, productMediaCandidateListQuerySchema, productMediaCandidateReviewParamsSchema, reviewProductMediaCandidateSchema, externalProductMediaCandidateSchema, shopeeCommissionReportSchema, publicShopQuerySchema, createShopeeAffiliateLinkIntakeSchema, shopeeAffiliateLinkIntakeParamsSchema } from "./validation.js";
 import { ProductOpportunityService } from "../domain/foundations.js";
 import { auditSecurityEvent } from "./app-audit.js";
 import { ProductMediaCandidateImportError } from "../domain/product-media-candidate-import.js";
+import { ExternalProductMediaCandidateError } from "../domain/external-product-media-candidate.js";
 import { ProductMediaDeletionBlockedError } from "../domain/product-media-ingestion.js";
 import { requireAdmin, requireOperator } from "./auth.js";
 import { buildPerformanceIndex } from "../domain/performance-index.js";
@@ -698,6 +699,30 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
       }
       request.log.error({ errorName: error instanceof Error ? error.name : "UnknownError" }, "Shopee product media discovery failed");
       return reply.status(502).send({ error: "PRODUCT_MEDIA_DISCOVERY_FAILED", message: "Product media discovery could not be completed." });
+    }
+  });
+  app.post("/api/v1/products/:productId/media-candidates/external", adminGuard, async (request, reply) => {
+    const { productId } = productMediaParamsSchema.parse(request.params);
+    const input = externalProductMediaCandidateSchema.parse(request.body);
+    const intake = services.externalProductMediaCandidateIntake;
+    if (!intake) return reply.status(503).send({ error: "EXTERNAL_PRODUCT_MEDIA_CANDIDATE_INTAKE_UNAVAILABLE", message: "External candidate storage is not configured." });
+    try {
+      const result = await intake.register(productId, input);
+      auditSecurityEvent(request.log, request, "external_product_media_candidate_registered", {
+        productId,
+        candidateId: result.candidate.id,
+        provider: result.candidate.provider,
+        mediaKind: result.candidate.mediaKind,
+        identityScore: result.candidate.identityScore,
+        rightsStatus: result.candidate.rightsStatus
+      });
+      return reply.status(result.created ? 201 : 200).send(result.candidate);
+    } catch (error) {
+      if (error instanceof ExternalProductMediaCandidateError) {
+        return reply.status(error.statusCode).send({ error: error.code, message: error.message });
+      }
+      request.log.error({ errorName: error instanceof Error ? error.name : "UnknownError" }, "external product media candidate registration failed");
+      return reply.status(502).send({ error: "EXTERNAL_PRODUCT_MEDIA_CANDIDATE_REGISTRATION_FAILED", message: "The external media candidate could not be registered." });
     }
   });
   app.get("/api/v1/products/:productId/media-candidates", adminGuard, async (request, reply) => {
