@@ -48,6 +48,21 @@ export const productMediaParamsSchema = z.object({ productId: entityId });
 export const generateProductImageSchema = z.object({ referenceAssetId: entityId, style: z.enum(["studio", "lifestyle", "minimal"]) });
 export const productMediaRightsParamsSchema = z.object({ productId: entityId, assetId: entityId });
 export const deleteProductMediaSchema = z.object({ reason: nonEmptyText.max(1000) }).strict();
+
+const externalMediaCandidateUrl = z.string().trim().url().max(2048).refine((value) => {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch { return false; }
+}, "External media URLs must use credential-free HTTPS.");
+export const externalProductMediaCandidateSchema = z.object({
+  mediaKind: z.enum(["image", "video"]),
+  mediaUrl: externalMediaCandidateUrl,
+  landingPageUrl: externalMediaCandidateUrl,
+  title: nonEmptyText.max(500),
+  sourcePublisher: nonEmptyText.max(255).optional()
+});
+
 export const productMediaCandidateListQuerySchema = z.object({ status: z.enum(["pending", "approved", "rejected"]).optional() });
 export const productMediaCandidateReviewParamsSchema = z.object({ productId: entityId, candidateId: entityId });
 export const reviewProductMediaCandidateSchema = z.object({ status: z.enum(["approved", "rejected"]), reason: nonEmptyText.min(20).max(1000) });
