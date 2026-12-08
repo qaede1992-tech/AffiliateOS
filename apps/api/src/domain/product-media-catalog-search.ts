@@ -92,7 +92,11 @@ const overlap = (expected: Set<string>, actual: Set<string>): number => {
 
 /** Builds a bounded, descriptive query without embedding marketplace URLs. */
 export const buildProductMediaSearchQuery = (identity: ProductMediaSearchIdentity): string => {
-  const parts = [identity.name, identity.model, identity.sku, identity.variant, identity.category]
+  const brandTokens = terms(identity.brand ?? "");
+  const nameWithoutBrand = identity.name.split(/\\s+/)
+    .filter((part) => !brandTokens.has(normalize(part)))
+    .join(" ");
+  const parts = [nameWithoutBrand, identity.model, identity.sku, identity.variant, identity.category]
     .filter((part): part is string => typeof part === "string" && part.trim().length > 0);
   return [...new Set(parts.map((part) => part.trim()))].join(" ").slice(0, 200);
 };
@@ -163,7 +167,7 @@ export const evaluateProductMediaIdentity = (
       return {
         score,
         status: "review_required",
-        reasons: [...reasons, "Model, merek, dan varian cocok, tetapi nama produk belum cukup cocok; kandidat mungkin aksesori atau produk terkait."]
+        reasons: [...reasons, "Model/SKU dan varian cocok, tetapi nama produk belum cukup cocok; kandidat mungkin aksesori atau produk terkait."]
       };
     }
     return { score: Math.max(score, 90), status: "strong_match", reasons };
@@ -174,7 +178,7 @@ export const evaluateProductMediaIdentity = (
   // A bounded semantic synonym rule admits lipstick storage accessories for
   // manual review, without treating category similarity as product identity.
   // Structured model/SKU mismatches have already been rejected above.
-  if (!identifierMatches && brandMatches && variantMatches &&
+  if (!identifierMatches && variantMatches &&
       isLipstickStorageAccessoryTitleMatch(identity.name, candidateTitle)) {
     return {
       score: Math.max(score, 55),
@@ -182,7 +186,7 @@ export const evaluateProductMediaIdentity = (
       reasons: [...reasons, "Istilah rak/holder/organizer cocok secara semantik dengan kategori produk; identitas fisik belum terbukti dan wajib diperiksa manusia."]
     };
   }
-  if (!identifierMatches && brandMatches && variantMatches &&
+  if (!identifierMatches && variantMatches &&
       isStorageRackSynonymTitleMatch(identity.name, candidateTitle)) {
     return {
       score: Math.max(score, 55),
