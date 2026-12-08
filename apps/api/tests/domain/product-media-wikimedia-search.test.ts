@@ -801,7 +801,7 @@ test("runs a video-constrained Commons query and prioritizes a matching video ov
 
   const results = await searchWikimediaCommonsProductMedia(identity, { fetchImpl, maxResults: 1 });
   assert.equal(requestedUrls.length, 2);
-  assert.equal(new URL(requestedUrls[1] ?? "").searchParams.get("gsrsearch"), "sony wh 1000xm5 wireless headphones filetype:video");
+  assert.equal(new URL(requestedUrls[1] ?? "").searchParams.get("gsrsearch"), "sony wh wireless headphones 1000xm5 filetype:video");
   assert.equal(results.length, 1);
   assert.equal(results[0]?.mediaKind, "video");
   assert.equal(results[0]?.videoUrl, "https://upload.wikimedia.org/wikipedia/commons/demo.webm");
