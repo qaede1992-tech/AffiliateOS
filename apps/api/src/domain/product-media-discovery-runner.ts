@@ -494,21 +494,13 @@ export class ProductMediaDiscoveryRunner {
               sourceCounts
             }));
             if (accessChallenge) {
-              // A public challenge page is not an empty product page. Stop here,
-              // record a short provider-error cooldown, and do not spend egress on
-              // catalog fallbacks or attempt to bypass the access control.
+              // Do not retry or bypass the Shopee access challenge. Record the
+              // provider error, then continue to the independent public catalog
+              // fallback below; those results remain unverified review leads.
               skipped.push({ url: page.url, reason: "shopee_public_page_access_challenge" });
               await completePublicPageAttempt("provider_error");
-              return {
-                productId: product.id,
-                pageFetched: true,
-                hasVideo: existing.some((asset) => asset.bucket === this.bucketName && asset.kind === "video"),
-                stored: existing,
-                skipped,
-                candidatesFound: 0
-              };
-            }
-            const candidates: ProductMediaCandidate[] = extracted.filter((candidate) => {
+            } else {
+              const candidates: ProductMediaCandidate[] = extracted.filter((candidate) => {
               try {
                 const host = new URL(candidate.url).hostname.toLowerCase();
                 return (host === "susercontent.com" || host.endsWith(".susercontent.com") ||
@@ -577,8 +569,9 @@ export class ProductMediaDiscoveryRunner {
                   candidatesFound: registered
                 };
               }
-            } else {
-              await completePublicPageAttempt("no_results");
+              } else {
+                await completePublicPageAttempt("no_results");
+              }
             }
           } else {
             skipped.push({ url: page.url, reason: "shopee_public_page_non_html_response" });

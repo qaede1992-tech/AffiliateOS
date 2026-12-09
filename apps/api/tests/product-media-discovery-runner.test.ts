@@ -85,6 +85,73 @@ test("public Shopee page media is registered for manual review without downloadi
 });
 
 
+test("Shopee access challenge falls through to bounded Openverse catalog review leads", async () => {
+  resetOpenverseCircuitForTests();
+  const product = {
+    id: "225b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Rak Lipstick",
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: null,
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: null
+  } as unknown as Product;
+  const saved: Array<Record<string, unknown>> = [];
+  const assets = {
+    async listByProduct() { return []; }
+  } as unknown as ProductMediaAssetRepository;
+  const candidates = {
+    async hasPendingByProductAndQuery() { return false; },
+    async saveMany(records: Array<Record<string, unknown>>) {
+      saved.push(...records);
+      return records;
+    }
+  } as unknown as ProductMediaCandidateRepository;
+  const runner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media" } as ProductMediaStorageClient,
+    assets,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000, shopeePublicPageDiscoveryEnabled: true },
+    async (url) => ({
+      url,
+      status: 403,
+      headers: { "content-type": "text/html; charset=utf-8" },
+      bytes: new TextEncoder().encode("<html><body>captcha verification <iframe></iframe></body></html>")
+    }),
+    candidates,
+    {
+      fetchImpl: async () => new Response(JSON.stringify({
+        results: [{
+          title: "Lipstick Holder Organizer",
+          url: "https://media.openverse-demo.net/lipstick-holder.jpg",
+          foreign_landing_url: "https://catalog.openverse-demo.net/lipstick-holder",
+          license: "cc0",
+          license_version: "1.0",
+          license_url: "https://creativecommons.org/publicdomain/zero/1.0/",
+          creator: "Openverse contributor",
+          creator_url: "https://catalog.openverse-demo.net/creator",
+          source: "Openverse"
+        }]
+      }), { status: 200, headers: { "content-type": "application/json" } })
+    }
+  );
+
+  try {
+    const result = await runner.discover(product, true);
+    assert.equal(result.pageFetched, true);
+    assert.ok(result.skipped.some((item) => item.reason === "shopee_public_page_access_challenge"));
+    assert.equal(result.candidatesFound, 1, "the independent catalog fallback should run after the Shopee challenge");
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0]?.provider, "openverse");
+    assert.equal(saved[0]?.reviewStatus, "pending");
+    assert.equal(saved[0]?.rightsStatus, "unverified");
+    assert.equal(saved[0]?.identityStatus, "review_required");
+  } finally {
+    resetOpenverseCircuitForTests();
+  }
+});
+
+
 test("Shopee catalog discovery never fetches the Shopee product page and saves leads as unverified", async () => {
   resetOpenverseCircuitForTests();
   const product = {
