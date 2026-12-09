@@ -10,6 +10,81 @@ import type { ProductMediaCandidateRepository } from "../src/domain/product-medi
 import type { ProductMediaStorageClient } from "../src/domain/supabase-storage.js";
 import { fetchPublicHttps } from "../src/domain/public-https-fetch.js";
 
+test("public Shopee page media is registered for manual review without downloading or creating assets", async () => {
+  const product = {
+    id: "225b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Rak Lipstick",
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: null,
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: null
+  } as unknown as Product;
+
+  let fetchCalls = 0;
+  let uploadCalls = 0;
+  const registered: Array<Record<string, unknown>> = [];
+  const storage = {
+    bucketName: "affiliate-media",
+    async upload() {
+      uploadCalls += 1;
+      throw new Error("Shopee discovery must not create stored media assets");
+    }
+  } as unknown as ProductMediaStorageClient;
+  const assets = {
+    async listByProduct() { return []; },
+    async save() { throw new Error("Shopee discovery must not persist media assets"); }
+  } as unknown as ProductMediaAssetRepository;
+  const intake = {
+    async register(productId: string, input: Record<string, unknown>) {
+      registered.push({ productId, ...input });
+      return { candidate: {}, created: true };
+    }
+  };
+
+  const html = '<html><head><meta property="og:image" content="https://down-id.img.susercontent.com/file/gallery-1.jpg"></head></html>';
+  const runner = new ProductMediaDiscoveryRunner(
+    storage,
+    assets,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000, shopeePublicPageDiscoveryEnabled: true },
+    async (url) => {
+      fetchCalls += 1;
+      assert.equal(url, product.productUrl, "only the public listing HTML may be fetched");
+      return {
+        url,
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+        bytes: new TextEncoder().encode(html)
+      };
+    },
+    undefined,
+    {},
+    undefined,
+    fetch,
+    intake as never
+  );
+
+  const result = await runner.discover(product, true);
+
+  assert.equal(fetchCalls, 1, "media bytes must not be downloaded");
+  assert.equal(uploadCalls, 0, "no media asset may be created during discovery");
+  assert.equal(registered.length, 1);
+  assert.deepEqual(registered[0], {
+    productId: product.id,
+    mediaKind: "image",
+    mediaUrl: "https://down-id.img.susercontent.com/file/gallery-1.jpg",
+    landingPageUrl: product.productUrl,
+    title: "Judul sumber tidak tersedia",
+    sourcePublisher: "Shopee",
+    galleryIndex: 0
+  });
+  assert.equal(result.candidatesFound, 1);
+  assert.equal(result.stored.length, 0);
+  assert.equal(result.pageFetched, true);
+});
+
+
 test("Shopee catalog discovery never fetches the Shopee product page and saves leads as unverified", async () => {
   resetOpenverseCircuitForTests();
   const product = {
@@ -502,4 +577,91 @@ test("a failed Wikimedia fallback after empty Openverse results is not retried i
     resetWikimediaProviderCircuitForTests(failingWikimediaFetch);
     resetOpenverseCircuitForTests();
   }
+});
+
+
+test("public Shopee listing HTML flows through the parser and real intake service into a deduplicated pending candidate record", async () => {
+  const product = {
+    id: "225b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Rak Lipstick",
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: null,
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: null
+  } as unknown as Product;
+  const persisted = new Map<string, Record<string, unknown>>();
+  const candidateRepository = {
+    async saveMany(records: Array<Record<string, unknown>>) {
+      return records.map((record) => {
+        const key = [record.productId, record.provider, record.candidateHash].join(":");
+        const existing = persisted.get(key);
+        const saved = existing ? { ...existing, ...record, id: existing.id } : record;
+        persisted.set(key, saved);
+        return saved;
+      });
+    }
+  } as unknown as ProductMediaCandidateRepository;
+  const { ExternalProductMediaCandidateService } = await import("../src/domain/external-product-media-candidate.js");
+  const intake = new ExternalProductMediaCandidateService(
+    { async findById(id: string) { return id === product.id ? product : undefined; } },
+    candidateRepository
+  );
+  const html = '<html><head><meta property="og:title" content="Rak Lipstick Toko Contoh"><meta property="og:image" content="https://down-id.img.susercontent.com/file/gallery-1.jpg"></head></html>';
+  let fetchCalls = 0;
+  const runner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media" } as ProductMediaStorageClient,
+    {
+      async listByProduct() { return []; },
+      async save() { throw new Error("Discovery must not create media assets"); }
+    } as unknown as ProductMediaAssetRepository,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000, shopeePublicPageDiscoveryEnabled: true },
+    async (url) => {
+      fetchCalls += 1;
+      assert.equal(url, product.productUrl);
+      return {
+        url,
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+        bytes: new TextEncoder().encode(html)
+      };
+    },
+    undefined,
+    {},
+    undefined,
+    fetch,
+    intake
+  );
+
+  const result = await runner.discover(product, true);
+  assert.equal(fetchCalls, 1);
+  assert.equal(result.candidatesFound, 1);
+  assert.equal(result.stored.length, 0);
+  assert.equal(persisted.size, 1);
+  const candidate = [...persisted.values()][0]!;
+  assert.equal(candidate.provider, "external_public_listing");
+  assert.equal(candidate.reviewStatus, "pending");
+  assert.equal(candidate.identityStatus, "review_required");
+  assert.equal(candidate.rightsStatus, "unverified");
+  assert.equal(candidate.landingPageUrl, product.productUrl);
+  assert.equal(candidate.imageUrl, "https://down-id.img.susercontent.com/file/gallery-1.jpg");
+  assert.equal(candidate.title, "Rak Lipstick Toko Contoh");
+  assert.deepEqual(candidate.sourceMetadata, {
+    marketplace: "shopee",
+    sellerId: "123",
+    itemId: "456",
+    modelId: null,
+    galleryIndex: 0
+  });
+
+  await intake.register(product.id, {
+    mediaKind: "image",
+    mediaUrl: "https://down-id.img.susercontent.com/file/gallery-1.jpg",
+    landingPageUrl: product.productUrl,
+    title: product.name,
+    sourcePublisher: "Shopee",
+    galleryIndex: 0
+  });
+  assert.equal(persisted.size, 1, "re-registering the same listing media must retain one candidate row");
 });

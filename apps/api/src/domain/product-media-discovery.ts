@@ -10,6 +10,7 @@ export type ProductMediaKind = "image" | "video";
 export interface ProductMediaCandidate {
   kind: ProductMediaKind;
   url: string;
+  title?: string;
   source: "og" | "twitter" | "json-ld" | "html" | "catalog" | "shopee-json";
   importProvenance?: {
     provider: "shopee-affiliate-csv";
@@ -216,5 +217,21 @@ export const extractProductMediaCandidates = (
     }
   }
 
-  return results;
+  let pageTitle: string | undefined;
+  for (const match of html.matchAll(metaPattern)) {
+    const attributes = attrs(match[0] ?? "");
+    const property = (attributes.get("property") ?? attributes.get("name") ?? "").toLowerCase();
+    const content = attributes.get("content")?.trim();
+    if (content && ["og:title", "twitter:title"].includes(property)) {
+      pageTitle = content;
+      break;
+    }
+  }
+  if (!pageTitle) {
+    const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i);
+    const rawTitle = titleMatch?.[1]?.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    if (rawTitle) pageTitle = decodeEntities(rawTitle);
+  }
+
+  return pageTitle ? results.map((candidate) => ({ ...candidate, title: pageTitle })) : results;
 };

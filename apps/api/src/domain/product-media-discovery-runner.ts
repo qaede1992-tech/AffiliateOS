@@ -14,6 +14,7 @@ import { buildWikimediaCommonsQueries, searchWikimediaCommonsProductMedia } from
 import { assertOpenverseAvailable, recordOpenverseFailure, recordOpenverseSuccess } from "./openverse-provider-circuit.js";
 import { MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRepository } from "./product-media-candidate.js";
 import type { ProductMediaDiscoveryAttemptRepository, ProductMediaDiscoveryOutcome } from "./product-media-discovery-attempt.js";
+import type { ExternalProductMediaCandidateService } from "./external-product-media-candidate.js";
 
 export interface ProductMediaDiscoveryPolicy extends ProductMediaIngestionPolicy {
   maxProductPageBytes?: number;
@@ -171,7 +172,8 @@ export class ProductMediaDiscoveryRunner {
     private readonly catalogCandidates?: ProductMediaCandidateRepository,
     private readonly catalogSearchOptions: ProductMediaCatalogSearchOptions = {},
     private readonly discoveryAttempts?: ProductMediaDiscoveryAttemptRepository,
-    private readonly wikimediaFetchImpl: typeof fetch = fetch
+    private readonly wikimediaFetchImpl: typeof fetch = fetch,
+    private readonly externalCandidateIntake?: ExternalProductMediaCandidateService
   ) {
     this.bucketName = storage.bucketName;
     this.ingestion = new ProductMediaIngestionService(storage, assets, policy, fetcher);
@@ -538,21 +540,43 @@ export class ProductMediaDiscoveryRunner {
               };
             });
             if (candidates.length > 0) {
-              const ingested = await this.ingestion.ingest({
-                productId: product.id, nonMediaEligibilityPassed: true, candidates,
-                transport: { allowedHosts: ["susercontent.com", "shopeeusercontent.com"] }
-              });
-              if (ingested.stored.length > 0) {
-                const stored = mergeStoredAssets(existing, ingested.stored);
-                await completePublicPageAttempt("success");
+              if (!this.externalCandidateIntake) {
+                skipped.push({ url: page.url, reason: "shopee_external_candidate_intake_unavailable" });
+                await completePublicPageAttempt("provider_error");
+              } else {
+                let registered = 0;
+                let registrationFailed = false;
+                for (const [galleryIndex, candidate] of candidates.entries()) {
+                  try {
+                    await this.externalCandidateIntake.register(product.id, {
+                      mediaKind: candidate.kind,
+                      mediaUrl: candidate.url,
+                      landingPageUrl: page.url,
+                      title: candidate.title ?? "Judul sumber tidak tersedia",
+                      sourcePublisher: "Shopee",
+                      galleryIndex
+                    });
+                    registered += 1;
+                  } catch (error) {
+                    registrationFailed = true;
+                    skipped.push({
+                      url: page.url,
+                      reason: "shopee_candidate_registration_failed:" + safeErrorType(error)
+                    });
+                  }
+                }
+                await completePublicPageAttempt(
+                  registrationFailed ? "provider_error" : registered > 0 ? "success" : "no_results"
+                );
                 return {
-                  productId: product.id, pageFetched: true,
-                  hasVideo: stored.some((asset) => asset.bucket === this.bucketName && asset.kind === "video"),
-                  stored, skipped: [...skipped, ...ingested.skipped], candidatesFound: candidates.length
+                  productId: product.id,
+                  pageFetched: true,
+                  hasVideo: existing.some((asset) => asset.bucket === this.bucketName && asset.kind === "video"),
+                  stored: existing,
+                  skipped,
+                  candidatesFound: registered
                 };
               }
-              skipped.push(...ingested.skipped);
-              await completePublicPageAttempt(ingested.skipped.length > 0 ? "provider_error" : "no_results");
             } else {
               await completePublicPageAttempt("no_results");
             }

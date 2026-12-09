@@ -71,7 +71,7 @@ export class ProductMediaCandidateImportService {
     if (!candidate || candidate.productId !== productId) {
       throw new ProductMediaCandidateImportError("CANDIDATE_NOT_FOUND", "The media candidate was not found for this product.", 404);
     }
-    if (candidate.identityScore < MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE && !(candidate.identityStatus === "review_required" && candidate.identityScore >= MINIMUM_MANUAL_REVIEW_IDENTITY_SCORE)) {
+    if (candidate.provider !== "external_public_listing" && candidate.identityScore < MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE && !(candidate.identityStatus === "review_required" && candidate.identityScore >= MINIMUM_MANUAL_REVIEW_IDENTITY_SCORE)) {
       throw new ProductMediaCandidateImportError("CANDIDATE_NOT_APPROVED", "The candidate does not meet the minimum product identity threshold.", 409);
     }
     if (candidate.reviewStatus !== "approved") {

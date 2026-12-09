@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Product } from "@affiliateos/shared";
 import { evaluateProductMediaIdentity } from "./product-media-catalog-search.js";
-import { MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRecord, type ProductMediaCandidateRepository } from "./product-media-candidate.js";
+import type { ProductMediaCandidateRecord, ProductMediaCandidateRepository } from "./product-media-candidate.js";
 
 export class ExternalProductMediaCandidateError extends Error {
   constructor(
@@ -122,17 +122,14 @@ export class ExternalProductMediaCandidateService {
       sku: identity?.sku,
       variant: identity?.variant
     }, title);
-    // A matching seller is useful provenance, but never proves that two
-    // listings are the same SKU. Permit a narrowly bounded same-seller lead
-    // into the existing human-review queue when the title has some overlap.
-    // This exception cannot create an asset or bypass rights review.
+    // Shopee listing media is admitted as a discovery lead regardless of title,
+    // brand, SKU, model, or seller overlap. Text matching is diagnostic only;
+    // it is not a visual similarity score and never auto-approves identity.
     const extractSellerId = (value: string): string | null => {
       try {
         const segments = new URL(value).pathname.split("/").filter(Boolean);
         const productIndex = segments.indexOf("product");
-        if (productIndex >= 0 && Number.isSafeInteger(Number(segments[productIndex + 1])) && (segments[productIndex + 1] ?? "").length > 0) {
-          return segments[productIndex + 1] ?? null;
-        }
+        if (productIndex >= 0 && /^\d+$/.test(segments[productIndex + 1] ?? "")) return segments[productIndex + 1] ?? null;
         const listingSegment = segments.find((segment) => /(?:-i|\.i)\.\d+\.\d+/.test(segment));
         return listingSegment?.match(/(?:-i|\.i)\.(\d+)\.\d+/)?.[1] ?? null;
       } catch {
@@ -141,22 +138,15 @@ export class ExternalProductMediaCandidateService {
     };
     const productSellerId = extractSellerId(product.productUrl);
     const sourceSellerId = extractSellerId(landingPageUrl);
-    const sameSellerReviewLead = productSellerId !== null &&
-      sourceSellerId !== null &&
-      productSellerId === sourceSellerId &&
-      match.score >= 40;
-    if ((match.status === "rejected" || match.score < MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE) && !sameSellerReviewLead) {
-      throw new ExternalProductMediaCandidateError("IDENTITY_NOT_MATCHED", "The source title does not meet the minimum product-identity threshold; no candidate was stored.", 422);
-    }
-
-    const identityStatus = match.status === "rejected" ? "review_required" as const : match.status;
-    const identityScore = sameSellerReviewLead ? Math.max(match.score, 40) : match.score;
-    const sameSellerEvidence = productSellerId !== null &&
-      sourceSellerId !== null &&
-      productSellerId === sourceSellerId;
-    const identityReasons = sameSellerEvidence
-      ? [...match.reasons, "Seller ID listing sumber sama dengan seller produk, tetapi item ID berbeda atau identitas SKU belum terbukti. Didaftarkan hanya untuk pemeriksaan manual."]
-      : match.reasons;
+    const sameSellerEvidence = productSellerId !== null && sourceSellerId !== null && productSellerId === sourceSellerId;
+    const identityStatus = "review_required" as const;
+    const identityScore = match.score;
+    const identityReasons = [
+      ...match.reasons,
+      "Skor ini hanya kemiripan teks judul, bukan skor visual. Kandidat Shopee diterima untuk pemeriksaan visual manusia tanpa syarat merek, SKU, model, penjual, atau ambang judul.",
+      ...(sameSellerEvidence ? ["Seller ID sumber sama dengan seller produk; ini hanya informasi provenance, bukan bukti SKU yang sama."] : []),
+      "Kemiripan visual 50–70% merupakan sasaran pemeriksaan manusia; sistem belum mengukur kemiripan visual secara otomatis."
+    ];
 
     const now = this.now().toISOString();
     const candidateId = randomUUID();

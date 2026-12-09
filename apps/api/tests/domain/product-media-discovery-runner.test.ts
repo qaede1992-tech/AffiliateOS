@@ -97,33 +97,47 @@ test("never fetches Shopee product HTML for media extraction", async () => {
 });
 
 
-test("fetches a public Shopee page only when the explicit runtime policy is enabled", async () => {
+test("fetches a public Shopee page and queues media for manual review without downloading it", async () => {
   const assets: ProductMediaAsset[] = [];
-  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l0sAAAAASUVORK5CYII=", "base64");
   const fetched: string[] = [];
+  const registered: Array<{ productId: string; input: Record<string, unknown> }> = [];
   const repository = {
     async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
     async findByProductAndHash(id: string, hash: string) { return assets.find((asset) => asset.productId === id && asset.sha256 === hash); },
     async save(asset: ProductMediaAsset) { assets.push(asset); return asset; }
   };
+  const intake = {
+    async register(productId: string, input: Record<string, unknown>) {
+      registered.push({ productId, input });
+      return { candidate: {}, created: true };
+    }
+  };
   const runner = new ProductMediaDiscoveryRunner(
-    { bucketName: "affiliate-media", upload: async (input: { key: string }) => ({ bucket: "affiliate-media", key: input.key }), remove: async () => {} } as never,
+    { bucketName: "affiliate-media", upload: async () => { throw new Error("media upload must not occur"); }, remove: async () => {} } as never,
     repository,
     { maxImageBytes: 1024, maxVideoBytes: 1024, shopeePublicPageDiscoveryEnabled: true },
     (async (url: string) => {
       fetched.push(url);
-      if (url.includes("/product/")) return { url, status: 200, headers: { "content-type": "text/html" }, bytes: new TextEncoder().encode('<script>window.__INITIAL_STATE__={"images":["TOP006_IMAGE_IDENTIFIER_1234567890"]};</script>') };
-      return { url, status: 200, headers: { "content-type": "image/png" }, bytes: png };
-    }) as never
+      return { url, status: 200, headers: { "content-type": "text/html" }, bytes: new TextEncoder().encode('<script>window.__INITIAL_STATE__={"images":["TOP006_IMAGE_IDENTIFIER_1234567890"]};</script>') };
+    }) as never,
+    undefined,
+    {},
+    undefined,
+    fetch,
+    intake as never
   );
-  const result = await runner.discover({ ...product, productUrl: "https://shopee.co.id/product/1317227275/24238145197" }, true);
+  const productUrl = "https://shopee.co.id/product/1317227275/24238145197";
+  const result = await runner.discover({ ...product, productUrl }, true);
   assert.equal(result.pageFetched, true);
   assert.equal(result.candidatesFound, 1);
-  assert.equal(result.stored.length, 1);
-  assert.equal(result.stored[0]?.rightsStatus, "unverified");
-  assert.equal(fetched.length, 2);
-  assert.equal(fetched[0], "https://shopee.co.id/product/1317227275/24238145197");
-  assert.match(fetched[1] ?? "", /^https:\/\/down-id\.img\.susercontent\.com\/file\//);
+  assert.equal(result.stored.length, 0);
+  assert.equal(fetched.length, 1);
+  assert.equal(fetched[0], productUrl, "only public listing HTML is fetched");
+  assert.equal(registered.length, 1);
+  assert.equal(registered[0]?.productId, product.id);
+  assert.equal(registered[0]?.input.mediaUrl, "https://down-id.img.susercontent.com/file/TOP006_IMAGE_IDENTIFIER_1234567890");
+  assert.equal(registered[0]?.input.rightsStatus, undefined, "rights status is assigned by intake service as unverified");
+  assert.equal(registered[0]?.input.galleryIndex, 0);
 });
 
 test("ingests explicitly supplied Shopee catalog images without fetching product HTML", async () => {
