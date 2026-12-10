@@ -285,6 +285,70 @@ test("Shopee CSV reimport preserves an existing category when the later row omit
 });
 
 
+test("Shopee CSV media provenance is retained when it is the only discovery metadata", async () => {
+  const {
+    InMemoryAffiliateAccountRepository,
+    InMemoryAffiliateOfferRepository,
+    InMemoryMarketplaceConnectionRepository,
+    InMemoryProductCatalogRepository,
+    InMemoryRepository
+  } = await import("../src/domain/repository.js");
+  const affiliates = new InMemoryRepository<import("@affiliateos/shared").Affiliate>();
+  const products = new InMemoryProductCatalogRepository();
+  const connections = new InMemoryMarketplaceConnectionRepository();
+  const service = new MarketplaceService(
+    new MarketplaceProviderRegistry(),
+    connections,
+    products,
+    new InMemoryAffiliateAccountRepository(),
+    affiliates,
+    new InMemoryAffiliateOfferRepository(),
+    new InMemoryRepository<import("@affiliateos/shared").Offer>()
+  );
+  const affiliateId = "00000000-0000-4000-8000-000000000092";
+  await affiliates.save({
+    id: affiliateId,
+    name: "CSV media provenance test affiliate",
+    email: "media-provenance@example.invalid",
+    status: "active",
+    createdAt: "2026-01-01T00:00:00.000Z"
+  });
+  const importedAt = "2026-12-10T00:00:00.000Z";
+  const sourceReference = "shopee-csv-media-fixture.csv";
+  await service.importShopeeAffiliateFeed({
+    affiliateId,
+    items: [{
+      externalProductId: "shopee-media-provenance-only-1",
+      name: "Media provenance only product",
+      priceCents: 125000,
+      currency: "IDR",
+      productUrl: "https://shopee.co.id/product/1/456",
+      affiliateUrl: "https://s.shopee.co.id/media-example",
+      availability: "in_stock",
+      commissionRateBps: 850,
+      imageUrl: "https://cf.shopee.co.id/file/product-image.jpg",
+      videoUrl: "https://cdn.example.test/product-video.mp4",
+      metadata: {
+        mediaImport: {
+          image: { source: "shopee-affiliate-csv", sourceReference, importedAt },
+          video: { source: "shopee-affiliate-csv", sourceReference, importedAt }
+        }
+      }
+    }]
+  });
+  const connection = await connections.findBySlug("shopee-affiliate-feed");
+  assert.ok(connection);
+  const saved = await products.findByMarketplaceProduct(connection.id, "shopee-media-provenance-only-1");
+  assert.equal(saved?.imageUrl, "https://cf.shopee.co.id/file/product-image.jpg");
+  assert.equal(saved?.videoUrl, "https://cdn.example.test/product-video.mp4");
+  assert.deepEqual(saved?.discoverySignals?.mediaImport, {
+    image: { source: "shopee-affiliate-csv", sourceReference, importedAt },
+    video: { source: "shopee-affiliate-csv", sourceReference, importedAt }
+  });
+});
+
+
+
 test("marketplace offer verification uses batched related records when repository supports it", async () => {
   const offer = {
     id: "00000000-0000-4000-8000-000000000051",
