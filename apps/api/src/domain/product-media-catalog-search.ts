@@ -143,8 +143,8 @@ export const evaluateProductMediaIdentity = (
     // Explicitly different SKU in the same family is a hard conflict.
     // An omitted SKU/model remains incomplete evidence, not a rejection.
     if (expected.label === "SKU") {
-      const skuFamily = expectedCode.match(/^([a-z]+[-_]?[a-z]*)/i)?.[1];
-      if (skuFamily && normalizedCandidate.includes(skuFamily.toLowerCase())) return true;
+      const skuFamily = expected.value.match(/^([a-z]+)[-_]/i)?.[1]?.toLowerCase();
+      if (skuFamily && normalizedCandidate.includes(skuFamily)) return true;
     }
     if (expectedCode.length < 6) return false;
     const candidateCodes = candidateTitle.match(/[a-z0-9][a-z0-9-]{4,}[0-9][a-z0-9-]*/gi) ?? [];
