@@ -752,7 +752,7 @@ test("caps actual Wikimedia HTTP requests after a successful response even when 
   assert.equal(requestedQuery, buildWikimediaCommonsQueries(identity)[0]);
 });
 
-test("uses exactly one Wikimedia query when structured identifiers exist even for multi-query categories", () => {
+test("prioritizes structured Wikimedia identity queries before category context", () => {
   const queries = buildWikimediaCommonsQueries({
     name: "Organizer",
     brand: "ExampleBrand",
@@ -760,7 +760,11 @@ test("uses exactly one Wikimedia query when structured identifiers exist even fo
     sku: "SKU-42",
     category: "Rak Lipstick"
   });
-  assert.deepEqual(queries, ["ExampleBrand Top006 SKU-42 lipstick organizer rack"]);
+  assert.deepEqual(queries, [
+    "Top006 SKU-42",
+    "ExampleBrand Top006 SKU-42",
+    "ExampleBrand Top006 SKU-42 lipstick organizer rack"
+  ]);
 });
 
 

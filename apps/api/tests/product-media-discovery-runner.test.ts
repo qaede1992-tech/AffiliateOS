@@ -410,6 +410,17 @@ test("storage-rack discovery strategy version advances when query strategy chang
   );
 });
 
+test("Wikimedia structured identity queries broaden retrieval while retaining hard identifier matching", () => {
+  assert.deepEqual(
+    buildWikimediaCommonsQueries({
+      name: "OMRON Digital Thermometer MC-343F",
+      brand: "OMRON",
+      model: "MC-343F"
+    }),
+    ["MC-343F", "OMRON MC-343F", "OMRON MC-343F digital thermometer"]
+  );
+});
+
 test("Wikimedia discovery queries preserve trailing model-like product codes", () => {
   const queries = buildWikimediaCommonsQueries({
     name: "Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006"
