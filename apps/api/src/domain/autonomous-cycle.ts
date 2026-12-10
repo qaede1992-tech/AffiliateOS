@@ -344,19 +344,35 @@ export class AutonomousCycleService {
             publishableMediaProductCount: 0,
             publishableVideoProductCount: 0
           }));
-          this.lastSkipReason = "no_publishable_candidates";
+          // Media rights can block publication, but should not block safe text-only drafts.
+          // Draft-only mode never attaches marketplace media and never schedules distribution.
           console.info(JSON.stringify({
-            event: "autonomous_cycle_skipped",
-            reason: "no_publishable_candidates",
+            event: "autonomous_cycle_draft_only",
             reasonCode: getMediaUnavailableReasonCode(mediaIds.length, readinessSnapshotAvailable),
-            catalogCandidateCount: candidateList.length
+            catalogCandidateCount: candidateList.length,
+            preliminarySelectedCount: preliminary.selected.length
           }));
-          return {
-            startedAt,
-            completedAt: new Date().toISOString(),
-            candidateCount: candidateList.length,
-            execution: { selected: [], rejected: [], audit: [], outcomes: [], recoveredRunCount: 0 }
-          };
+          const draftPolicies = Object.fromEntries(Object.entries(input.policiesByMarketplace ?? {}).map(([key, value]) => [
+            key,
+            { ...value, requirePublishableMedia: false, requirePublishableVideo: false, requireCommissionSignal: true }
+          ]));
+          const execution = await this.execution.runOnce({
+            ...input,
+            scheduledAt: undefined,
+            publicationEnabled: false,
+            draftOnly: true,
+            candidates: candidateList,
+            policy: { ...input.policy, requirePublishableMedia: false, requirePublishableVideo: false, requireCommissionSignal: true },
+            policiesByMarketplace: draftPolicies,
+            requirePublishableMedia: false,
+            requirePublishableVideo: false,
+            publishableMediaProductIds: [],
+            publishableVideoProductIds: [],
+            mediaReadinessScores: Object.fromEntries(productIds.map((id) => [id, 0])),
+            requireCommissionSignal: true
+          });
+          const completedAt = new Date().toISOString();
+          return { startedAt, completedAt, candidateCount: candidateList.length, execution };
         }
         for (const id of storedVideoIds) {
           if (!videoIds.includes(id)) {

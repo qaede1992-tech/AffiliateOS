@@ -29,6 +29,8 @@ export type AutonomousExecutionInput = {
   mediaReadinessScores?: Record<string, number>;
   /** When false, autonomous runs may create drafts but must not schedule publication. */
   publicationEnabled?: boolean;
+  /** Create content drafts without attaching unverified media or scheduling publication. */
+  draftOnly?: boolean;
   requireCommissionSignal?: boolean;
   /** Maximum products per automatically grouped story; set to 1 to disable grouping. */
   storyMaxProducts?: number;
@@ -97,7 +99,7 @@ export class AutonomousExecutionService {
       recoveryAdaptiveExplorationRates,
       new Set(input.publishableVideoProductIds ?? []), new Set(input.publishableMediaProductIds ?? []), new Map(Object.entries(input.mediaReadinessScores ?? {}))
     ).selected;
-    if (this.autonomousRuns) {
+    if (this.autonomousRuns && !input.draftOnly) {
       const recoverable = await this.autonomousRuns.listRecoverable();
       for (const run of recoverable) {
         const candidate = input.candidates.find((item) => item.product.id === run.opportunityProductId);
@@ -247,6 +249,7 @@ export class AutonomousExecutionService {
           platforms: input.platforms,
           scheduledAt: input.publicationEnabled === false ? undefined : input.scheduledAt,
           idempotencyKey: primary.idempotencyKey,
+          draftOnly: input.draftOnly === true,
           ...(storyProducts.length ? { storyProducts } : {})
         });
         for (const item of group) {
