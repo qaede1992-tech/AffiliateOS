@@ -65,6 +65,7 @@ const environmentSchema = z.object({
   INSTAGRAM_CLIENT_ID: z.string().trim().optional(),
   INSTAGRAM_CLIENT_SECRET: z.string().optional(),
   OPENVERSE_CLIENT_ID: z.string().trim().min(1).optional(),
+  BRAVE_SEARCH_API_KEY: z.preprocess((value) => value === "" ? undefined : value, z.string().trim().min(1).optional()),
   OPENVERSE_CLIENT_SECRET: z.string().min(1).optional(),
   OPENAI_API_KEY: z.preprocess((value) => value === "" ? undefined : value, z.string().trim().min(1).optional()),
   AI_PRODUCT_IMAGE_GENERATION_ENABLED: booleanEnvironment,

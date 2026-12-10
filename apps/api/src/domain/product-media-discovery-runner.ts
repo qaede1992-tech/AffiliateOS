@@ -11,6 +11,7 @@ import { evaluateProductMediaAssetReadiness } from "./media-readiness-evaluator.
 import { createHash, randomUUID } from "node:crypto";
 import { buildProductMediaSearchQuery, getOpenverseHttpFailureDetails, searchOpenverseProductMedia, type ProductMediaCatalogCandidate, type ProductMediaCatalogSearchOptions } from "./product-media-catalog-search.js";
 import { buildWikimediaCommonsQueries, searchWikimediaCommonsProductMedia } from "./product-media-wikimedia-search.js";
+import { searchShopeeImageCandidates } from "./shopee-image-search.js";
 import { assertOpenverseAvailable, recordOpenverseFailure, recordOpenverseSuccess } from "./openverse-provider-circuit.js";
 import { MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRepository } from "./product-media-candidate.js";
 import type { ProductMediaDiscoveryAttemptRepository, ProductMediaDiscoveryOutcome } from "./product-media-discovery-attempt.js";
@@ -789,7 +790,53 @@ export class ProductMediaDiscoveryRunner {
               reason: "catalog_discovery_failed"
             });
           }
-          if (!discoveryFailed) {
+          let braveSearchHandled = false;
+          if (!discoveryFailed && discovered.length === 0 && this.catalogSearchOptions.braveApiKey?.trim() && this.externalCandidateIntake) {
+            try {
+              const shopeeCandidates = await searchShopeeImageCandidates(product.name, {
+                apiKey: this.catalogSearchOptions.braveApiKey,
+                endpoint: this.catalogSearchOptions.braveEndpoint,
+                fetchImpl: this.catalogSearchOptions.fetchImpl,
+                maxResults: 10,
+                timeoutMs: 6000
+              });
+              let registered = 0;
+              for (const [galleryIndex, candidate] of shopeeCandidates.entries()) {
+                await this.externalCandidateIntake.register(product.id, {
+                  mediaKind: "image",
+                  mediaUrl: candidate.mediaUrl,
+                  landingPageUrl: candidate.landingPageUrl,
+                  title: candidate.title,
+                  sourcePublisher: candidate.sourcePublisher,
+                  galleryIndex
+                });
+                registered++;
+              }
+              if (registered > 0) {
+                candidatesFound = registered;
+                catalogOutcome = "success";
+                braveSearchHandled = true;
+              }
+              console.info(JSON.stringify({
+                event: "product_media_shopee_image_search_completed",
+                provider: "brave_image_search",
+                productId: product.id,
+                resultCount: shopeeCandidates.length,
+                registeredCount: registered
+              }));
+            } catch (error) {
+              catalogOutcome = "provider_error";
+              discoveryFailed = true;
+              console.warn(JSON.stringify({
+                event: "product_media_shopee_image_search_failed",
+                provider: "brave_image_search",
+                productId: product.id,
+                errorType: safeErrorType(error)
+              }));
+              skipped.push({ url: "https://api.search.brave.com/res/v1/images/search", reason: "shopee_image_search_failed" });
+            }
+          }
+          if (!discoveryFailed && !braveSearchHandled) {
             const now = new Date().toISOString();
             const accepted = discovered.filter((candidate): candidate is (typeof discovered)[number] & {
               identityStatus: "strong_match" | "review_required"

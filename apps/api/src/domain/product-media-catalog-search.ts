@@ -43,6 +43,9 @@ export interface ProductMediaCatalogSearchOptions {
   maxResults?: number;
   clientId?: string;
   clientSecret?: string;
+  /** Optional Brave Image Search credentials; called only after catalog providers return no candidates. */
+  braveApiKey?: string;
+  braveEndpoint?: string;
 }
 
 const normalize = (value: string): string => value
