@@ -406,7 +406,6 @@ function normalizeDiscoverySignals(metadata: Record<string, unknown> | undefined
     ...(typeof rawQuality.capturedAt === "string" ? { capturedAt: rawQuality.capturedAt } : existing?.dataQuality?.capturedAt ? { capturedAt: existing.dataQuality.capturedAt } : {})
   };
   const hasProductIdentity = Object.keys(productIdentity).length > 0;
-  if (audienceReachScore === undefined && viewCount === undefined && impressionCount === undefined && engagementCount === undefined && capturedAt === undefined && Object.keys(dataQuality).length === 0 && !hasProductIdentity) return undefined;
   const rawMediaImport = source.mediaImport && typeof source.mediaImport === "object" && !Array.isArray(source.mediaImport) ? source.mediaImport as Record<string, unknown> : undefined;
   const parseMediaSource = (value: unknown) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
@@ -422,6 +421,7 @@ function normalizeDiscoverySignals(metadata: Record<string, unknown> | undefined
     ...(parseMediaSource(rawMediaImport?.image) ?? existing?.mediaImport?.image ? { image: parseMediaSource(rawMediaImport?.image) ?? existing?.mediaImport?.image } : {}),
     ...(parseMediaSource(rawMediaImport?.video) ?? existing?.mediaImport?.video ? { video: parseMediaSource(rawMediaImport?.video) ?? existing?.mediaImport?.video } : {})
   };
+  if (audienceReachScore === undefined && viewCount === undefined && impressionCount === undefined && engagementCount === undefined && capturedAt === undefined && Object.keys(dataQuality).length === 0 && !hasProductIdentity && Object.keys(mediaImport).length === 0) return undefined;
   return { audienceReachScore, viewCount, impressionCount, engagementCount, capturedAt, ...(Object.keys(dataQuality).length ? { dataQuality } : {}), ...(hasProductIdentity ? { productIdentity } : {}), ...(Object.keys(mediaImport).length ? { mediaImport } : {}) };
 }
 function numberInRange(value: unknown, min: number, max: number): number | undefined { return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max ? value : undefined; }
