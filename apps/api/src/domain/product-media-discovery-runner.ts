@@ -494,9 +494,9 @@ export class ProductMediaDiscoveryRunner {
               sourceCounts
             }));
             if (accessChallenge) {
-              // Do not retry or bypass the Shopee access challenge. Record the
-              // provider error, then continue to the independent public catalog
-              // fallback below; those results remain unverified review leads.
+              // Do not retry or bypass the Shopee access challenge. Apply the
+              // longer no-results cooldown, then continue to the independent public
+              // catalog fallback below; those results remain unverified review leads.
               skipped.push({ url: page.url, reason: "shopee_public_page_access_challenge" });
               // A detected access challenge is a stable no-result condition for this
               // public fetch path. Pause this product for 24 hours instead of retrying
