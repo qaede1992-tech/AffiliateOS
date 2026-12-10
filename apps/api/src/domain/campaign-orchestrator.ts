@@ -20,6 +20,8 @@ export type CampaignOrchestratorInput = {
   platforms?: ContentPlatform[];
   scheduledAt?: string;
   idempotencyKey?: string;
+  /** Draft-only executions may create text drafts but must not attach media or publish. */
+  draftOnly?: boolean;
   isTest?: boolean;
   storyProducts?: Array<{ product: Product; offer: AffiliateOffer; role: "primary" | "recommendation" | "alternative" | "comparison"; position: number }>;
 };
@@ -108,7 +110,7 @@ export class CampaignOrchestrator {
     // Autonomous Instagram and TikTok campaigns must use a validated, persisted video.
     const requestedPlatforms = input.platforms ?? defaultPlatforms;
     const requestsVideoCampaign = requestedPlatforms.some((platform) => platform === "instagram" || platform === "tiktok");
-    if (input.idempotencyKey && requestsVideoCampaign) {
+    if (input.idempotencyKey && requestsVideoCampaign && !input.draftOnly) {
       // An autonomous idempotency key marks an unattended execution. Missing
       // rights storage must never disable the product-media publication gate.
       if (!this.productMediaAssets) {
@@ -198,7 +200,7 @@ export class CampaignOrchestrator {
           if (reusable.status === "draft" && reusableCaption !== (typeof reusable.caption === "string" ? reusable.caption : "")) {
             reusable = await this.content.update(reusable.id, { caption: reusableCaption });
           }
-          content.push(await this.attachProductMediaIfAvailable(reusable, liveProduct));
+          content.push(await this.attachProductMediaIfAvailable(reusable, liveProduct, !input.draftOnly));
         } else {
           const generated = this.contentGenerator.generate({ product: liveProduct, offer: executionOffer, opportunity: input.opportunity, platform });
           let generatedCaption = typeof generated.caption === "string" ? generated.caption : "";
@@ -210,7 +212,7 @@ export class CampaignOrchestrator {
             ? `${generatedCaption.trim()}\n\nLihat tautan di bio untuk memilih produk.`
             : generatedCaption;
           let created = await this.content.create({ productId: input.product.id, campaignId: campaign.id, platform, contentType: "affiliate-promotion", title: generated.title, caption, script: generated.script, cta: generated.cta, status: "draft" });
-          created = await this.attachProductMediaIfAvailable(created, liveProduct);
+          created = await this.attachProductMediaIfAvailable(created, liveProduct, !input.draftOnly);
           content.push(created);
         }
       }
@@ -280,9 +282,10 @@ export class CampaignOrchestrator {
 
   private async attachProductMediaIfAvailable(
     content: Awaited<ReturnType<ContentService["create"]>>,
-    product: Product
+    product: Product,
+    allowAttachment = true
   ) {
-    if (!this.mediaAssets) return content;
+    if (!allowAttachment || !this.mediaAssets) return content;
 
     const media = content.platform === "instagram" || content.platform === "tiktok"
       ? product.videoUrl
