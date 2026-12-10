@@ -115,6 +115,13 @@ const isShopeePublicPageAccessChallenge = (html: string): boolean => {
   return hasCaptchaMarker && hasVerificationMarker && hasChallengeFrame;
 };
 
+let shopeePublicPageChallengeCooldownUntil = 0;
+
+/** Reset the process-wide Shopee host circuit in isolated unit tests. */
+export const resetShopeePublicPageChallengeCooldownForTests = (): void => {
+  shopeePublicPageChallengeCooldownUntil = 0;
+};
+
 const isShopeeOwnedMediaHost = (hostname: string): boolean => {
   const host = hostname.toLowerCase().replace(/\.$/, "");
   return isShopeeHost(host) || host === "susercontent.com" || host.endsWith(".susercontent.com") ||
@@ -460,7 +467,10 @@ export class ProductMediaDiscoveryRunner {
           }));
         }
       };
-      if (!this.discoveryAttempts || publicPageClaimed) {
+      if (shopeePublicPageChallengeCooldownUntil > Date.now()) {
+        skipped.push({ url: pageUrl.toString(), reason: "shopee_public_page_host_challenge_cooldown_active" });
+        await completePublicPageAttempt("no_results");
+      } else if (!this.discoveryAttempts || publicPageClaimed) {
         try {
           const page = await this.fetcher(pageUrl.toString(), {
             maxBytes: this.policy.maxProductPageBytes ?? 2_000_000,
@@ -495,6 +505,13 @@ export class ProductMediaDiscoveryRunner {
               sourceCounts
             }));
             if (accessChallenge) {
+              // A challenge is host-wide, not product-specific. Stop fetching other
+              // Shopee pages in this process for 24 hours; keep independent catalog
+              // providers available and never attempt to solve or bypass the challenge.
+              shopeePublicPageChallengeCooldownUntil = Math.max(
+                shopeePublicPageChallengeCooldownUntil,
+                Date.now() + 24 * 60 * 60_000
+              );
               // Do not retry or bypass the Shopee access challenge. Apply the
               // longer no-results cooldown, then continue to the independent public
               // catalog fallback below; those results remain unverified review leads.
