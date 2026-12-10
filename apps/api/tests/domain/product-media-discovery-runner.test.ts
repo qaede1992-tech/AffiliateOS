@@ -1277,9 +1277,7 @@ test("never downloads or stores Shopee product photos even when the legacy opt-i
 });
 
 
-test("opens a process-wide Shopee host cooldown after the first public-page challenge", async () => {
-  const { resetShopeePublicPageChallengeCooldownForTests } = await import("../../src/domain/product-media-discovery-runner.js");
-  resetShopeePublicPageChallengeCooldownForTests();
+test("opens an instance-wide Shopee host cooldown after the first public-page challenge", async () => {
   let fetchCount = 0;
   const runner = new ProductMediaDiscoveryRunner(
     { bucketName: "affiliate-media", upload: async () => ({ bucket: "affiliate-media", key: "unused" }), remove: async () => {} } as never,
@@ -1299,22 +1297,18 @@ test("opens a process-wide Shopee host cooldown after the first public-page chal
       };
     }) as never
   );
-  try {
-    const first = await runner.discover({
-      ...product,
-      productUrl: "https://shopee.co.id/product/123/456"
-    }, true);
-    const second = await runner.discover({
-      ...product,
-      id: "22222222-2222-4222-8222-222222222222",
-      externalProductId: "external-2",
-      productUrl: "https://shopee.co.id/product/123/457"
-    }, true);
-    assert.equal(first.skipped.some((item) => item.reason === "shopee_public_page_access_challenge"), true);
-    assert.equal(second.pageFetched, false);
-    assert.equal(second.skipped.some((item) => item.reason === "shopee_public_page_host_challenge_cooldown_active"), true);
-    assert.equal(fetchCount, 1, "one host challenge must suppress subsequent product-page fetches");
-  } finally {
-    resetShopeePublicPageChallengeCooldownForTests();
-  }
+  const first = await runner.discover({
+    ...product,
+    productUrl: "https://shopee.co.id/product/123/456"
+  }, true);
+  const second = await runner.discover({
+    ...product,
+    id: "22222222-2222-4222-8222-222222222222",
+    externalProductId: "external-2",
+    productUrl: "https://shopee.co.id/product/123/457"
+  }, true);
+  assert.equal(first.skipped.some((item) => item.reason === "shopee_public_page_access_challenge"), true);
+  assert.equal(second.pageFetched, false);
+  assert.equal(second.skipped.some((item) => item.reason === "shopee_public_page_host_challenge_cooldown_active"), true);
+  assert.equal(fetchCount, 1, "one host challenge must suppress subsequent product-page fetches");
 });
