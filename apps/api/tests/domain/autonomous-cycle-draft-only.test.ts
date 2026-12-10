@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AutonomousCycleService } from "../src/domain/autonomous-cycle.js";
+import { AutonomousCycleService } from "../../src/domain/autonomous-cycle.js";
 
 test("autonomous cycle creates draft-only content when no media passes publication readiness", async () => {
   const product = { id: "draft-product", marketplaceId: "shopee", name: "Draft Product", status: "active" } as any;
