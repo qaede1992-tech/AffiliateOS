@@ -139,6 +139,13 @@ export const evaluateProductMediaIdentity = (
   const compact = (value: string): string => normalize(value).replace(/\s+/g, "");
   const identifierConflict = missingIdentifiers.find((expected) => {
     const expectedCode = compact(expected.value);
+    const normalizedCandidate = normalize(candidateTitle).replace(/\\s+/g, "");
+    // Explicitly different SKU in the same family is a hard conflict.
+    // An omitted SKU/model remains incomplete evidence, not a rejection.
+    if (expected.label === "SKU") {
+      const skuFamily = expectedCode.match(/^([a-z]+[-_]?[a-z]*)/i)?.[1];
+      if (skuFamily && normalizedCandidate.includes(skuFamily.toLowerCase())) return true;
+    }
     if (expectedCode.length < 6) return false;
     const candidateCodes = candidateTitle.match(/[a-z0-9][a-z0-9-]{4,}[0-9][a-z0-9-]*/gi) ?? [];
     return candidateCodes.some((candidateCode) => {
@@ -195,6 +202,13 @@ export const evaluateProductMediaIdentity = (
     return { score: Math.max(score, 90), status: "strong_match", reasons };
   }
 
+  if (terms(identity.name).has("lipstick") &&
+      (terms(identity.name).has("rak") || terms(identity.name).has("rack")) &&
+      terms(candidateTitle).has("lipstick") &&
+      !isLipstickStorageAccessoryTitleMatch(identity.name, candidateTitle)) {
+    return { score: 0, status: "rejected", reasons: [...reasons, "Judul menunjukkan produk lipstick atau holder yang tidak mengidentifikasi rak lipstick."] };
+  }
+
   if (isLipstickStorageAccessoryTitleMatch(identity.name, candidateTitle)) {
     return {
       score: Math.max(score, 55),
@@ -206,7 +220,7 @@ export const evaluateProductMediaIdentity = (
     return {
       score: Math.max(score, 55),
       status: "review_required",
-      reasons: [...reasons, "Bentuk rak/troli sesuai kategori; dimensi, jumlah susun, material, dan varian wajib diperiksa manusia."]
+      reasons: [...reasons, "Bentuk rak/troli sesuai kategori; model, dimensi, jumlah susun, material, dan varian wajib diperiksa manusia."]
     };
   }
 
@@ -216,7 +230,7 @@ export const evaluateProductMediaIdentity = (
     return {
       score: Math.max(score, Math.round(titleScore * 100)),
       status: "review_required",
-      reasons: [...reasons, "Kecocokan nama/kategori cukup untuk antrean review; cocokkan bentuk, fungsi, material, warna, ukuran, dan varian secara visual."]
+      reasons: [...reasons, "Kecocokan nama/kategori cukup untuk antrean review; cocokkan bentuk, fungsi, material, warna, ukuran, dan varian harus dibandingkan secara visual."]
     };
   }
   return {
