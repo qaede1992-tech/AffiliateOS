@@ -183,6 +183,20 @@ export const evaluateProductMediaIdentity = (
     titleScore * 75 + identifierCoverage * 15 + (variantMatches ? 10 : 0)
   ));
 
+  // A structured SKU on a short/generic Shopee product name is a key
+  // discriminator. If the catalog omits that SKU and the title only offers a
+  // loose semantic synonym, do not queue it as the same product.
+  if (identity.sku?.trim() &&
+      missingIdentifiers.some((item) => item.label === "SKU") &&
+      matchedIdentifiers.length === 0 &&
+      productNameScore < 0.7) {
+    return {
+      score: 0,
+      status: "rejected",
+      reasons: [...reasons, "SKU terstruktur belum cocok dan judul hanya memiliki kemiripan sinonim yang terlalu umum."]
+    };
+  }
+
   // Matching a model/variant is not enough when the title describes an
   // accessory (for example a carrying case) rather than the product itself.
   if (matchedIdentifiers.length > 0 && productNameTokens.size > 0 && productNameScore < 0.7) {
