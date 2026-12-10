@@ -176,6 +176,16 @@ export const evaluateProductMediaIdentity = (
     titleScore * 75 + identifierCoverage * 15 + (variantMatches ? 10 : 0)
   ));
 
+  // Matching a model/variant is not enough when the title describes an
+  // accessory (for example a carrying case) rather than the product itself.
+  if (matchedIdentifiers.length > 0 && productNameTokens.size > 0 && productNameScore < 0.7) {
+    return {
+      score,
+      status: "review_required",
+      reasons: [...reasons, "Model/SKU cocok, tetapi nama produk belum cukup cocok; kandidat mungkin aksesori atau produk terkait."]
+    };
+  }
+
   // Strong match remains intentionally demanding. Missing model/SKU or variant
   // data keeps a candidate reviewable, never auto-verified.
   if (identifierValues.length > 0 &&
