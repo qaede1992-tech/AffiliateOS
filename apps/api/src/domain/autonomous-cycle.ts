@@ -352,9 +352,19 @@ export class AutonomousCycleService {
             catalogCandidateCount: candidateList.length,
             preliminarySelectedCount: preliminary.selected.length
           }));
+          // Keep the same preliminary score/confidence floor used to admit products to
+          // media discovery. Reapplying the stricter final floor here would discard
+          // candidates whose only missing signal is publication-ready media.
           const draftPolicies = Object.fromEntries(Object.entries(input.policiesByMarketplace ?? {}).map(([key, value]) => [
             key,
-            { ...value, requirePublishableMedia: false, requirePublishableVideo: false, requireCommissionSignal: true }
+            {
+              ...value,
+              minimumScore: Math.max(0, (value.minimumScore ?? defaultMinimumScore) - MEDIA_READINESS_MAX_SCORE_LIFT),
+              minimumDataConfidence: Math.max(0, (value.minimumDataConfidence ?? defaultMinimumDataConfidence) - MEDIA_READINESS_MAX_CONFIDENCE_LIFT),
+              requirePublishableMedia: false,
+              requirePublishableVideo: false,
+              requireCommissionSignal: true
+            }
           ]));
           const execution = await this.execution.runOnce({
             ...input,
@@ -362,7 +372,14 @@ export class AutonomousCycleService {
             publicationEnabled: false,
             draftOnly: true,
             candidates: candidateList,
-            policy: { ...input.policy, requirePublishableMedia: false, requirePublishableVideo: false, requireCommissionSignal: true },
+            policy: {
+              ...input.policy,
+              minimumScore: preliminaryMinimumScore,
+              minimumDataConfidence: preliminaryMinimumDataConfidence,
+              requirePublishableMedia: false,
+              requirePublishableVideo: false,
+              requireCommissionSignal: true
+            },
             policiesByMarketplace: draftPolicies,
             requirePublishableMedia: false,
             requirePublishableVideo: false,

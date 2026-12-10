@@ -38,10 +38,15 @@ test("autonomous cycle creates draft-only content when no media passes publicati
     mediaDiscovery
   );
 
-  const result = await service.runOnce({ platforms: ["tiktok"] });
+  const result = await service.runOnce({
+    platforms: ["tiktok"],
+    policy: { minimumScore: 60, minimumDataConfidence: 35 }
+  });
 
   assert.ok(result);
   assert.equal(capturedInput.draftOnly, true);
+  assert.equal(capturedInput.policy.minimumScore, 55);
+  assert.equal(capturedInput.policy.minimumDataConfidence, 25);
   assert.equal(capturedInput.publicationEnabled, false);
   assert.equal(capturedInput.scheduledAt, undefined);
   assert.equal(capturedInput.requirePublishableMedia, false);
