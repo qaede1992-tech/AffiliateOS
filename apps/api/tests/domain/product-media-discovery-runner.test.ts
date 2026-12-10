@@ -992,7 +992,7 @@ test("stops repeating an Openverse 403 across products while retaining Wikimedia
 });
 
 
-test("treats a Shopee CAPTCHA page as a provider error and skips catalog fallback", async () => {
+test("treats a Shopee CAPTCHA page as a no-result outcome and skips catalog fallback", async () => {
   const attempts = new Map<string, { fingerprint: string; nextRetryAt: string; outcome?: string }>();
   let pageFetchCount = 0;
   let externalFetchCount = 0;
@@ -1045,7 +1045,9 @@ test("treats a Shopee CAPTCHA page as a provider error and skips catalog fallbac
     assert.equal(result.pageFetched, true);
     assert.equal(result.candidatesFound, 0);
     assert.equal(result.skipped.some((item) => item.reason === "shopee_public_page_access_challenge"), true);
-    assert.equal(attempts.get(product.id)?.outcome, "provider_error");
+    assert.equal(attempts.get(product.id)?.outcome, "no_results");
+    const retryDelayMs = Date.parse(attempts.get(product.id)?.nextRetryAt ?? "") - Date.now();
+    assert.ok(retryDelayMs > 23 * 60 * 60_000 && retryDelayMs <= 24 * 60 * 60_000);
     assert.equal(pageFetchCount, 1);
     assert.equal(externalFetchCount, 0);
   } finally {
