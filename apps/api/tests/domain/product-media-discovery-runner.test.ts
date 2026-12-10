@@ -595,7 +595,7 @@ test("counts duplicate catalog candidates as discovered without reporting them a
     );
     const result = await runner.discover({
       ...product,
-      name: "cat food",
+      name: "Demo generic product",
       productUrl: "https://shopee.co.id/product/123/456"
     }, true);
     assert.equal(result.candidatesFound, 1);
@@ -889,7 +889,7 @@ test("uses Wikimedia fallback on empty Openverse results only when model or SKU 
       productUrl: "https://shopee.co.id/product/123/457"
     }, true);
     assert.equal(openverseCalls, 2);
-    assert.equal(wikimediaSearchQueries.length, 4, "recognized product categories may add only their bounded fallback queries");
+    assert.equal(wikimediaSearchQueries.length, 2, "generic products must not trigger additional Wikimedia searches");
   } finally {
     globalThis.fetch = originalFetch;
     resetOpenverseCircuitForTests();
