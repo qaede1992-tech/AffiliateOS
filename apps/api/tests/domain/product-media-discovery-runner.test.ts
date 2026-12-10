@@ -1275,3 +1275,40 @@ test("never downloads or stores Shopee product photos even when the legacy opt-i
     else process.env.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY = previous;
   }
 });
+
+
+test("opens an instance-wide Shopee host cooldown after the first public-page challenge", async () => {
+  let fetchCount = 0;
+  const runner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media", upload: async () => ({ bucket: "affiliate-media", key: "unused" }), remove: async () => {} } as never,
+    {
+      async listByProduct() { return []; },
+      async findByProductAndHash() { return undefined; },
+      async save(asset: ProductMediaAsset) { return asset; }
+    },
+    { maxImageBytes: 1024, maxVideoBytes: 1024, shopeePublicPageDiscoveryEnabled: true },
+    (async (url: string) => {
+      fetchCount++;
+      return {
+        url,
+        status: 200,
+        headers: { "content-type": "text/html" },
+        bytes: new TextEncoder().encode("<html><body><iframe></iframe><script>captcha verify</script></body></html>")
+      };
+    }) as never
+  );
+  const first = await runner.discover({
+    ...product,
+    productUrl: "https://shopee.co.id/product/123/456"
+  }, true);
+  const second = await runner.discover({
+    ...product,
+    id: "22222222-2222-4222-8222-222222222222",
+    externalProductId: "external-2",
+    productUrl: "https://shopee.co.id/product/123/457"
+  }, true);
+  assert.equal(first.skipped.some((item) => item.reason === "shopee_public_page_access_challenge"), true);
+  assert.equal(second.pageFetched, false);
+  assert.equal(second.skipped.some((item) => item.reason === "shopee_public_page_host_challenge_cooldown_active"), true);
+  assert.equal(fetchCount, 1, "one host challenge must suppress subsequent product-page fetches");
+});
