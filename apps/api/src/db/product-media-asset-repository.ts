@@ -62,6 +62,25 @@ const toAsset = (row: typeof productMediaAssets.$inferSelect): ProductMediaAsset
 export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepository {
   constructor(private readonly db: DatabaseExecutor) {}
 
+
+  async listLocalVolumeObjectKeys(limit: number): Promise<{ keys: string[]; truncated: boolean }> {
+    if (!Number.isSafeInteger(limit) || limit <= 0 || limit > 5_000) {
+      throw new Error("Product media database inventory limit must be between 1 and 5000.");
+    }
+    const rows = await this.db.select({ objectKey: productMediaAssets.objectKey })
+      .from(productMediaAssets)
+      .where(and(
+        eq(productMediaAssets.storageBackend, "local_volume"),
+        eq(productMediaAssets.bucket, "local-volume")
+      ))
+      .orderBy(asc(productMediaAssets.id))
+      .limit(limit + 1);
+    return {
+      keys: rows.slice(0, limit).map((row: { objectKey: string }) => row.objectKey),
+      truncated: rows.length > limit
+    };
+  }
+
   async findById(id: string): Promise<ProductMediaAsset | undefined> {
     const rows = await this.db.select().from(productMediaAssets)
       .where(eq(productMediaAssets.id, id)).limit(1);
