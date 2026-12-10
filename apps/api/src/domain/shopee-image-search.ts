@@ -36,10 +36,10 @@ const isShopeeListingUrl = (value: unknown): value is string => {
   if (typeof value !== "string" || value.length > 2048) return false;
   try {
     const url = new URL(value);
-    const host = url.hostname.toLowerCase().replace(/\\.$/, "");
+    const host = url.hostname.toLowerCase().replace(/\.$/, "");
     return url.protocol === "https:" && !url.username && !url.password &&
       (host === "shopee.co.id" || host.endsWith(".shopee.co.id")) &&
-      (url.pathname.includes("/product/") || /-i\\.\\d+\\.\\d+/.test(url.pathname));
+      (url.pathname.includes("/product/") || /-i\.\d+\.\d+/.test(url.pathname));
   } catch {
     return false;
   }
@@ -49,7 +49,7 @@ const isShopeeCdnImageUrl = (value: unknown): value is string => {
   if (typeof value !== "string" || value.length > 2048) return false;
   try {
     const url = new URL(value);
-    const rawHost = url.hostname.toLowerCase().replace(/\\.$/, "");
+    const rawHost = url.hostname.toLowerCase().replace(/\.$/, "");
     const host = rawHost.startsWith("[") && rawHost.endsWith("]") ? rawHost.slice(1, -1) : rawHost;
     return url.protocol === "https:" && !url.username && !url.password &&
       !url.port && isIP(host) === 0 &&
@@ -70,7 +70,7 @@ export const searchShopeeImageCandidates = async (
 ): Promise<ShopeeImageSearchCandidate[]> => {
   const apiKey = options.apiKey?.trim();
   if (!apiKey) throw new ShopeeImageSearchError("NOT_CONFIGURED", "Brave Image Search is not configured.");
-  const queryName = productName.trim().replace(/\\s+/g, " ").slice(0, 250);
+  const queryName = productName.trim().replace(/\s+/g, " ").slice(0, 250);
   if (!queryName) return [];
 
   const endpoint = options.endpoint ?? "https://api.search.brave.com/res/v1/images/search";
