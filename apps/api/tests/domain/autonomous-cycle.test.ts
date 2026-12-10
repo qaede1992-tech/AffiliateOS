@@ -685,14 +685,14 @@ describe("autonomous cycle", () => {
     const result = await service.runOnce({ publicationEnabled: false });
 
     assert.ok(result);
-    assert.equal(service.skipReason, "no_publishable_candidates");
+    assert.equal(service.skipReason, undefined);
     assert.equal(previewSelectionCalls, 1);
     assert.equal(videoIndexCalls, 0);
     assert.equal(readinessCalls, 2);
-    assert.equal(runOnceCalls, 0);
+    assert.equal(runOnceCalls, 1);
     assert.equal(explorationCalls, 0);
     assert.equal(optimizationCalls, 0);
-    assert.deepEqual(result.execution, { selected: [], rejected: [], audit: [], outcomes: [], recoveredRunCount: 0 });
+    assert.deepEqual(result.execution, { selected: [], rejected: [], audit: [], outcomes: [] });
   });
 
   it("sanitizes readiness snapshot, promo-video, and final video-index database errors", async () => {
