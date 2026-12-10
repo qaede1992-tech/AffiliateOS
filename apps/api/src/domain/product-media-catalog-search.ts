@@ -107,99 +107,151 @@ export const evaluateProductMediaIdentity = (
   candidateTitle: string
 ): { score: number; status: ProductMediaCatalogCandidate["identityStatus"]; reasons: string[] } => {
   const actualTokens = terms(candidateTitle);
-  // Brand is descriptive metadata, not a product-identity constraint. Remove
-  // brand tokens even when they are embedded in the product name so a visually
-  // equivalent item from another maker remains eligible for manual review.
   const productNameTokens = terms(identity.name);
   for (const token of terms(identity.brand ?? "")) productNameTokens.delete(token);
+
+  // Long marketplace titles contain repeated SEO terms, packaging claims and
+  // seller wording. Score the product's meaningful name/category tokens rather
+  // than requiring every word in the Shopee title to appear in a catalog title.
+  const genericTokens = new Set([
+    "original", "official", "new", "best", "sale", "promo", "free", "ongkir",
+    "murah", "termurah", "ready", "stock", "shop", "store", "toko", "premium",
+    "quality", "set", "pcs", "piece", "unit", "for", "with", "the", "and",
+    "by", "of", "in", "on", "a", "an"
+  ]);
   const expectedTokens = new Set([
     ...productNameTokens,
-    ...terms(identity.model ?? ""),
-    ...terms(identity.sku ?? ""),
-    ...terms(identity.variant ?? "")
+    ...terms(identity.category ?? "")
   ]);
+  for (const token of genericTokens) expectedTokens.delete(token);
   const reasons: string[] = ["Merek tidak digunakan sebagai syarat kecocokan produk."];
 
-  // Every supplied structured identifier is a hard constraint. Checking only
-  // model while ignoring SKU can attach media for a different sellable item.
-  const identifiers = [
+  const identifierValues = [
     ...(identity.model?.trim() ? [{ label: "Model", value: identity.model.trim() }] : []),
     ...(identity.sku?.trim() ? [{ label: "SKU", value: identity.sku.trim() }] : [])
   ];
-  const identifierChecks = identifiers.map((identifier) => ({
-    ...identifier,
-    matches: hasExactIdentifier(candidateTitle, identifier.value)
-  }));
-  const identifierMismatch = identifierChecks.filter((identifier) => !identifier.matches);
-  if (identifierMismatch.length > 0) {
+  const matchedIdentifiers = identifierValues.filter((item) => hasExactIdentifier(candidateTitle, item.value));
+  const missingIdentifiers = identifierValues.filter((item) => !hasExactIdentifier(candidateTitle, item.value));
+
+  // A catalog title that omits a model/SKU is incomplete evidence, not proof
+  // of a different product. Reject only a clearly conflicting identifier from
+  // the same identifier family (e.g. WH1000XM4 vs WH1000XM5).
+  const compact = (value: string): string => normalize(value).replace(/\s+/g, "");
+  const identifierConflict = missingIdentifiers.find((expected) => {
+    const expectedCode = compact(expected.value);
+    const normalizedCandidate = normalize(candidateTitle).replace(/\s+/g, "");
+    // Explicitly different SKU in the same family is a hard conflict.
+    // An omitted SKU/model remains incomplete evidence, not a rejection.
+    if (expected.label === "SKU") {
+      const skuFamily = expected.value.match(/^([a-z]+)[-_]/i)?.[1]?.toLowerCase();
+      if (skuFamily && normalizedCandidate.includes(skuFamily)) return true;
+    }
+    if (expectedCode.length < 6) return false;
+    const candidateCodes = candidateTitle.match(/[a-z0-9][a-z0-9-]{4,}[0-9][a-z0-9-]*/gi) ?? [];
+    return candidateCodes.some((candidateCode) => {
+      const actualCode = compact(candidateCode);
+      let common = 0;
+      while (common < Math.min(expectedCode.length, actualCode.length) &&
+        expectedCode[common] === actualCode[common]) common++;
+      return common >= 6 && actualCode !== expectedCode;
+    });
+  });
+  if (identifierConflict) {
     return {
       score: 0,
       status: "rejected",
-      reasons: identifierMismatch.map((identifier) => `${identifier.label} tidak cocok dengan identitas produk.`)
+      reasons: [`${identifierConflict.label} menunjukkan kode berbeda dari identitas produk.`]
     };
   }
-  const identifierMatches = identifierChecks.length > 0;
-  for (const identifier of identifierChecks) {
-    reasons.push(`${identifier.label} cocok secara tekstual.`);
-  }
+
+  for (const item of matchedIdentifiers) reasons.push(`${item.label} cocok secara tekstual.`);
+  for (const item of missingIdentifiers) reasons.push(`${item.label} tidak tercantum pada judul kandidat; belum dapat dipastikan, bukan otomatis dianggap berbeda.`);
 
   const variant = identity.variant?.trim();
-  const variantMatches = !variant || hasExactIdentifier(candidateTitle, variant);
-  if (variant && variantMatches) reasons.push("Varian cocok secara tekstual.");
-  if (variant && !variantMatches) reasons.push("Varian tidak ditemukan pada judul hasil.");
+  const variantMatches = Boolean(variant && hasExactIdentifier(candidateTitle, variant));
+  if (variantMatches) reasons.push("Varian cocok secara tekstual.");
+  else if (variant) reasons.push("Varian tidak tercantum pada judul kandidat; perlu pemeriksaan visual/manual.");
 
   const titleScore = overlap(expectedTokens, actualTokens);
   const productNameScore = overlap(productNameTokens, actualTokens);
-  if (titleScore > 0) reasons.push(`Kemiripan token identitas non-merek: ${Math.round(titleScore * 100)}%.`);
-  if (productNameTokens.size > 0) {
-    reasons.push(`Kemiripan nama produk: ${Math.round(productNameScore * 100)}% (dihitung tanpa syarat kecocokan merek).`);
-  }
-  const score = Math.round(Math.min(1, titleScore * 0.8 + (identifierMatches ? 0.15 : 0) + (variantMatches && variant ? 0.05 : 0)) * 100);
+  if (titleScore > 0) reasons.push(`Kemiripan token produk/kategori: ${Math.round(titleScore * 100)}%.`);
+  if (productNameTokens.size > 0) reasons.push(`Kemiripan nama produk: ${Math.round(productNameScore * 100)}% (tanpa syarat merek).`);
 
-  if (identifierMatches && variantMatches) {
-    // Model/SKU and variant can also appear in accessory listings. Keep
-    // candidates reviewable without treating title similarity as visual proof.
-    if (productNameTokens.size > 0 && productNameScore < 0.7) {
-      return {
-        score,
-        status: "review_required",
-        reasons: [...reasons, "Model/SKU dan varian cocok, tetapi nama produk belum cukup cocok; kandidat mungkin aksesori atau produk terkait."]
-      };
-    }
+  const identifierCoverage = identifierValues.length === 0 ? 0 :
+    matchedIdentifiers.length / identifierValues.length;
+  const score = Math.round(Math.min(100,
+    titleScore * 75 + identifierCoverage * 15 + (variantMatches ? 10 : 0)
+  ));
+
+  // A structured SKU on a short/generic Shopee product name is a key
+  // discriminator. If the catalog omits that SKU and the title only offers a
+  // loose semantic synonym, do not queue it as the same product.
+  if (identity.sku?.trim() &&
+      missingIdentifiers.some((item) => item.label === "SKU") &&
+      matchedIdentifiers.length === 0 &&
+      productNameScore < 0.7) {
+    return {
+      score: 0,
+      status: "rejected",
+      reasons: [...reasons, "SKU terstruktur belum cocok dan judul hanya memiliki kemiripan sinonim yang terlalu umum."]
+    };
+  }
+
+  // Matching a model/variant is not enough when the title describes an
+  // accessory (for example a carrying case) rather than the product itself.
+  if (matchedIdentifiers.length > 0 && productNameTokens.size > 0 && productNameScore < 0.7) {
+    return {
+      score,
+      status: "review_required",
+      reasons: [...reasons, "Model/SKU cocok, tetapi nama produk belum cukup cocok; kandidat mungkin aksesori atau produk terkait."]
+    };
+  }
+
+  // Strong match remains intentionally demanding. Missing model/SKU or variant
+  // data keeps a candidate reviewable, never auto-verified.
+  if (identifierValues.length > 0 &&
+      matchedIdentifiers.length === identifierValues.length &&
+      (!variant || variantMatches) &&
+      titleScore >= 0.75) {
     return { score: Math.max(score, 90), status: "strong_match", reasons };
   }
-  if (identifierMatches && variant && !variantMatches) {
-    return { score, status: "review_required", reasons: [...reasons, "Model cocok, tetapi varian belum terbukti cocok; perlu pemeriksaan manual."] };
+
+  if (terms(identity.name).has("lipstick") &&
+      (terms(identity.name).has("rak") || terms(identity.name).has("rack")) &&
+      terms(candidateTitle).has("lipstick") &&
+      !isLipstickStorageAccessoryTitleMatch(identity.name, candidateTitle)) {
+    return { score: 0, status: "rejected", reasons: [...reasons, "Judul menunjukkan produk lipstick atau holder yang tidak mengidentifikasi rak lipstick."] };
   }
-  // A bounded semantic synonym rule admits lipstick storage accessories for
-  // manual review, without treating category similarity as product identity.
-  // Structured model/SKU mismatches have already been rejected above.
-  if (!identifierMatches && variantMatches &&
-      isLipstickStorageAccessoryTitleMatch(identity.name, candidateTitle)) {
+
+  if (isLipstickStorageAccessoryTitleMatch(identity.name, candidateTitle)) {
     return {
       score: Math.max(score, 55),
       status: "review_required",
-      reasons: [...reasons, "Istilah rak/holder/organizer cocok secara semantik dengan kategori produk; identitas fisik belum terbukti dan wajib diperiksa manusia."]
+      reasons: [...reasons, "Istilah rak/holder/organizer sesuai kategori; identitas fisik tetap wajib diperiksa manusia."]
     };
   }
-  if (!identifierMatches && variantMatches &&
-      isStorageRackSynonymTitleMatch(identity.name, candidateTitle)) {
+  if (isStorageRackSynonymTitleMatch(identity.name, candidateTitle)) {
     return {
       score: Math.max(score, 55),
       status: "review_required",
-      reasons: [...reasons, "Bentuk rak penyimpanan atau troli cocok secara kategori; model, dimensi, jumlah susun, dan varian belum terbukti. Kandidat wajib diperiksa manusia."]
+      reasons: [...reasons, "Bentuk rak/troli sesuai kategori; model, dimensi, jumlah susun, material, dan varian wajib diperiksa manusia."]
     };
   }
 
-  const sharedProductTokens = [...productNameTokens].filter((token) => actualTokens.has(token));
-  if (!identifierMatches && titleScore >= 0.4 && productNameScore >= 0.4 && sharedProductTokens.length >= 2) {
+  // A 50%+ semantic/title match is enough to enter the manual review queue.
+  // This score is textual relevance, not computer-vision similarity.
+  if (titleScore >= 0.5 && expectedTokens.size >= 2) {
     return {
       score: Math.max(score, Math.round(titleScore * 100)),
       status: "review_required",
-      reasons: [...reasons, "Kemiripan kategori/nama cukup untuk antrean review; bentuk, fungsi, material, warna, dan variasi harus dibandingkan secara visual oleh admin."]
+      reasons: [...reasons, "Kecocokan nama/kategori cukup untuk antrean review; cocokkan bentuk, fungsi, material, warna, ukuran, dan varian harus dibandingkan secara visual."]
     };
   }
-  return { score, status: "rejected", reasons: [...reasons, "Kecocokan identitas belum cukup kuat."] };
+  return {
+    score,
+    status: "rejected",
+    reasons: [...reasons, "Kemiripan nama/kategori belum mencapai ambang 50% untuk antrean review."]
+  };
 };
 
 const RESERVED_HOST_SUFFIXES = [
