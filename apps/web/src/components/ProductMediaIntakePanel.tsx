@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Product } from "@affiliateos/shared";
 import { api } from "../api/client";
 import { ProductMediaBatchIntake } from "./ProductMediaBatchIntake";
+import { ShopeeBrowserMediaCapture } from "./ShopeeBrowserMediaCapture";
 
 export function ProductMediaIntakePanel() {
   const [panelVisible, setPanelVisible] = useState(false);
@@ -257,6 +258,7 @@ export function ProductMediaIntakePanel() {
               Saya memiliki hak atau izin yang sah untuk menggunakan setiap file yang dipilih dalam konten promosi affiliate. Akses akun afiliasi atau izin membagikan tautan produk bukan izin memakai foto/video milik penjual.
             </label>
             <button type="button" onClick={() => void uploadSelectedFiles()} disabled={uploading || (!imageFile && !videoFile) || !sourcePublisher.trim() || !rightsConfirmed}>{uploading ? "Mengunggah file…" : "Unggah file media"}</button>
+            <ShopeeBrowserMediaCapture product={selectedProduct} />
             <ProductMediaBatchIntake products={products} />
             <p className="shopee-import-note">Upload menyimpan aset dengan status hak UNVERIFIED. Upload tidak membuktikan kepemilikan atau lisensi dan tidak membuat aset otomatis siap publikasi. Admin harus memeriksa bukti hak pada panel Verifikasi Hak Media.</p>
             <label htmlFor="product-media-image">URL gambar langsung (opsional)</label>
