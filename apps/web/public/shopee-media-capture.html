@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AffiliateOS · Penangkap Media Halaman Shopee</title>
+<style>
+body{font:16px/1.55 system-ui,sans-serif;max-width:760px;margin:32px auto;padding:0 18px;color:#18212b}
+textarea{width:100%;min-height:150px;font:12px/1.4 monospace;box-sizing:border-box;padding:12px}
+button{padding:10px 16px;margin:10px 0;cursor:pointer}
+.note{background:#f1f5f9;padding:14px;border-radius:8px}
+</style>
+</head>
+<body>
+<h1>Penangkap Media Halaman Produk Shopee</h1>
+<p>Bookmarklet ini membaca elemen gambar dan video yang sudah tampil di halaman produk Shopee yang sedang Anda buka. Hasilnya berupa file JSON untuk diimpor ke panel <b>Media Produk</b> AffiliateOS.</p>
+<ol>
+<li>Buat bookmark baru di browser dan beri nama <b>AffiliateOS – Tangkap Media Shopee</b>.</li>
+<li>Salin seluruh teks bookmarklet di bawah ke kolom URL/alamat bookmark tersebut.</li>
+<li>Buka tautan produk dari CSV Affiliate di browser dan tunggu galeri produk tampil.</li>
+<li>Jalankan bookmarklet. File JSON akan diunduh ke perangkat.</li>
+<li>Kembali ke AffiliateOS, pilih produk yang sama, lalu unggah JSON tersebut di bagian penangkap media.</li>
+</ol>
+<button id="copy" type="button">Salin bookmarklet</button>
+<textarea id="code" readonly></textarea>
+<p id="status" role="status"></p>
+<div class="note">
+<b>Batas kerja:</b> hanya membaca DOM gambar/video yang sudah dimuat pada halaman terbuka. Bookmarklet tidak membaca cookie/token, tidak memanggil endpoint API, tidak menembus CAPTCHA/login, tidak mengunduh file media, dan tidak mengubah hak penggunaan. Kandidat yang masuk ke AffiliateOS tetap PENDING dan UNVERIFIED untuk ditinjau.
+</div>
+<script>
+const code = "javascript:(()=>{try{if(!/(^|\\.)shopee\\.co\\.id$/i.test(location.hostname))throw Error('Buka halaman produk Shopee Indonesia terlebih dahulu.');const media=[];const seen=new Set();const add=(kind,raw,index)=>{try{const u=new URL(raw,location.href);if(u.protocol!=='https:'||u.username||u.password)return;const key=kind+':'+u.href;if(seen.has(key))return;seen.add(key);media.push({kind,url:u.href,index});}catch{}};document.querySelectorAll('img').forEach((el,i)=>{const r=el.getBoundingClientRect();if(el.complete&&el.naturalWidth>=120&&el.naturalHeight>=120&&r.width>=40&&r.height>=40)add('image',el.currentSrc||el.src||el.getAttribute('data-src'),i);});document.querySelectorAll('video').forEach((el,i)=>{add('video',el.currentSrc||el.src,i);el.querySelectorAll('source').forEach(s=>add('video',s.src,i));});if(!media.length)throw Error('Tidak ada gambar/video galeri yang sudah termuat. Pastikan halaman produk tampil, lalu coba lagi.');const data={version:1,pageUrl:location.href,pageTitle:document.title,capturedAt:new Date().toISOString(),media:media.slice(0,100)};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='shopee-media-'+Date.now()+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1500);alert('Berhasil menangkap '+data.media.length+' kandidat media. Periksa file JSON sebelum mengimpornya ke AffiliateOS.');}catch(e){alert(e.message||'Penangkapan media gagal.');}})();";
+document.getElementById('code').value=code;
+document.getElementById('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(code);document.getElementById('status').textContent='Bookmarklet berhasil disalin.';}catch{document.getElementById('code').select();document.getElementById('status').textContent='Salin teks bookmarklet secara manual.';}});
+</script>
+</body>
+</html>
