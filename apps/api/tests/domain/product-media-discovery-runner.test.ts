@@ -838,8 +838,12 @@ test("uses Wikimedia fallback on empty Openverse results only when model or SKU 
   const originalFetch = globalThis.fetch;
   let openverseCalls = 0;
   let wikimediaCalls = 0;
-  globalThis.fetch = async () => {
+  const wikimediaSearchQueries: string[] = [];
+  globalThis.fetch = async (input) => {
     wikimediaCalls++;
+    const requestedUrl = new URL(input instanceof Request ? input.url : input.toString());
+    const searchQuery = requestedUrl.searchParams.get("gsrsearch");
+    if (searchQuery) wikimediaSearchQueries.push(searchQuery);
     return new Response(JSON.stringify({ query: { pages: [] } }), {
       status: 200,
       headers: { "content-type": "application/json" }
@@ -877,7 +881,7 @@ test("uses Wikimedia fallback on empty Openverse results only when model or SKU 
     } as Product;
     await runner.discover(identifiedProduct, true);
     assert.equal(openverseCalls, 1);
-    assert.equal(wikimediaCalls, 1, "structured model/SKU identity should permit one targeted fallback");
+    assert.equal(wikimediaSearchQueries.length, 3, "structured model/SKU identity should use the bounded three-query fallback");
 
     await runner.discover({
       ...product,
@@ -885,7 +889,7 @@ test("uses Wikimedia fallback on empty Openverse results only when model or SKU 
       productUrl: "https://shopee.co.id/product/123/457"
     }, true);
     assert.equal(openverseCalls, 2);
-    assert.equal(wikimediaCalls, 1, "generic products must remain single-provider to protect egress");
+    assert.equal(wikimediaSearchQueries.length, 3, "generic products must not trigger additional Wikimedia searches");
   } finally {
     globalThis.fetch = originalFetch;
     resetOpenverseCircuitForTests();
