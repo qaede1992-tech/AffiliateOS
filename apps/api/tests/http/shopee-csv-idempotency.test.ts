@@ -237,7 +237,7 @@ test("Shopee CSV import carries brand, model, SKU, and variant into product disc
     const openverseQuery = buildProductMediaSearchQuery(persistedIdentity);
     const wikimediaQueries = buildWikimediaCommonsQueries(persistedIdentity);
     assert.match(openverseQuery, /AquaPro.*AP-1000.*SKU-AP-1000-BLK.*Hitam 1 Liter/);
-    assert.deepEqual(wikimediaQueries, ["AquaPro AP-1000 SKU-AP-1000-BLK Hitam 1 Liter water bottle"]);
+    assert.deepEqual(wikimediaQueries, [\n      "AP-1000 SKU-AP-1000-BLK",\n      "AquaPro AP-1000 SKU-AP-1000-BLK",\n      "AquaPro AP-1000 SKU-AP-1000-BLK Hitam 1 Liter water bottle"\n    ]);
 
     const outboundRequests: URL[] = [];
     const savedCandidates: unknown[] = [];
