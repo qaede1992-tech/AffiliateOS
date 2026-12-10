@@ -157,7 +157,8 @@ const services = createServices(
   environment.AUTONOMOUS_PUBLICATION_ENABLED,
   {
     clientId: environment.OPENVERSE_CLIENT_ID,
-    clientSecret: environment.OPENVERSE_CLIENT_SECRET
+    clientSecret: environment.OPENVERSE_CLIENT_SECRET,
+    braveApiKey: environment.BRAVE_SEARCH_API_KEY
   },
   persistence.preMediaEligibility,
   localProductMediaStorage,
