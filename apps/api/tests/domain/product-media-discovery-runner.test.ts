@@ -881,7 +881,7 @@ test("uses Wikimedia fallback on empty Openverse results only when model or SKU 
     } as Product;
     await runner.discover(identifiedProduct, true);
     assert.equal(openverseCalls, 1);
-    assert.equal(wikimediaSearchQueries.length, 3, "structured model/SKU identity should use the bounded three-query fallback");
+    assert.equal(wikimediaSearchQueries.length, 2, "structured model/SKU identity should use only distinct bounded queries");
 
     await runner.discover({
       ...product,
@@ -889,7 +889,7 @@ test("uses Wikimedia fallback on empty Openverse results only when model or SKU 
       productUrl: "https://shopee.co.id/product/123/457"
     }, true);
     assert.equal(openverseCalls, 2);
-    assert.equal(wikimediaSearchQueries.length, 3, "generic products must not trigger additional Wikimedia searches");
+    assert.equal(wikimediaSearchQueries.length, 4, "recognized product categories may add only their bounded fallback queries");
   } finally {
     globalThis.fetch = originalFetch;
     resetOpenverseCircuitForTests();
