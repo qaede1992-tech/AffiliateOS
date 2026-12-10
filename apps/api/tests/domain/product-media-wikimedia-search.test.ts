@@ -760,5 +760,9 @@ test("prioritizes structured Wikimedia identity queries before category context"
     sku: "SKU-42",
     category: "Rak Lipstick"
   });
-  assert.deepEqual(queries, [\n    "Top006 SKU-42",\n    "ExampleBrand Top006 SKU-42",\n    "ExampleBrand Top006 SKU-42 lipstick organizer rack"\n  ]);
+  assert.deepEqual(queries, [
+    "Top006 SKU-42",
+    "ExampleBrand Top006 SKU-42",
+    "ExampleBrand Top006 SKU-42 lipstick organizer rack"
+  ]);
 });
