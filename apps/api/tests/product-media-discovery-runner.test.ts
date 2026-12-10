@@ -108,6 +108,13 @@ test("Shopee access challenge falls through to bounded Openverse catalog review 
       return records;
     }
   } as unknown as ProductMediaCandidateRepository;
+  const completedAttempts: Array<{ outcome: string; nextRetryAt: string }> = [];
+  const attempts = {
+    async claim() { return true; },
+    async complete(input: { outcome: string; nextRetryAt: string }) {
+      completedAttempts.push({ outcome: input.outcome, nextRetryAt: input.nextRetryAt });
+    }
+  };
   const runner = new ProductMediaDiscoveryRunner(
     { bucketName: "affiliate-media" } as ProductMediaStorageClient,
     assets,
@@ -133,7 +140,8 @@ test("Shopee access challenge falls through to bounded Openverse catalog review 
           source: "Openverse"
         }]
       }), { status: 200, headers: { "content-type": "application/json" } })
-    }
+    },
+    attempts
   );
 
   try {
@@ -146,6 +154,11 @@ test("Shopee access challenge falls through to bounded Openverse catalog review 
     assert.equal(saved[0]?.reviewStatus, "pending");
     assert.equal(saved[0]?.rightsStatus, "unverified");
     assert.equal(saved[0]?.identityStatus, "review_required");
+    const shopeeAttempt = completedAttempts.find((attempt) => attempt.outcome === "no_results");
+    assert.ok(shopeeAttempt, "a Shopee access challenge must enter the no-results cooldown");
+    const retryDelayMs = Date.parse(shopeeAttempt.nextRetryAt) - Date.now();
+    assert.ok(retryDelayMs > 23 * 60 * 60_000 && retryDelayMs <= 24 * 60 * 60_000,
+      "a Shopee access challenge must pause retries for approximately 24 hours");
   } finally {
     resetOpenverseCircuitForTests();
   }
