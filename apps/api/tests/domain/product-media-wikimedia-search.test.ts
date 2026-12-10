@@ -510,7 +510,11 @@ test("keeps brand/model identity and category context in one Wikimedia query", (
     model: "TB-100",
     category: "Water Bottle"
   });
-  assert.deepEqual(queries, ["ExampleBrand TB-100 water bottle"]);
+  assert.deepEqual(queries, [
+    "TB-100",
+    "ExampleBrand TB-100",
+    "ExampleBrand TB-100 water bottle"
+  ]);
 });
 
 
