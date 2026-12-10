@@ -13,14 +13,14 @@ interface CaptureManifest {
 const listingIds = (value: string): string | null => {
   try {
     const url = new URL(value);
-    if (url.protocol !== "https:" || !/(^|\\.)shopee\\.co\\.id$/i.test(url.hostname)) return null;
+    if (url.protocol !== "https:" || !/(^|\.)shopee\.co\.id$/i.test(url.hostname)) return null;
     const parts = url.pathname.split("/").filter(Boolean);
     const productIndex = parts.indexOf("product");
-    if (productIndex >= 0 && /^\\d+$/.test(parts[productIndex + 1] ?? "") && /^\\d+$/.test(parts[productIndex + 2] ?? "")) {
+    if (productIndex >= 0 && /^\d+$/.test(parts[productIndex + 1] ?? "") && /^\d+$/.test(parts[productIndex + 2] ?? "")) {
       return `${parts[productIndex + 1]}:${parts[productIndex + 2]}`;
     }
-    const slug = parts.find((part) => /(?:-i|\\.i)\\.\\d+\\.\\d+/.test(part));
-    const ids = slug?.match(/(?:-i|\\.i)\\.(\\d+)\\.(\\d+)/);
+    const slug = parts.find((part) => /(?:-i|\.i)\.\d+\.\d+/.test(part));
+    const ids = slug?.match(/(?:-i|\.i)\.(\d+)\.(\d+)/);
     return ids ? `${ids[1]}:${ids[2]}` : null;
   } catch {
     return null;
