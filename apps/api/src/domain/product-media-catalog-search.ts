@@ -139,7 +139,7 @@ export const evaluateProductMediaIdentity = (
   const compact = (value: string): string => normalize(value).replace(/\s+/g, "");
   const identifierConflict = missingIdentifiers.find((expected) => {
     const expectedCode = compact(expected.value);
-    const normalizedCandidate = normalize(candidateTitle).replace(/\\s+/g, "");
+    const normalizedCandidate = normalize(candidateTitle).replace(/\s+/g, "");
     // Explicitly different SKU in the same family is a hard conflict.
     // An omitted SKU/model remains incomplete evidence, not a rejection.
     if (expected.label === "SKU") {
@@ -226,7 +226,7 @@ export const evaluateProductMediaIdentity = (
 
   // A 50%+ semantic/title match is enough to enter the manual review queue.
   // This score is textual relevance, not computer-vision similarity.
-  if (titleScore >= 0.4 && expectedTokens.size >= 2) {
+  if (titleScore >= 0.5 && expectedTokens.size >= 2) {
     return {
       score: Math.max(score, Math.round(titleScore * 100)),
       status: "review_required",
