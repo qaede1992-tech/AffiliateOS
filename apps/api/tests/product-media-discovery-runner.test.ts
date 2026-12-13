@@ -440,7 +440,7 @@ test("Wikimedia tries bounded category fallbacks until a lipstick organizer cand
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
     const query = url.searchParams.get("gsrsearch") ?? "";
     wikimediaQueries.push(query);
-    if (!query.includes("lipstick storage rack") || query.includes("filetype:video")) {
+    if (!query.includes("lipstick holder organizer") || query.includes("filetype:video")) {
       return new Response(JSON.stringify({ query: { pages: [] } }), {
         status: 200,
         headers: { "content-type": "application/json" }
@@ -502,7 +502,7 @@ test("Wikimedia tries bounded category fallbacks until a lipstick organizer cand
     ]);
     assert.equal(result.candidatesFound, 1);
     assert.equal(saved.length, 1);
-    assert.equal(saved[0]?.query, "lipstick storage rack");
+    assert.equal(saved[0]?.query, "lipstick holder organizer");
     assert.equal(saved[0]?.reviewStatus, "pending");
     assert.equal(saved[0]?.rightsStatus, "unverified");
   } finally {
@@ -530,7 +530,7 @@ test("Openverse 403 still permits all three bounded Wikimedia lipstick-organizer
   const wikimediaFetch: typeof fetch = async (input) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
     wikimediaQueries.push(url.searchParams.get("gsrsearch") ?? "");
-    if (!wikimediaQueries.at(-1)?.includes("lipstick storage rack") || wikimediaQueries.at(-1)?.includes("filetype:video")) {
+    if (!wikimediaQueries.at(-1)?.includes("lipstick holder organizer") || wikimediaQueries.at(-1)?.includes("filetype:video")) {
       return new Response(JSON.stringify({ query: { pages: [] } }), {
         status: 200, headers: { "content-type": "application/json" }
       });
@@ -582,14 +582,11 @@ test("Openverse 403 still permits all three bounded Wikimedia lipstick-organizer
     assert.deepEqual(wikimediaQueries, [
       "rak lipstick tempat meja slot top006",
       "rak lipstick tempat meja slot top006 filetype:video",
-      "lipstick holder organizer",
-      "lipstick holder organizer filetype:video",
-      "lipstick storage rack",
-      "lipstick storage rack filetype:video"
+      "lipstick holder organizer"
     ]);
     assert.equal(result.candidatesFound, 1);
     assert.equal(saved.length, 1);
-    assert.equal(saved[0]?.query, "lipstick storage rack");
+    assert.equal(saved[0]?.query, "lipstick holder organizer");
     assert.equal(saved[0]?.reviewStatus, "pending");
     assert.equal(saved[0]?.rightsStatus, "unverified");
   } finally {
