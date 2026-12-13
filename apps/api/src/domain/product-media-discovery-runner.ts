@@ -722,7 +722,7 @@ export class ProductMediaDiscoveryRunner {
                   wikimediaFallbackAttempted = true;
                   const fallbackCandidates = await searchWikimediaCommonsProductMedia(identity, {
                     maxResults: 10,
-                    maxRequests: primaryCount === 0 ? Math.min(6, (buildWikimediaCommonsQueries(identity).length || 1) * 2) : 2,
+                    maxRequests: primaryCount === 0 ? Math.min(3, (buildWikimediaCommonsQueries(identity).length || 1) * 2) : 2,
                     stopAfterFirstNonEmpty: primaryCount === 0,
                     fetchImpl: this.wikimediaFetchImpl
                   });
