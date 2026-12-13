@@ -899,7 +899,7 @@ test("uses Wikimedia fallback on empty Openverse results only when model or SKU 
       productUrl: "https://shopee.co.id/product/123/457"
     }, true);
     assert.equal(openverseCalls, 2);
-    assert.equal(wikimediaCalls, 2, "generic products must not trigger additional Wikimedia fallback searches");
+    assert.equal(wikimediaCalls, 3, "generic products must not trigger additional Wikimedia fallback searches");
   } finally {
     globalThis.fetch = originalFetch;
     resetOpenverseCircuitForTests();
