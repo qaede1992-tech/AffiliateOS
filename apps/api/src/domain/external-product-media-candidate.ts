@@ -21,6 +21,8 @@ export interface ExternalProductMediaCandidateInput {
   title: string;
   sourcePublisher?: string;
   galleryIndex?: number;
+  /** Stable provider candidate ID supplied by discovery to make retries idempotent. */
+  candidateId?: string;
 }
 
 const safePublicHttpsUrl = (value: string): string | undefined => {
@@ -149,10 +151,13 @@ export class ExternalProductMediaCandidateService {
     ];
 
     const now = this.now().toISOString();
-    const candidateId = randomUUID();
+    if (input.candidateId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.candidateId)) {
+      throw new ExternalProductMediaCandidateError("INVALID_SOURCE_URL", "A stable candidate ID must be a valid UUID.", 400);
+    }
     const candidateHash = createHash("sha256")
       .update(input.mediaKind + "|" + landingPageUrl + "|" + mediaUrl)
       .digest("hex");
+    const candidateId = input.candidateId ?? randomUUID();
     const record: ProductMediaCandidateRecord = {
       id: candidateId,
       productId,
