@@ -515,7 +515,7 @@ export class ProductMediaDiscoveryRunner {
               // every 30 minutes as if the failure were transient.
               await completePublicPageAttempt("no_results");
             } else {
-              const candidates: ProductMediaCandidate[] = extracted.filter((candidate) => {
+              const candidates = extracted.filter((candidate) => {
               try {
                 const host = new URL(candidate.url).hostname.toLowerCase();
                 return (host === "susercontent.com" || host.endsWith(".susercontent.com") ||
