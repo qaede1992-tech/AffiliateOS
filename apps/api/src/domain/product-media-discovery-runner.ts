@@ -958,6 +958,7 @@ export class ProductMediaDiscoveryRunner {
         }
       }
       const catalogCandidates: ProductMediaCandidate[] = [];
+      const shopeeCsvMediaCandidates: ProductMediaCandidate[] = [];
       for (const candidate of [
         { kind: "video" as const, url: product.videoUrl },
         { kind: "image" as const, url: product.imageUrl }
@@ -968,10 +969,27 @@ export class ProductMediaDiscoveryRunner {
           if (mediaUrl.protocol !== "https:" || mediaUrl.username || mediaUrl.password) {
             throw new Error("Explicit catalog media URLs must use credential-free HTTPS.");
           }
+          const importProvenance = getShopeeCsvMediaImport(product, candidate.kind);
           if (isShopeeOwnedMediaHost(mediaUrl.hostname)) {
-            skipped.push({
+            // Shopee CDN files are accepted only when the exact media field was
+            // imported from the Shopee affiliate CSV. Restrict downloads to the
+            // dedicated public media CDNs; never fetch listing pages or arbitrary
+            // Shopee subdomains as media. Rights remain unverified.
+            const host = mediaUrl.hostname.toLowerCase().replace(/\\.$/, "");
+            const isShopeeCdn = host === "susercontent.com" || host.endsWith(".susercontent.com") ||
+              host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com");
+            if (!importProvenance || !isShopeeCdn) {
+              skipped.push({
+                url: mediaUrl.toString(),
+                reason: "Shopee-hosted media requires matching Shopee CSV provenance and an approved public media CDN host."
+              });
+              continue;
+            }
+            shopeeCsvMediaCandidates.push({
+              kind: candidate.kind,
               url: mediaUrl.toString(),
-              reason: "Automated download of Shopee-hosted media is disabled pending explicit written authorization."
+              source: "catalog",
+              importProvenance
             });
             continue;
           }
@@ -979,7 +997,7 @@ export class ProductMediaDiscoveryRunner {
             kind: candidate.kind,
             url: mediaUrl.toString(),
             source: "catalog",
-            importProvenance: getShopeeCsvMediaImport(product, candidate.kind)
+            ...(importProvenance ? { importProvenance } : {})
           });
         } catch {
           skipped.push({ url: candidate.url, reason: "Explicit catalog media URL could not be validated." });
@@ -991,6 +1009,14 @@ export class ProductMediaDiscoveryRunner {
           productId: product.id,
           nonMediaEligibilityPassed: true,
           candidates: catalogCandidates
+        }));
+      }
+      if (shopeeCsvMediaCandidates.length > 0) {
+        ingestionResults.push(await this.ingestion.ingest({
+          productId: product.id,
+          nonMediaEligibilityPassed: true,
+          candidates: shopeeCsvMediaCandidates,
+          transport: { allowedHosts: ["susercontent.com", "shopeeusercontent.com"] }
         }));
       }
       if (ingestionResults.length > 0) {
