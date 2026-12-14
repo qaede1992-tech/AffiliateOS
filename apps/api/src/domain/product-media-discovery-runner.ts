@@ -781,7 +781,7 @@ export class ProductMediaDiscoveryRunner {
                 wikimediaFallbackAttempted = true;
                 discovered = await searchWikimediaCommonsProductMedia(identity, {
                   maxResults: 10,
-                  maxRequests: Math.min(6, (buildWikimediaCommonsQueries(identity).length || 1) * 2),
+                  maxRequests: Math.min(3, (buildWikimediaCommonsQueries(identity).length || 1) * 2),
                   stopAfterFirstNonEmpty: true,
                   fetchImpl: this.wikimediaFetchImpl
                 });
