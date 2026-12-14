@@ -6,7 +6,7 @@ import type { Services } from "../domain/container.js";
 import type { PublicShopCatalogItem } from "../domain/repository.js";
 import type { ProviderEventStore } from "../db/provider-events.js";
 import { captureRawBody, getRawBody } from "./raw-body.js";
-import { createAffiliateSchema, affiliateOfferVerificationQuerySchema, productCollectionQuerySchema, affiliateOfferCollectionQuerySchema, createConversionSchema, createOfferSchema, scoreProductSchema, conversionIdSchema, createConversionAttributionSchema, marketplaceLinkSchema, marketplaceProductParamsSchema, marketplaceSearchSchema, marketplaceSlugSchema, marketplaceConversionSyncSchema, createMarketplaceConnectionSchema, marketplaceEnableSchema, bindAffiliateAccountSchema, updateMarketplaceConnectionSchema, createCampaignSchema, updateCampaignSchema, campaignCollectionQuerySchema, campaignIdSchema, campaignOfferParamsSchema, autonomousRunIdSchema, autonomousRunQuerySchema, autonomousDecisionAuditQuerySchema, trackingLinkQuerySchema, trackingLinkCollectionQuerySchema, trackingLinkStatsBatchSchema, createTrackingLinkSchema, trackingLinkIdSchema, recordClickSchema, contentQuerySchema, contentCollectionQuerySchema, contentIdSchema, contentStoryProductsSchema, attachProductMediaSchema, createContentSchema, updateContentSchema, scheduleContentSchema, socialAccountIdSchema, createSocialAccountSchema, updateSocialAccountSchema, socialCredentialRotationSchema, socialOAuthStartSchema, socialOAuthCallbackSchema, publicationJobIdSchema, publicationJobCollectionQuerySchema, tiktokPublicationApprovalSchema, importShopeeAffiliateFeedSchema, importShopeeAffiliateCsvSchema, productMediaParamsSchema, updateProductMediaSchema, updateProductIdentitySchema, generateProductImageSchema, reviewProductMediaIdentitySchema, productMediaRightsParamsSchema, deleteProductMediaSchema, updateProductMediaRightsSchema, productMediaCandidateListQuerySchema, productMediaCandidateReviewParamsSchema, reviewProductMediaCandidateSchema, externalProductMediaCandidateSchema, shopeeCommissionReportSchema, publicShopQuerySchema, createShopeeAffiliateLinkIntakeSchema, shopeeAffiliateLinkIntakeParamsSchema } from "./validation.js";
+import { createAffiliateSchema, affiliateOfferVerificationQuerySchema, productCollectionQuerySchema, affiliateOfferCollectionQuerySchema, createConversionSchema, createOfferSchema, scoreProductSchema, conversionIdSchema, createConversionAttributionSchema, marketplaceLinkSchema, marketplaceProductParamsSchema, marketplaceSearchSchema, marketplaceSlugSchema, marketplaceConversionSyncSchema, createMarketplaceConnectionSchema, marketplaceEnableSchema, bindAffiliateAccountSchema, updateMarketplaceConnectionSchema, createCampaignSchema, updateCampaignSchema, campaignCollectionQuerySchema, campaignIdSchema, campaignOfferParamsSchema, autonomousRunIdSchema, autonomousRunQuerySchema, autonomousDecisionAuditQuerySchema, autonomousPlatformsQuerySchema, autonomousCycleRunSchema, trackingLinkQuerySchema, trackingLinkCollectionQuerySchema, trackingLinkStatsBatchSchema, createTrackingLinkSchema, trackingLinkIdSchema, recordClickSchema, contentQuerySchema, contentCollectionQuerySchema, contentIdSchema, contentStoryProductsSchema, attachProductMediaSchema, createContentSchema, updateContentSchema, scheduleContentSchema, socialAccountIdSchema, createSocialAccountSchema, updateSocialAccountSchema, socialCredentialRotationSchema, socialOAuthStartSchema, socialOAuthCallbackSchema, publicationJobIdSchema, publicationJobCollectionQuerySchema, tiktokPublicationApprovalSchema, importShopeeAffiliateFeedSchema, importShopeeAffiliateCsvSchema, productMediaParamsSchema, updateProductMediaSchema, updateProductIdentitySchema, generateProductImageSchema, reviewProductMediaIdentitySchema, productMediaRightsParamsSchema, deleteProductMediaSchema, updateProductMediaRightsSchema, productMediaCandidateListQuerySchema, productMediaCandidateReviewParamsSchema, reviewProductMediaCandidateSchema, externalProductMediaCandidateSchema, shopeeCommissionReportSchema, publicShopQuerySchema, createShopeeAffiliateLinkIntakeSchema, shopeeAffiliateLinkIntakeParamsSchema } from "./validation.js";
 import { ProductOpportunityService } from "../domain/foundations.js";
 import { auditSecurityEvent } from "./app-audit.js";
 import { ProductMediaCandidateImportError } from "../domain/product-media-candidate-import.js";
@@ -356,7 +356,9 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
   app.get("/api/v1/publication-jobs/:jobId", writeGuard, async (request, reply) => { const { jobId } = publicationJobIdSchema.parse(request.params); const job = await services.publicationJobs.get(jobId); if (!job) return reply.status(404).send({ error: "PUBLICATION_JOB_NOT_FOUND", message: "Publication job does not exist." }); const content = await services.content.get(job.contentId); return { ...job, content }; });
   app.get("/api/v1/publishers/readiness", writeGuard, async () => list(await services.publisherReadiness.list()));
   app.get("/api/v1/autonomous/status", writeGuard, async () => services.autonomousScheduler.status);
-  app.get("/api/v1/autonomous/preview", writeGuard, async () => services.autonomousScheduler.previewSelection());
+  app.get("/api/v1/autonomous/preview", writeGuard, async (request) =>
+    services.autonomousScheduler.previewSelection(autonomousPlatformsQuerySchema.parse(request.query))
+  );
   app.get("/api/v1/autonomous/health", writeGuard, async () => {
     const [accepted, processing, failed, recoverable, publishers] = await Promise.all([
       services.autonomousRuns.list({ status: "accepted", limit: 100 }),
@@ -398,12 +400,14 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
   app.get("/api/v1/autonomous/runs/:runId", writeGuard, async (request) => { const { runId } = autonomousRunIdSchema.parse(request.params); return services.autonomousRuns.findById(runId); });
   app.post("/api/v1/autonomous/runs/:runId/retry", writeGuard, async (request) => { const { runId } = autonomousRunIdSchema.parse(request.params); const run = await services.autonomousRuns.retry(runId); auditSecurityEvent(request.log, request, "autonomous_run_retry_requested", { runId, status: run.status, attemptCount: String(run.attemptCount) }); return run; });
   app.post("/api/v1/autonomous/cycles/run", writeGuard, async (request, reply) => {
-    const result = await services.autonomousScheduler.runNow();
+    const input = autonomousCycleRunSchema.parse(request.body ?? {});
+    const result = await services.autonomousScheduler.runNow(input);
     const status = services.autonomousScheduler.status;
     auditSecurityEvent(request.log, request, "autonomous_cycle_triggered", {
       executed: Boolean(result),
       active: status.active,
-      skipReason: status.lastSkipReason
+      skipReason: status.lastSkipReason,
+      platforms: input.platforms?.join(",") ?? "default"
     });
     if (result) return reply.status(200).send({ status: "completed", result });
     if (status.active) return reply.status(202).send({ status: "already_running" });
