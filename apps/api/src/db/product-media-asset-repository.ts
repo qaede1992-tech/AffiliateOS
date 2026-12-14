@@ -251,8 +251,8 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
         } catch {
           throw new Error("Trusted system identity review requires valid Shopee page and media URLs.");
         }
-        const pageHost = pageUrl.hostname.toLowerCase().replace(/\\.$/, "");
-        const mediaHost = sourceUrl.hostname.toLowerCase().replace(/\\.$/, "");
+        const pageHost = (pageUrl.hostname.toLowerCase().endsWith(".") ? pageUrl.hostname.toLowerCase().slice(0, -1) : pageUrl.hostname.toLowerCase());
+        const mediaHost = (sourceUrl.hostname.toLowerCase().endsWith(".") ? sourceUrl.hostname.toLowerCase().slice(0, -1) : sourceUrl.hostname.toLowerCase());
         const isShopeePageHost = pageHost === "shopee.co.id" || pageHost.endsWith(".shopee.co.id");
         const isShopeeMediaHost = mediaHost === "susercontent.com" || mediaHost.endsWith(".susercontent.com") ||
           mediaHost === "shopeeusercontent.com" || mediaHost.endsWith(".shopeeusercontent.com");
