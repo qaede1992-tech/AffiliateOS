@@ -160,5 +160,12 @@ export const autonomousPlatformsQuerySchema = z.object({
 }).strict());
 
 export const autonomousCycleRunSchema = z.object({
-  platforms: z.array(autonomousPlatformSchema).min(1).max(2).optional()
-}).strict();
+  platforms: z.array(autonomousPlatformSchema).min(1).max(2).optional(),
+  includeCompletedOpportunities: z.literal(true).optional()
+}).strict().transform(({ platforms, includeCompletedOpportunities }) => ({
+  ...(platforms ? { platforms } : {}),
+  ...(includeCompletedOpportunities ? { excludeCompletedOpportunities: false as const } : {})
+})).pipe(z.object({
+  platforms: z.array(autonomousPlatformSchema).min(1).max(2).optional(),
+  excludeCompletedOpportunities: z.literal(false).optional()
+}).strict());
