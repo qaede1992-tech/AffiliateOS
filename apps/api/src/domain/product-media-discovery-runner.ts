@@ -6,7 +6,7 @@ import { ProductMediaIngestionService } from "./product-media-ingestion.js";
 import type { ProductMediaAssetRepository } from "./product-media-ingestion.js";
 import type { ProductMediaStorageClient } from "./supabase-storage.js";
 import { ProductPromoVideoRenderer, type ProductPromoVideoRenderResult } from "./product-promo-video-renderer.js";
-import { hasCurrentVerifiedRights, hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
+import { hasCurrentVerifiedRights, hasShopeePublicListingAutoPublishEligibility } from "./product-media-publication-rights.js";
 import { evaluateProductMediaAssetReadiness } from "./media-readiness-evaluator.js";
 import { createHash, randomUUID } from "node:crypto";
 import { buildProductMediaSearchQuery, getOpenverseHttpFailureDetails, searchOpenverseProductMedia, type ProductMediaCatalogCandidate, type ProductMediaCatalogSearchOptions } from "./product-media-catalog-search.js";
@@ -210,10 +210,7 @@ export class ProductMediaDiscoveryRunner {
   ): boolean {
     const currentHash = hashes.get(asset.productId);
     const rightsEligible = hasCurrentVerifiedRights(asset) ||
-      (allowShopeePublicPageMedia &&
-        asset.sourceProvider === "shopee-public-page" &&
-        asset.rightsStatus === "unverified" &&
-        hasSnapshotBoundProductIdentity(asset));
+      (allowShopeePublicPageMedia && hasShopeePublicListingAutoPublishEligibility(asset));
     return rightsEligible && hasSnapshotBoundProductIdentity(asset) &&
       Boolean(currentHash) && currentHash === asset.productIdentitySnapshotHash;
   }
