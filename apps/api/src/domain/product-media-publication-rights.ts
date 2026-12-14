@@ -41,12 +41,12 @@ const hasCurrentProductIdentitySnapshot = async (
 };
 
 const isShopeeProductPageHost = (hostname: string): boolean => {
-  const host = hostname.toLowerCase().replace(/\\.$/, "");
+  const host = hostname.toLowerCase().replace(/\.$/, "");
   return host === "shopee.co.id" || host.endsWith(".shopee.co.id");
 };
 
 const isShopeePublicMediaCdnHost = (hostname: string): boolean => {
-  const host = hostname.toLowerCase().replace(/\\.$/, "");
+  const host = hostname.toLowerCase().replace(/\.$/, "");
   return host === "susercontent.com" || host.endsWith(".susercontent.com") ||
     host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com");
 };
