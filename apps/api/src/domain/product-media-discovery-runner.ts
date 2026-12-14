@@ -141,14 +141,22 @@ const getShopeeCsvMediaImport = (
 };
 
 const hasUsableExplicitMediaUrl = (product: Product): boolean =>
-  [product.imageUrl, product.videoUrl].some((value) => {
+  ([
+    { kind: "image" as const, value: product.imageUrl },
+    { kind: "video" as const, value: product.videoUrl }
+  ]).some(({ kind, value }) => {
     if (!value?.trim()) return false;
     try {
       const url = new URL(value);
       if (url.protocol !== "https:" || url.username || url.password) return false;
-      // CSV provenance records origin, not permission to automatically download
-      // Shopee-owned assets. Those URLs are deliberately excluded from ingestion.
-      return !isShopeeOwnedMediaHost(url.hostname);
+      if (!isShopeeOwnedMediaHost(url.hostname)) return true;
+
+      // Matching CSV field provenance makes approved public Shopee CDN media
+      // an explicit source, avoiding redundant page and external-catalog discovery.
+      const host = url.hostname.toLowerCase().replace(/\.$/, "");
+      const approvedShopeeCdn = host === "susercontent.com" || host.endsWith(".susercontent.com") ||
+        host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com");
+      return approvedShopeeCdn && Boolean(getShopeeCsvMediaImport(product, kind));
     } catch {
       return false;
     }
