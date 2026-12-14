@@ -197,11 +197,38 @@ export const extractProductMediaCandidates = (
   // Shopee's public server-rendered product state commonly exposes image IDs in
   // an "images" array. Convert only those IDs to the public image CDN URL; do not
   // execute page JavaScript, call private APIs, or infer IDs from unrelated fields.
-  const imageArrayPattern = /"(?:images|image_list|imageList)"\s*:\s*\[([^\]]{1,12000})\]/gi;
-  for (const match of html.matchAll(imageArrayPattern)) {
-    const fragment = match[1] ?? "";
+  // Locate complete arrays rather than relying on a short regular-expression
+  // window. Large galleries can exceed the previous 12 KB limit. Scan at most
+  // 100 KB per recognized array and never evaluate page JavaScript.
+  const imageArrayKeyPattern = /"(?:images|image_list|imageList)"\s*:\s*\[/gi;
+  for (const match of html.matchAll(imageArrayKeyPattern)) {
+    const openingBracket = (match.index ?? 0) + match[0].lastIndexOf("[");
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let closingBracket = -1;
+    const scanEnd = Math.min(html.length, openingBracket + 100_000);
+    for (let cursor = openingBracket; cursor < scanEnd; cursor++) {
+      const character = html[cursor] ?? "";
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (character === "\\") escaped = true;
+        else if (character === '"') inString = false;
+        continue;
+      }
+      if (character === '"') inString = true;
+      else if (character === "[") depth++;
+      else if (character === "]") {
+        depth--;
+        if (depth === 0) { closingBracket = cursor; break; }
+      }
+    }
+    if (closingBracket < 0) continue;
+    const fragment = html.slice(openingBracket + 1, closingBracket);
     for (const item of fragment.matchAll(/"((?:\\.|[^"\\])*)"/g)) {
-      const raw = (item[1] ?? "").replace(/\\\//g, "/").replace(/\\u0026/gi, "&");
+      let raw = "";
+      try { raw = JSON.parse('"'+(item[1] ?? "")+'"') as string; }
+      catch { continue; }
       if (/^https:\/\//i.test(raw)) {
         try {
           const mediaUrl = new URL(raw);
