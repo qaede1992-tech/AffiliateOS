@@ -52,6 +52,30 @@ describe("AutonomousExecutionService", () => {
     assert.equal(result.rejected[0]?.reasons.includes("No affiliate offer selected"), true);
   });
 
+  it("allows targeted previews to re-evaluate completed opportunities when explicitly requested", async () => {
+    const completedRuns = {
+      hasCompletedOpportunity: async () => { throw new Error("single-opportunity lookup should not be used"); },
+      listCompletedOpportunityKeys: async (opportunities: Array<{ productId: string; offerId: string }>) =>
+        opportunities.map(({ productId, offerId }) => `${productId}:${offerId}`)
+    };
+    const service = new AutonomousExecutionService(
+      new AutonomousOpportunitySelector(),
+      {} as CampaignOrchestrator,
+      undefined,
+      completedRuns as never
+    );
+
+    const result = await service.previewSelection({
+      candidates: [{ product, offers: [offer] }],
+      policy: { minimumScore: 40, maximumResults: 1 },
+      excludeCompletedOpportunities: false
+    });
+
+    assert.equal(result.selected.length, 1);
+    assert.equal(result.selected[0]?.offerId, offer.id);
+    assert.equal(result.rejected.length, 0);
+  });
+
   it("selects opportunities and executes each selected offer with a deterministic key", async () => {
     const calls: Array<{ offerId: string; idempotencyKey?: string }> = [];
     const orchestrator = {
