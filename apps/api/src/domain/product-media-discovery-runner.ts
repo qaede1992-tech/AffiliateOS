@@ -578,14 +578,76 @@ export class ProductMediaDiscoveryRunner {
                     });
                   }
                 }
+                // Only the gallery parsed from the exact shopid/itemid product
+                // object is eligible for automatic identity review. Other page metadata
+                // remains a candidate lead and is not silently treated as product media.
+                const exactProductGallery = candidates.filter((candidate) => candidate.source === "shopee-json");
+                let ingestedStored: ProductMediaAsset[] = [];
+                let ingestionFailed = false;
+                if (exactProductGallery.length > 0) {
+                  const ingestion = await this.ingestion.ingest({
+                    productId: product.id,
+                    nonMediaEligibilityPassed: true,
+                    candidates: exactProductGallery.map((candidate) => {
+                      const digest = createHash("sha256").update(product.id + ":" + candidate.url).digest("hex");
+                      const candidateId = digest.slice(0, 8) + "-" + digest.slice(8, 12) + "-5" + digest.slice(13, 16) + "-8" + digest.slice(17, 20) + "-" + digest.slice(20, 32);
+                      return {
+                        ...candidate,
+                        provenance: {
+                          provider: "shopee-public-page",
+                          candidateId,
+                          landingPageUrl: page.url,
+                          title: "Shopee public product page media",
+                          query: "Shopee exact product gallery extraction",
+                          creator: null,
+                          creatorUrl: null,
+                          license: null,
+                          licenseVersion: null,
+                          licenseUrl: null,
+                          sourcePublisher: "Shopee"
+                        }
+                      };
+                    }),
+                    transport: { allowedHosts: ["susercontent.com", "shopeeusercontent.com"] }
+                  });
+                  ingestedStored = ingestion.stored;
+                  skipped.push(...ingestion.skipped);
+                  ingestionFailed = ingestion.skipped.length > 0 && ingestion.stored.length === 0;
+                  const currentIdentity = await this.assets.getCurrentProductIdentitySnapshot?.(product.id);
+                  for (const asset of ingestedStored) {
+                    if (asset.identityStatus === "rejected") continue;
+                    const identityAlreadyCurrent = asset.identityStatus === "verified" &&
+                      asset.identityReviewedBy === "system:shopee-public-page-identity-match" &&
+                      Boolean(currentIdentity?.hash) &&
+                      asset.productIdentitySnapshotHash === currentIdentity?.hash;
+                    if (identityAlreadyCurrent || !currentIdentity || !this.assets.reviewIdentity) continue;
+                    try {
+                      const reviewed = await this.assets.reviewIdentity(asset.id, product.id, {
+                        status: "verified",
+                        actorId: "system:shopee-public-page-identity-match",
+                        actorRole: "system",
+                        reason: "Exact Shopee product gallery matched the current product listing identity snapshot.",
+                        expectedProductIdentitySnapshotHash: currentIdentity.hash
+                      });
+                      if (reviewed) {
+                        const index = ingestedStored.findIndex((item) => item.id === reviewed.id);
+                        if (index >= 0) ingestedStored[index] = reviewed;
+                      }
+                    } catch (error) {
+                      skipped.push({ url: page.url, reason: "shopee_system_identity_review_failed:" + safeErrorType(error) });
+                    }
+                  }
+                }
                 await completePublicPageAttempt(
-                  registrationFailed ? "provider_error" : registered > 0 ? "success" : "no_results"
+                  registrationFailed || ingestionFailed ? "provider_error" :
+                    ingestedStored.length > 0 || registered > 0 ? "success" : "no_results"
                 );
+                const stored = mergeStoredAssets(existing, ingestedStored);
                 return {
                   productId: product.id,
                   pageFetched: true,
-                  hasVideo: existing.some((asset) => asset.bucket === this.bucketName && asset.kind === "video"),
-                  stored: existing,
+                  hasVideo: stored.some((asset) => asset.bucket === this.bucketName && asset.kind === "video"),
+                  stored,
                   skipped,
                   candidatesFound: registered
                 };
