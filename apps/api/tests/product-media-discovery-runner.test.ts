@@ -77,7 +77,8 @@ test("public Shopee page media is registered for manual review without downloadi
     landingPageUrl: product.productUrl,
     title: "Judul sumber tidak tersedia",
     sourcePublisher: "Shopee",
-    galleryIndex: 0
+    galleryIndex: 0,
+    candidateId: "f84b5fe3-2eb5-53c7-8bbe-6cc192297fb6"
   });
   assert.equal(result.candidatesFound, 1);
   assert.equal(result.stored.length, 0);
