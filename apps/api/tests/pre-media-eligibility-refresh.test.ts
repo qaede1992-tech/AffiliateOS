@@ -22,6 +22,7 @@ function setup(options: { latest?: any; decision?: any; selectedItems?: any[] } 
       previews++;
       assert.equal(input.disableAdaptiveExploration, true);
       assert.equal(input.feedbackHistoryMode, "latest");
+      assert.equal(input.excludeCompletedOpportunities, false);
       assert.equal(input.candidates.length, 1);
       assert.equal(input.candidates[0].product.id, productId);
       return { selected: options.selectedItems ?? [selected], rejected: [], audit: [options.decision ?? audit] };

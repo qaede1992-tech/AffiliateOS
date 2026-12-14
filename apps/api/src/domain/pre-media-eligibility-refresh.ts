@@ -61,6 +61,8 @@ export class PreMediaEligibilityRefreshService {
       idempotencyNamespace: `pre-media-refresh:${productId}`,
       feedbackHistoryMode: "latest",
       disableAdaptiveExploration: true,
+      // A completed opportunity may still need media preparation; current offer and policy checks remain mandatory.
+      excludeCompletedOpportunities: false,
       policy: {
         ...this.policy,
         minimumScore: preliminaryMinimumScore,
