@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ProductMediaAsset } from "../src/domain/product-media-ingestion.js";
-import { hasCurrentVerifiedRights, hasSnapshotBoundProductIdentity } from "../src/domain/product-media-publication-rights.js";
+import { hasCurrentVerifiedRights, hasShopeePublicListingAutoPublishEligibility, hasSnapshotBoundProductIdentity } from "../src/domain/product-media-publication-rights.js";
 import { hashProductMediaIdentitySnapshot } from "../src/domain/product-media-identity-snapshot.js";
 
 const identitySnapshot = { version: 1 as const, productName: "Demo product", externalProductId: "external-1", brand: null, model: null, sku: null, variant: null };
@@ -76,4 +76,38 @@ test("blocks product identity approval when rights evidence is not verified", ()
   const asset = verifiedAsset();
   asset.rightsStatus = "unverified";
   assert.equal(hasCurrentVerifiedRights(asset), false);
+});
+
+
+test("Shopee public listing exception requires Shopee page and CDN provenance plus audited current product identity", () => {
+  const asset = verifiedAsset();
+  asset.sourceProvider = "external_public_listing";
+  asset.sourcePublisher = "Shopee Indonesia public product listing";
+  asset.sourceUrl = "https://down-id.img.susercontent.com/file/product-image.jpg";
+  asset.sourceLandingPageUrl = "https://shopee.co.id/product/123/456";
+  asset.rightsStatus = "unverified";
+  asset.rightsBasis = null;
+  asset.rightsEvidenceUrl = null;
+  asset.rightsVerifiedAt = null;
+
+  assert.equal(hasShopeePublicListingAutoPublishEligibility(asset), true);
+  assert.equal(asset.rightsStatus, "unverified", "the exception must not falsify legal rights verification");
+
+  const spoofedPage = { ...asset, sourceLandingPageUrl: "https://shopee.co.id.attacker.example/product/1" };
+  assert.equal(hasShopeePublicListingAutoPublishEligibility(spoofedPage), false);
+
+  const spoofedCdn = { ...asset, sourceUrl: "https://susercontent.com.attacker.example/file/image.jpg" };
+  assert.equal(hasShopeePublicListingAutoPublishEligibility(spoofedCdn), false);
+
+  const insecurePage = { ...asset, sourceLandingPageUrl: "http://shopee.co.id/product/1" };
+  assert.equal(hasShopeePublicListingAutoPublishEligibility(insecurePage), false);
+
+  const missingPublisher = { ...asset, sourcePublisher: null };
+  assert.equal(hasShopeePublicListingAutoPublishEligibility(missingPublisher), false);
+
+  const missingSnapshot = { ...asset, productIdentitySnapshot: null, productIdentitySnapshotHash: null };
+  assert.equal(hasShopeePublicListingAutoPublishEligibility(missingSnapshot), false);
+
+  const verifiedRights = { ...asset, rightsStatus: "verified" as const };
+  assert.equal(hasShopeePublicListingAutoPublishEligibility(verifiedRights), false);
 });

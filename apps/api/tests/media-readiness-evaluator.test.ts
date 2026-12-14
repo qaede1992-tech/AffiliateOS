@@ -80,3 +80,34 @@ test("persisted product media metadata is adapted with duration converted from m
   assert.equal(result.mediaAssetId, "asset-1");
   assert.ok(result.checks.some((item) => item.key === "creator_duration_limit" && item.status === "pass" && item.detail.includes("180")));
 });
+
+
+test("Instagram feed photo passes with JPEG format, bounded dimensions, aspect ratio, and size", () => {
+  const result = evaluateMediaReadiness("instagram", {
+    id: "ig-photo",
+    kind: "image",
+    mimeType: "image/jpeg",
+    byteSize: 2_000_000,
+    widthPx: 1024,
+    heightPx: 1024
+  });
+  assert.equal(result.status, "ready");
+  assert.ok(result.checks.every((item) => item.status === "pass"));
+});
+
+test("Instagram feed photo rejects unsupported format, excessive size, and unsupported aspect ratio", () => {
+  const png = evaluateMediaReadiness("instagram", {
+    id: "ig-png", kind: "image", mimeType: "image/png", byteSize: 500_000, widthPx: 1024, heightPx: 1024
+  });
+  assert.equal(png.checks.find((item) => item.key === "format")?.status, "fail");
+
+  const large = evaluateMediaReadiness("instagram", {
+    id: "ig-large", kind: "image", mimeType: "image/jpeg", byteSize: 9 * 1024 * 1024, widthPx: 1024, heightPx: 1024
+  });
+  assert.equal(large.checks.find((item) => item.key === "file_size_limit")?.status, "fail");
+
+  const ratio = evaluateMediaReadiness("instagram", {
+    id: "ig-ratio", kind: "image", mimeType: "image/jpeg", byteSize: 500_000, widthPx: 500, heightPx: 1000
+  });
+  assert.equal(ratio.checks.find((item) => item.key === "aspect_ratio")?.status, "fail");
+});

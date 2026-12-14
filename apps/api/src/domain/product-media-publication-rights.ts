@@ -40,17 +40,49 @@ const hasCurrentProductIdentitySnapshot = async (
     current.hash === asset.productIdentitySnapshotHash);
 };
 
-const hasShopeePublicPageAutoPublishEligibility = (asset: ProductMediaAsset): boolean =>
-  asset.sourceProvider === "shopee-public-page" &&
-  asset.rightsStatus === "unverified" &&
-  hasSnapshotBoundProductIdentity(asset);
+const isShopeeProductPageHost = (hostname: string): boolean => {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return host === "shopee.co.id" || host.endsWith(".shopee.co.id");
+};
+
+const isShopeePublicMediaCdnHost = (hostname: string): boolean => {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return host === "susercontent.com" || host.endsWith(".susercontent.com") ||
+    host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com");
+};
+
+/**
+ * Narrow, opt-in exception for product media discovered on a public Shopee
+ * listing. This is a publication policy, not a legal-rights verification:
+ * rightsStatus remains "unverified" and identity must be human-reviewed and
+ * bound to the current product snapshot at both selection and dispatch.
+ */
+export const hasShopeePublicListingAutoPublishEligibility = (asset: ProductMediaAsset): boolean => {
+  if (
+    (asset.sourceProvider !== "shopee-public-page" && asset.sourceProvider !== "external_public_listing") ||
+    asset.rightsStatus !== "unverified" ||
+    !asset.sourcePublisher?.trim() ||
+    !hasSnapshotBoundProductIdentity(asset)
+  ) return false;
+
+  try {
+    const page = new URL(asset.sourceLandingPageUrl ?? "");
+    const media = new URL(asset.sourceUrl);
+    return page.protocol === "https:" && !page.username && !page.password &&
+      isShopeeProductPageHost(page.hostname) &&
+      media.protocol === "https:" && !media.username && !media.password &&
+      isShopeePublicMediaCdnHost(media.hostname);
+  } catch {
+    return false;
+  }
+};
 
 const hasAllowedProductMediaRights = (
   asset: ProductMediaAsset,
   allowShopeePublicPageMediaWithUnverifiedRights: boolean
 ): boolean =>
   hasCurrentVerifiedRights(asset) ||
-  (allowShopeePublicPageMediaWithUnverifiedRights && hasShopeePublicPageAutoPublishEligibility(asset));
+  (allowShopeePublicPageMediaWithUnverifiedRights && hasShopeePublicListingAutoPublishEligibility(asset));
 
 export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
   // Product media must independently prove both legal usage rights and that
