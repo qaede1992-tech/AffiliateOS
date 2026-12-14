@@ -975,7 +975,7 @@ export class ProductMediaDiscoveryRunner {
             // imported from the Shopee affiliate CSV. Restrict downloads to the
             // dedicated public media CDNs; never fetch listing pages or arbitrary
             // Shopee subdomains as media. Rights remain unverified.
-            const host = mediaUrl.hostname.toLowerCase().replace(/\\.$/, "");
+            const host = mediaUrl.hostname.toLowerCase().replace(/\.$/, "");
             const isShopeeCdn = host === "susercontent.com" || host.endsWith(".susercontent.com") ||
               host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com");
             if (!importProvenance || !isShopeeCdn) {
