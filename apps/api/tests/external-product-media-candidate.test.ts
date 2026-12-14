@@ -112,3 +112,22 @@ test("does not accept an inactive product or a non-Shopee product", async () => 
   await assert.rejects(() => other.service.register(product.id, input),
     (error: unknown) => error instanceof ExternalProductMediaCandidateError && error.code === "NOT_SHOPEE_PRODUCT");
 });
+
+test("preserves a stable discovery candidate ID across retries", async () => {
+  const { service, saved } = makeService();
+  const candidateId = "8f5c3d2a-6b1e-4a9c-8d7e-1234567890ab";
+  const first = await service.register(product.id, { ...input, candidateId });
+  const second = await service.register(product.id, { ...input, candidateId });
+  assert.equal(first.candidate.id, candidateId);
+  assert.equal(second.candidate.id, candidateId);
+  assert.equal(saved().length, 1);
+});
+
+test("rejects malformed externally supplied candidate IDs", async () => {
+  const { service, saved } = makeService();
+  await assert.rejects(
+    () => service.register(product.id, { ...input, candidateId: "not-a-uuid" }),
+    (error: unknown) => error instanceof ExternalProductMediaCandidateError && error.code === "INVALID_SOURCE_URL"
+  );
+  assert.equal(saved().length, 0);
+});
