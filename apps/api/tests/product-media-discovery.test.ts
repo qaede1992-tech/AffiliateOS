@@ -131,3 +131,11 @@ test("extracts only the matching product gallery when multiple product objects e
     "target-image-id-12345678901234567890"
   ]);
 });
+
+
+test("requires exact Shopee shop and item ID boundaries", () => {
+  const shopPrefixCollision = `<script>window.__INITIAL_STATE__ = {"product":{"shopid":1234,"itemid":456,"images":["wrong-shop-image-id-12345678901234567890"]}};</script>`;
+  const itemPrefixCollision = `<script>window.__INITIAL_STATE__ = {"product":{"shopid":123,"itemid":4567,"images":["wrong-item-image-id-12345678901234567890"]}};</script>`;
+  assert.deepEqual(extractProductMediaCandidates(shopPrefixCollision, { pageUrl }), []);
+  assert.deepEqual(extractProductMediaCandidates(itemPrefixCollision, { pageUrl }), []);
+});
