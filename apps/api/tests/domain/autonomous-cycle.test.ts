@@ -893,8 +893,10 @@ describe("platform-aware autonomous media requirements", () => {
   });
 
   it("limits targeted previews to the requested product IDs before media readiness reads", async () => {
-    const productA = { id: "target-product-a" } as never;
-    const productB = { id: "target-product-b" } as never;
+    const productAId = "target-product-a";
+    const productBId = "target-product-b";
+    const productA = { id: productAId } as never;
+    const productB = { id: productBId } as never;
     const provider: AutonomousCandidateProvider = {
       async listCandidates() { return [
         { product: productA, offers: [{} as never] },
@@ -910,21 +912,21 @@ describe("platform-aware autonomous media requirements", () => {
     } as unknown as AutonomousExecutionService;
     const discovery = {
       async getPublicationReadinessSnapshot(ids: string[]) {
-        assert.deepEqual(ids, [productB.id]);
+        assert.deepEqual(ids, [productBId]);
         return {
           publishableMediaProductIds: [],
           publishableVideoProductIds: [],
           storedVideoProductIds: [],
-          mediaReadinessScores: { [productB.id]: 0 }
+          mediaReadinessScores: { [productBId]: 0 }
         };
       }
     };
     const service = new AutonomousCycleService(provider, execution, undefined, undefined, undefined, undefined, discovery as never);
 
-    const result = await service.previewSelection({ productIds: [productB.id], platforms: ["instagram"] });
+    const result = await service.previewSelection({ productIds: [productBId], platforms: ["instagram"] });
 
     assert.equal(result.candidateCount, 1);
-    assert.deepEqual(previewCandidateIds, [productB.id]);
+    assert.deepEqual(previewCandidateIds, [productBId]);
   });
 
   it("does not render or query videos for an Instagram-only image cycle", async () => {
