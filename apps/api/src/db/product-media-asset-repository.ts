@@ -215,8 +215,11 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
   async reviewIdentity(assetId: string, productId: string, review: ProductMediaIdentityReviewCommand): Promise<ProductMediaAsset | undefined> {
     const actorId = review.actorId.trim();
     const reason = review.reason.trim();
-    if (!actorId || actorId.length > 255 || review.actorRole !== "admin" || reason.length < 20 || reason.length > 1000) {
-      throw new Error("A valid administrator and a specific identity review reason of at least 20 characters are required.");
+    const isAdminReview = review.actorRole === "admin";
+    const isTrustedShopeeSystemReview = review.actorRole === "system" &&
+      actorId === "system:shopee-public-page-identity-match";
+    if (!actorId || actorId.length > 255 || (!isAdminReview && !isTrustedShopeeSystemReview) || reason.length < 20 || reason.length > 1000) {
+      throw new Error("A valid administrator or trusted Shopee identity system actor and a specific review reason are required.");
     }
     return this.db.transaction(async (tx: DatabaseExecutor) => {
       const existingRows = await tx.select().from(productMediaAssets).where(and(
@@ -229,10 +232,38 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
       const productRows = await tx.select({
         name: products.name,
         externalProductId: products.externalProductId,
+        productUrl: products.productUrl,
         discoverySignals: products.discoverySignals
       }).from(products).where(eq(products.id, productId)).limit(1);
       const product = productRows[0];
       if (!product) return undefined;
+      if (review.actorRole === "system") {
+        // The internal system actor may only verify identity for media extracted
+        // from this product's exact public Shopee listing and its owned media CDN.
+        // This is an identity decision only; rightsStatus and license evidence stay untouched.
+        let pageUrl: URL | undefined;
+        let sourceUrl: URL | undefined;
+        let currentProductUrl: URL | undefined;
+        try {
+          pageUrl = new URL(existing.sourceLandingPageUrl ?? "");
+          sourceUrl = new URL(existing.sourceUrl);
+          currentProductUrl = new URL(product.productUrl);
+        } catch {
+          throw new Error("Trusted system identity review requires valid Shopee page and media URLs.");
+        }
+        const pageHost = pageUrl.hostname.toLowerCase().replace(/\\.$/, "");
+        const mediaHost = sourceUrl.hostname.toLowerCase().replace(/\\.$/, "");
+        const isShopeePageHost = pageHost === "shopee.co.id" || pageHost.endsWith(".shopee.co.id");
+        const isShopeeMediaHost = mediaHost === "susercontent.com" || mediaHost.endsWith(".susercontent.com") ||
+          mediaHost === "shopeeusercontent.com" || mediaHost.endsWith(".shopeeusercontent.com");
+        const sameListing = pageUrl.protocol === "https:" && currentProductUrl.protocol === "https:" &&
+          pageUrl.origin === currentProductUrl.origin && pageUrl.pathname === currentProductUrl.pathname;
+        if (review.status !== "verified" || existing.sourceProvider !== "shopee-public-page" ||
+            existing.sourcePublisher !== "Shopee" || !isShopeePageHost || !isShopeeMediaHost ||
+            sourceUrl.protocol !== "https:" || !sameListing) {
+          throw new Error("Trusted system identity review is restricted to media extracted from the exact matching Shopee product page.");
+        }
+      }
       const productIdentitySnapshot = review.status === "verified"
         ? buildProductMediaIdentitySnapshot({
             productName: product.name,
