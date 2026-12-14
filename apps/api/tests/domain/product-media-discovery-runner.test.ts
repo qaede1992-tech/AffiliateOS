@@ -185,6 +185,59 @@ test("skips external catalog discovery when a usable direct media URL is already
   assert.equal(result.stored[0]?.rightsStatus, "unverified", "direct media must not be treated as rights-verified");
 });
 
+
+
+test("skips external discovery when approved Shopee CSV CDN media is already available", async () => {
+  const assets: ProductMediaAsset[] = [];
+  let mediaFetches = 0;
+  let providerFetches = 0;
+  let pendingLookups = 0;
+  const repository = {
+    async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
+    async findByProductAndHash(id: string, hash: string) { return assets.find((asset) => asset.productId === id && asset.sha256 === hash); },
+    async save(asset: ProductMediaAsset) { assets.push(asset); return asset; }
+  };
+  const candidateRepository = {
+    async hasPendingByProductAndQuery() { pendingLookups++; return false; },
+    async listPendingByProduct() { throw new Error("CSV media must bypass catalog candidate lookup"); },
+    async saveMany() { throw new Error("CSV media must not create redundant catalog candidates"); }
+  };
+  const runner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media", upload: async (input: { key: string }) => ({ bucket: "affiliate-media", key: input.key }), remove: async () => {} } as never,
+    repository,
+    { maxImageBytes: 1024, maxVideoBytes: 1024 },
+    (async (url: string) => {
+      mediaFetches++;
+      return { url, status: 200, headers: { "content-type": "image/png" }, bytes: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l0sAAAAASUVORK5CYII=", "base64") };
+    }) as never,
+    candidateRepository as never,
+    { fetchImpl: (async () => { providerFetches++; return new Response("{}", { status: 200 }); }) as typeof fetch }
+  );
+
+  const result = await runner.discover({
+    ...product,
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: "https://down-id.img.susercontent.com/file/product-image.png",
+    discoverySignals: {
+      mediaImport: {
+        image: {
+          source: "shopee-affiliate-csv",
+          sourceReference: "affiliate-export.csv",
+          importedAt: "2026-12-14T00:00:00.000Z"
+        }
+      }
+    }
+  }, true);
+
+  assert.equal(mediaFetches, 1, "the approved CSV CDN URL should be ingested directly");
+  assert.equal(providerFetches, 0, "external catalog providers should not be called");
+  assert.equal(pendingLookups, 0, "no catalog candidate lookup is needed");
+  assert.equal(result.pageFetched, false, "Shopee product HTML must not be fetched");
+  assert.equal(result.stored.length, 1);
+  assert.equal(result.stored[0]?.sourceImportProvider, "shopee-affiliate-csv");
+  assert.equal(result.stored[0]?.sourceImportReference, "affiliate-export.csv");
+  assert.equal(result.stored[0]?.rightsStatus, "unverified");
+});
 test("never downloads Shopee-owned CDN image or video URLs supplied in a product catalog", async () => {
   const assets: ProductMediaAsset[] = [];
   const repository = {
