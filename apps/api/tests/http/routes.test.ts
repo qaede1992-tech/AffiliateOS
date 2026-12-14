@@ -1220,12 +1220,31 @@ test("verified product media rights trigger autonomous evaluation but revocation
     triggerCalls += 1;
     return undefined;
   };
+  const productIdentitySnapshot = buildProductMediaIdentitySnapshot({
+    productName: "Verified product",
+    externalProductId: "external-verified-product",
+    discoverySignals: null
+  });
+  const productIdentitySnapshotHash = hashProductMediaIdentitySnapshot(productIdentitySnapshot);
   services.productMediaAssets = {
     reviewRights: async (assetId: string, productId: string, input: { status: "verified" | "revoked" }) => ({
       id: assetId,
       productId,
       rightsStatus: input.status,
-      ...(input.status === "verified" ? { rightsBasis: "user_owned" } : {})
+      rightsBasis: input.status === "verified" ? "user_owned" : null,
+      rightsEvidenceUrl: input.status === "verified" ? "https://example.com/rights-proof" : null,
+      rightsVerifiedAt: input.status === "verified" ? new Date().toISOString() : null,
+      sourcePublisher: input.status === "verified" ? "Product owner" : null,
+      identityStatus: "verified",
+      identityReviewedBy: "admin-test",
+      identityReviewedAt: new Date().toISOString(),
+      identityReviewReason: "Compared against the current product identity record.",
+      productIdentitySnapshot,
+      productIdentitySnapshotHash
+    }),
+    getCurrentProductIdentitySnapshot: async () => ({
+      snapshot: productIdentitySnapshot,
+      hash: productIdentitySnapshotHash
     })
   } as never;
   const app = createApp(services, {
@@ -1354,7 +1373,7 @@ test("product media identity review is admin-only, audited, and triggers evaluat
       status: "verified",
       reason: "Compared with the product listing; visual identity matches."
     });
-    assert.equal(triggerCalls, 1);
+    assert.equal(triggerCalls, 0, "identity approval alone must not wake the scheduler while rights remain unverified");
 
     const history = await app.inject({
       method: "GET",
