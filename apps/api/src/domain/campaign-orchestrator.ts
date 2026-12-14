@@ -111,21 +111,35 @@ export class CampaignOrchestrator {
     // Autonomous TikTok campaigns must use a validated, persisted video; Instagram can use feed images.
     const requestedPlatforms = input.platforms ?? defaultPlatforms;
     const requiresVerifiedVideo = requestedPlatforms.includes("tiktok");
-    if (input.idempotencyKey && requiresVerifiedVideo && !input.draftOnly) {
+    if (input.idempotencyKey && !input.draftOnly) {
       // An autonomous idempotency key marks an unattended execution. Missing
       // rights storage must never disable the product-media publication gate.
       if (!this.productMediaAssets) {
         throw new Error("Product media rights repository is required before autonomous social campaign creation.");
       }
       const storedProductMedia = await this.productMediaAssets.listByProduct(liveProduct.id);
-      const verifiedVideos = storedProductMedia.filter((asset) =>
-        asset.kind === "video" && hasCurrentVerifiedRights(asset) && hasSnapshotBoundProductIdentity(asset)
-      );
-      const currentIdentity = verifiedVideos.length > 0 && this.productMediaAssets.getCurrentProductIdentitySnapshot
+      const currentIdentity = this.productMediaAssets.getCurrentProductIdentitySnapshot
         ? await this.productMediaAssets.getCurrentProductIdentitySnapshot(liveProduct.id)
         : undefined;
-      if (!currentIdentity || !verifiedVideos.some((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)) {
-        throw new Error("A stored, validated product video is required before autonomous social campaign creation; its identity and rights must also be current.");
+      if (requiresVerifiedVideo) {
+        const verifiedVideos = storedProductMedia.filter((asset) =>
+          asset.kind === "video" && hasCurrentVerifiedRights(asset) && hasSnapshotBoundProductIdentity(asset)
+        );
+        if (!currentIdentity || !verifiedVideos.some((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)) {
+          throw new Error("A stored, validated product video is required before autonomous TikTok campaign creation; its identity and rights must also be current.");
+        }
+      } else {
+        const allowShopeeListingImage = requestedPlatforms.length === 1 &&
+          requestedPlatforms[0] === "instagram" && this.shopeeScrapedMediaAutoPublishEnabled;
+        const publishableImages = storedProductMedia.filter((asset) =>
+          asset.kind === "image" &&
+          (hasCurrentVerifiedRights(asset) ||
+            (allowShopeeListingImage && hasShopeePublicListingAutoPublishEligibility(asset))) &&
+          hasSnapshotBoundProductIdentity(asset)
+        );
+        if (!currentIdentity || !publishableImages.some((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)) {
+          throw new Error("A stored, validated product image is required before autonomous Instagram campaign creation; its identity and publication policy must also be current.");
+        }
       }
     }
     if (input.scheduledAt && !this.distribution) throw new Error("Campaign orchestration requires a distribution engine when scheduledAt is provided.");

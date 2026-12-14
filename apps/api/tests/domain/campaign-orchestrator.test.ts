@@ -120,20 +120,40 @@ describe("campaign orchestrator", () => {
     assert.equal(content.created.length, 0);
   });
 
-  it("blocks an autonomous Instagram campaign until a validated product video is stored", async () => {
+  it("allows an autonomous Instagram campaign with a current, publishable image and no video", async () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent();
-    const productMediaAssets = { async listByProduct() { return []; } };
-    await assert.rejects(
-      () => new CampaignOrchestrator(
-        campaigns as never, new StubTracking() as never, content as never,
-        undefined, undefined, undefined, undefined, undefined, productMediaAssets as never
-      ).execute({ opportunity, offer, product, idempotencyKey: "instagram-video-required-run", platforms: ["instagram"] }),
-      /stored, validated product video is required before autonomous social campaign creation/
-    );
-    assert.equal(campaigns.created, 0);
-    assert.equal(content.created.length, 0);
+    const mediaAssets = new StubMediaAssets();
+    const identitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
+    const imageAsset = {
+      id: "verified-image-1", productId: product.id, kind: "image", bucket: "affiliate-media",
+      objectKey: `products/${product.id}/verified-image.jpg`, mimeType: "image/jpeg", byteSize: 1234,
+      width: 1024, height: 1024, sha256: "image-hash", sourceUrl: "https://cdn.example.test/image.jpg",
+      sourcePublisher: "Example publisher", sourceProvider: "licensed-catalog",
+      rightsStatus: "verified", rightsBasis: "user_owned", rightsEvidenceUrl: "https://example.test/rights",
+      rightsVerifiedAt: "2026-10-01T00:00:00.000Z", identityStatus: "verified",
+      identityReviewedBy: "test-reviewer", identityReviewedAt: "2026-11-03T00:00:00.000Z",
+      identityReviewReason: "Fixture product identity checked against the linked listing.",
+      productIdentitySnapshot: identitySnapshot,
+      productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot),
+      createdAt: "2026-10-01T00:00:00.000Z"
+    };
+    const productMediaAssets = {
+      async listByProduct() { return [imageAsset]; },
+      async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }; }
+    };
+    const result = await new CampaignOrchestrator(
+      campaigns as never, new StubTracking() as never, content as never, undefined, undefined, undefined,
+      mediaAssets as never, undefined, productMediaAssets as never
+    ).execute({
+      opportunity, offer, product, idempotencyKey: "instagram-image-required-run", platforms: ["instagram"]
+    });
+
+    assert.equal(result.content.length, 1);
+    assert.equal(result.content[0]?.mediaAssetIds?.length, 1);
+    assert.equal(mediaAssets.assets[0]?.kind, "image");
   });
+
   it("blocks autonomous campaign creation when the only stored video has unverified rights", async () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent();
