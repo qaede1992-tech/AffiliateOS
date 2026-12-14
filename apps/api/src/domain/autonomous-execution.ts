@@ -17,6 +17,8 @@ export type AutonomousExecutionInput = {
   idempotencyNamespace?: string;
   /** Use lightweight latest feedback for discovery-only previews; authoritative selection keeps full history. */
   feedbackHistoryMode?: "latest" | "full";
+  /** Allow targeted eligibility refreshes to re-evaluate a previously completed product-offer pair. */
+  excludeCompletedOpportunities?: boolean;
   /** Internal bounded evaluation mode: do not read or mutate adaptive exploration state. */
   disableAdaptiveExploration?: boolean;
   requirePublishableMedia?: boolean;
@@ -44,7 +46,7 @@ export class AutonomousExecutionService {
 
   async previewSelection(input: Omit<AutonomousExecutionInput, "candidates"> & { candidates: OpportunityCandidateSource[] }): Promise<Pick<AutonomousExecutionResult, "selected" | "rejected" | "audit">> {
     const namespace = input.idempotencyNamespace?.trim() || "autonomous-preview";
-    const completedOpportunityKeys = this.autonomousRuns
+    const completedOpportunityKeys = this.autonomousRuns && input.excludeCompletedOpportunities !== false
       ? new Set(await this.autonomousRuns.listCompletedOpportunityKeys(input.candidates.flatMap((candidate) =>
           candidate.offers.map((candidateOffer) => ({ productId: candidate.product.id, offerId: candidateOffer.id }))
         )))
