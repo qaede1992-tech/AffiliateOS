@@ -14,10 +14,20 @@ test("autonomous preview accepts both supported platforms", () => {
   });
 });
 
-test("cycle run can include completed opportunities only when explicitly requested", () => {
+test("cycle run can include completed opportunities and target only selected product IDs", () => {
   assert.deepEqual(
-    autonomousCycleRunSchema.parse({ platforms: ["instagram"], includeCompletedOpportunities: true }),
-    { platforms: ["instagram"], excludeCompletedOpportunities: false }
+    autonomousCycleRunSchema.parse({
+      platforms: ["instagram"],
+      includeCompletedOpportunities: true,
+      productIds: ["0b463014-d506-45e6-99b9-2ec8eaa1f7f6"],
+      idempotencyNamespace: "autonomous-cycle:1996525"
+    }),
+    {
+      platforms: ["instagram"],
+      productIds: ["0b463014-d506-45e6-99b9-2ec8eaa1f7f6"],
+      idempotencyNamespace: "autonomous-cycle:1996525",
+      excludeCompletedOpportunities: false
+    }
   );
 });
 

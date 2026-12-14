@@ -22,6 +22,8 @@ export type AutonomousCycleInput = Omit<AutonomousExecutionInput, "candidates"> 
   idempotencyNamespace?: string;
   /** Delay, in milliseconds, used to derive scheduledAt when it is not supplied explicitly. */
   publicationDelayMs?: number;
+  /** Optional allow-list for targeted media refresh or completed-draft recovery. */
+  productIds?: string[];
 };
 
 export type AutonomousCycleResult = {
@@ -94,7 +96,11 @@ export class AutonomousCycleService {
     rejected: AutonomousExecutionResult["rejected"];
     audit: AutonomousExecutionResult["audit"];
   }> {
-    const candidateList = await this.candidates.listCandidates({ resolveAffiliateLinks: false });
+    const allCandidates = await this.candidates.listCandidates({ resolveAffiliateLinks: false });
+    const requestedProductIds = input.productIds ? new Set(input.productIds) : undefined;
+    const candidateList = requestedProductIds
+      ? allCandidates.filter((candidate) => requestedProductIds.has(candidate.product.id))
+      : allCandidates;
     const productIds = candidateList.map((candidate) => candidate.product.id);
     // Never trust caller-supplied product IDs as proof of media rights.
     // Without the persisted media/rights repository, fail closed.
@@ -142,7 +148,11 @@ export class AutonomousCycleService {
     const startedAt = new Date().toISOString();
 
     try {
-      const candidateList = await this.candidates.listCandidates({ resolveAffiliateLinks: true });
+      const allCandidates = await this.candidates.listCandidates({ resolveAffiliateLinks: true });
+      const requestedProductIds = input.productIds ? new Set(input.productIds) : undefined;
+      const candidateList = requestedProductIds
+        ? allCandidates.filter((candidate) => requestedProductIds.has(candidate.product.id))
+        : allCandidates;
       const publicationEnabled = input.publicationEnabled ?? true;
       const requirePublishableVideo = requiresPublishableVideoForPlatforms(input.platforms);
       const scheduledAt = publicationEnabled ? (input.scheduledAt ?? this.deriveScheduledAt(input.publicationDelayMs)) : undefined;
