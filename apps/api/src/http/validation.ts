@@ -161,11 +161,17 @@ export const autonomousPlatformsQuerySchema = z.object({
 
 export const autonomousCycleRunSchema = z.object({
   platforms: z.array(autonomousPlatformSchema).min(1).max(2).optional(),
-  includeCompletedOpportunities: z.literal(true).optional()
-}).strict().transform(({ platforms, includeCompletedOpportunities }) => ({
+  includeCompletedOpportunities: z.literal(true).optional(),
+  productIds: z.array(z.string().uuid()).min(1).max(10).optional(),
+  idempotencyNamespace: z.string().trim().min(1).max(200).regex(/^[A-Za-z0-9:_-]+$/).optional()
+}).strict().transform(({ platforms, includeCompletedOpportunities, productIds, idempotencyNamespace }) => ({
   ...(platforms ? { platforms } : {}),
+  ...(productIds ? { productIds } : {}),
+  ...(idempotencyNamespace ? { idempotencyNamespace } : {}),
   ...(includeCompletedOpportunities ? { excludeCompletedOpportunities: false as const } : {})
 })).pipe(z.object({
   platforms: z.array(autonomousPlatformSchema).min(1).max(2).optional(),
+  productIds: z.array(z.string().uuid()).min(1).max(10).optional(),
+  idempotencyNamespace: z.string().min(1).max(200).optional(),
   excludeCompletedOpportunities: z.literal(false).optional()
 }).strict());
