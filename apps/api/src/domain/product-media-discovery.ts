@@ -221,8 +221,8 @@ export const extractProductMediaCandidates = (
       }
       if (objectEnd < 0) continue;
       const productObject = html.slice(objectStart, objectEnd + 1);
-      const shopPattern = new RegExp('"shopid"\\s*:\\s*"?'+expectedShopId+'"?', "i");
-      const itemPattern = new RegExp('"itemid"\\s*:\\s*"?'+expectedItemId+'"?', "i");
+      const shopPattern = new RegExp('"shopid"\\s*:\\s*(?:"'+expectedShopId+'"|'+expectedShopId+')(?=\\s*[,}])', "i");
+      const itemPattern = new RegExp('"itemid"\\s*:\\s*(?:"'+expectedItemId+'"|'+expectedItemId+')(?=\\s*[,}])', "i");
       if (!shopPattern.test(productObject) || !itemPattern.test(productObject)) continue;
 
       const arrayKey = /"(?:images|image_list|imageList)"\s*:\s*\[/gi;
