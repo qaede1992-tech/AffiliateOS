@@ -266,7 +266,7 @@ test("Shopee CDN media without matching CSV provenance is never fetched", async 
 
   assert.equal(fetchCalls, 0);
   assert.equal(result.stored.length, 0);
-  assert.ok(result.skipped.some((item) => item.reason.includes("Automated download of Shopee-hosted media is disabled pending explicit written authorization")));
+  assert.ok(result.skipped.some((item) => item.reason.includes("Shopee-hosted media requires matching Shopee CSV provenance and an approved public media CDN host.")));
 });
 
 
