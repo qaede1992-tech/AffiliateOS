@@ -260,7 +260,8 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
           pageUrl.origin === currentProductUrl.origin && pageUrl.pathname === currentProductUrl.pathname;
         if (review.status !== "verified" || existing.sourceProvider !== "shopee-public-page" ||
             existing.sourcePublisher !== "Shopee" || !isShopeePageHost || !isShopeeMediaHost ||
-            sourceUrl.protocol !== "https:" || !sameListing) {
+            pageUrl.username || pageUrl.password || sourceUrl.protocol !== "https:" ||
+            sourceUrl.username || sourceUrl.password || !sameListing) {
           throw new Error("Trusted system identity review is restricted to media extracted from the exact matching Shopee product page.");
         }
       }
