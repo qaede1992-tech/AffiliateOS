@@ -126,19 +126,19 @@ export class CampaignOrchestrator {
           asset.kind === "video" && hasCurrentVerifiedRights(asset) && hasSnapshotBoundProductIdentity(asset)
         );
         if (!currentIdentity || !verifiedVideos.some((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)) {
-          throw new Error("A stored, validated product video is required before autonomous TikTok campaign creation; its identity and rights must also be current.");
+          throw new Error("A stored, validated product video is required before autonomous social campaign creation; TikTok identity and rights must also be current.");
         }
       } else {
         const allowShopeeListingImage = requestedPlatforms.length === 1 &&
           requestedPlatforms[0] === "instagram" && this.shopeeScrapedMediaAutoPublishEnabled;
-        const publishableImages = storedProductMedia.filter((asset) =>
-          asset.kind === "image" &&
+        const publishableMedia = storedProductMedia.filter((asset) =>
+          (asset.kind === "image" || asset.kind === "video") &&
           (hasCurrentVerifiedRights(asset) ||
-            (allowShopeeListingImage && hasShopeePublicListingAutoPublishEligibility(asset))) &&
+            (allowShopeeListingImage && asset.kind === "image" && hasShopeePublicListingAutoPublishEligibility(asset))) &&
           hasSnapshotBoundProductIdentity(asset)
         );
-        if (!currentIdentity || !publishableImages.some((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)) {
-          throw new Error("A stored, validated product image is required before autonomous Instagram campaign creation; its identity and publication policy must also be current.");
+        if (!currentIdentity || !publishableMedia.some((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)) {
+          throw new Error("A stored, validated product image or video is required before autonomous Instagram campaign creation; its identity and publication policy must also be current.");
         }
       }
     }
