@@ -498,7 +498,8 @@ test("Wikimedia tries bounded category fallbacks until a lipstick organizer cand
     assert.deepEqual(wikimediaQueries, [
       "rak lipstick tempat meja slot top006",
       "rak lipstick tempat meja slot top006 filetype:video",
-      "lipstick holder organizer"
+      "lipstick holder organizer",
+      "lipstick holder organizer filetype:video"
     ]);
     assert.equal(result.candidatesFound, 1);
     assert.equal(saved.length, 1);
