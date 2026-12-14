@@ -503,14 +503,14 @@ test("ignores invalid numeric HTML entities in external attribution metadata", a
 });
 
 
-test("keeps brand/model identity and category context in one Wikimedia query", () => {
+test("broadens structured brand/model identity across bounded Wikimedia queries", () => {
   const queries = buildWikimediaCommonsQueries({
     name: "Tumbler stainless steel 1 liter",
     brand: "ExampleBrand",
     model: "TB-100",
     category: "Water Bottle"
   });
-  assert.deepEqual(queries, ["ExampleBrand TB-100 water bottle"]);
+  assert.deepEqual(queries, ["TB-100", "ExampleBrand TB-100", "ExampleBrand TB-100 water bottle"]);
 });
 
 
@@ -752,7 +752,7 @@ test("caps actual Wikimedia HTTP requests after a successful response even when 
   assert.equal(requestedQuery, buildWikimediaCommonsQueries(identity)[0]);
 });
 
-test("uses exactly one Wikimedia query when structured identifiers exist even for multi-query categories", () => {
+test("uses distinct bounded Wikimedia queries for structured identifiers and category context", () => {
   const queries = buildWikimediaCommonsQueries({
     name: "Organizer",
     brand: "ExampleBrand",
@@ -760,7 +760,7 @@ test("uses exactly one Wikimedia query when structured identifiers exist even fo
     sku: "SKU-42",
     category: "Rak Lipstick"
   });
-  assert.deepEqual(queries, ["ExampleBrand Top006 SKU-42 lipstick organizer rack"]);
+  assert.deepEqual(queries, ["Top006 SKU-42", "ExampleBrand Top006 SKU-42", "ExampleBrand Top006 SKU-42 lipstick organizer rack"]);
 });
 
 

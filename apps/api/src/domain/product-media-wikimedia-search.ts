@@ -204,11 +204,21 @@ export const buildWikimediaCommonsQueries = (identity: ProductMediaSearchIdentit
     .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
     .map((part) => part.trim());
   if (explicitIdentifiers.length > 0) {
-    const terms = [...explicitIdentifiers, identity.variant?.trim(), matchedCategory?.query]
-      .filter((part): part is string => typeof part === "string" && part.length > 0);
-    const primaryQuery = terms.join(" ").slice(0, 200);
-    // Structured identifiers must stay bound to one precise query; category fallbacks could return unrelated products.
-    return [primaryQuery];
+    const modelAndSku = [identity.model, identity.sku]
+      .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+      .map((part) => part.trim());
+    const identifierQuery = explicitIdentifiers.join(" ");
+    const categoryQuery = [...explicitIdentifiers, identity.variant?.trim(), matchedCategory?.query]
+      .filter((part): part is string => typeof part === "string" && part.length > 0)
+      .join(" ");
+    // Search the strongest model/SKU token first, then progressively add brand
+    // and product-class context. Candidate acceptance still enforces every
+    // supplied identifier, so broader provider retrieval cannot weaken identity checks.
+    return [...new Set([
+      modelAndSku.join(" "),
+      identifierQuery,
+      categoryQuery
+    ].map((query) => query.trim().slice(0, 200)).filter(Boolean))].slice(0, 3);
   }
 
   const titleTerms = meaningfulWikimediaTitleTokens(source);
@@ -221,10 +231,6 @@ export const buildWikimediaCommonsQueries = (identity: ProductMediaSearchIdentit
     return [titleTerms.slice(0, 3).join(" ") || matchedCategory.query];
   }
   if (matchedCategory) {
-    // Storage-rack listings are keyword-heavy and the first title tokens often
-    // describe generic marketplace copy ("square", "serbaguna", etc.). Lead
-    // with the normalized product class, then spend the remaining bounded
-    // requests on the targeted trolley/rack synonyms.
     const isStorageRackCategory = matchedCategory.query === "storage rack";
     const productSpecificQuery = isStorageRackCategory
       ? matchedCategory.query

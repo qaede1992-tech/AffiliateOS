@@ -237,7 +237,7 @@ test("Shopee CSV import carries brand, model, SKU, and variant into product disc
     const openverseQuery = buildProductMediaSearchQuery(persistedIdentity);
     const wikimediaQueries = buildWikimediaCommonsQueries(persistedIdentity);
     assert.match(openverseQuery, /AquaPro.*AP-1000.*SKU-AP-1000-BLK.*Hitam 1 Liter/);
-    assert.deepEqual(wikimediaQueries, ["AquaPro AP-1000 SKU-AP-1000-BLK Hitam 1 Liter water bottle"]);
+    assert.deepEqual(wikimediaQueries, ["AP-1000 SKU-AP-1000-BLK", "AquaPro AP-1000 SKU-AP-1000-BLK", "AquaPro AP-1000 SKU-AP-1000-BLK Hitam 1 Liter water bottle"]);
 
     const outboundRequests: URL[] = [];
     const savedCandidates: unknown[] = [];
@@ -274,7 +274,9 @@ test("Shopee CSV import carries brand, model, SKU, and variant into product disc
     assert.match(openverseRequest.searchParams.get("q") ?? "", /AquaPro.*AP-1000.*SKU-AP-1000-BLK.*Hitam 1 Liter/);
     assert.ok(wikimediaRequest, "empty Openverse results must reach the bounded Wikimedia fallback");
     assert.equal(wikimediaRequest.searchParams.get("gsrsearch"), wikimediaQueries[0]);
-    assert.equal(outboundRequests.length, 3, "one Openverse request and a bounded general/video Wikimedia pair are allowed per discovery cycle");
+    assert.equal(outboundRequests.filter((url) => url.hostname === "api.openverse.org").length, 1, "one Openverse request is allowed per discovery cycle");
+    assert.equal(outboundRequests.filter((url) => url.hostname === "commons.wikimedia.org").length, 3, "structured Wikimedia fallback is capped at three requests per discovery cycle");
+    assert.equal(outboundRequests.length, 4, "the full cycle is capped at one Openverse and three Wikimedia requests");
     assert.equal(savedCandidates.length, 0, "empty provider responses must not create unreviewable media candidates");
   } finally {
     await app.close();
