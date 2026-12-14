@@ -19,3 +19,30 @@ test("autonomous platform selection rejects unsupported or empty platform values
   assert.throws(() => autonomousPlatformsQuerySchema.parse({ platforms: "" }));
   assert.throws(() => autonomousCycleRunSchema.parse({ platforms: ["instagram", "facebook"] }));
 });
+
+
+test("autonomous preview can explicitly include completed opportunities for diagnostics", () => {
+  assert.deepEqual(autonomousPlatformsQuerySchema.parse({
+    platforms: "instagram",
+    includeCompletedOpportunities: "true"
+  }), {
+    platforms: ["instagram"],
+    excludeCompletedOpportunities: false
+  });
+});
+
+test("autonomous preview excludes completed opportunities by default", () => {
+  assert.deepEqual(autonomousPlatformsQuerySchema.parse({ platforms: "instagram" }), {
+    platforms: ["instagram"]
+  });
+});
+
+test("autonomous preview can explicitly retain completed-opportunity exclusion", () => {
+  assert.deepEqual(autonomousPlatformsQuerySchema.parse({
+    platforms: "instagram",
+    includeCompletedOpportunities: "false"
+  }), {
+    platforms: ["instagram"],
+    excludeCompletedOpportunities: true
+  });
+});

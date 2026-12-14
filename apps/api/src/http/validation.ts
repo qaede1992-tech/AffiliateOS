@@ -147,11 +147,16 @@ export const publicShopQuerySchema = z.object({
 
 const autonomousPlatformSchema = z.enum(["instagram", "tiktok"]);
 export const autonomousPlatformsQuerySchema = z.object({
-  platforms: z.string().trim().min(1).max(32).optional()
-}).strict().transform(({ platforms }) => ({
-  ...(platforms ? { platforms: [...new Set(platforms.split(",").map((value) => value.trim()).filter(Boolean))] } : {})
+  platforms: z.string().trim().min(1).max(32).optional(),
+  includeCompletedOpportunities: z.enum(["true", "false"]).optional()
+}).strict().transform(({ platforms, includeCompletedOpportunities }) => ({
+  ...(platforms ? { platforms: [...new Set(platforms.split(",").map((value) => value.trim()).filter(Boolean))] } : {}),
+  ...(includeCompletedOpportunities !== undefined
+    ? { excludeCompletedOpportunities: includeCompletedOpportunities !== "true" }
+    : {})
 })).pipe(z.object({
-  platforms: z.array(autonomousPlatformSchema).min(1).max(2).optional()
+  platforms: z.array(autonomousPlatformSchema).min(1).max(2).optional(),
+  excludeCompletedOpportunities: z.boolean().optional()
 }).strict());
 
 export const autonomousCycleRunSchema = z.object({
