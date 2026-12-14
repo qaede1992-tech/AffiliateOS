@@ -52,6 +52,10 @@ const classifyMediaSkipReason = (reason: string): string => {
 };
 
 /** A zero count means no persisted product media currently passes the publication-rights gate. */
+export const requiresPublishableVideoForPlatforms = (platforms?: ContentPlatform[]): boolean =>
+  platforms === undefined || platforms.includes("tiktok");
+
+/** A zero count means no persisted product media currently passes the publication-rights gate. */
 export const getMediaUnavailableReasonCode = (
   publishableMediaProductCount: number,
   readinessSnapshotAvailable = true
@@ -104,14 +108,15 @@ export class AutonomousCycleService {
         };
     const videoIds = readiness.publishableVideoProductIds;
     const mediaIds = readiness.publishableMediaProductIds;
+    const requirePublishableVideo = requiresPublishableVideoForPlatforms(input.platforms);
     const mediaReadinessScores = readiness.mediaReadinessScores;
-    const finalPolicies = Object.fromEntries(Object.entries(input.policiesByMarketplace ?? {}).map(([key, value]) => [key, { ...value, requirePublishableMedia: true, requirePublishableVideo: true, requireCommissionSignal: true }]));
+    const finalPolicies = Object.fromEntries(Object.entries(input.policiesByMarketplace ?? {}).map(([key, value]) => [key, { ...value, requirePublishableMedia: true, requirePublishableVideo, requireCommissionSignal: true }]));
     const result = await this.execution.previewSelection({
       ...input,
       candidates: candidateList,
       policiesByMarketplace: finalPolicies,
       requirePublishableMedia: true,
-      requirePublishableVideo: true,
+      requirePublishableVideo,
       publishableVideoProductIds: videoIds,
       publishableMediaProductIds: mediaIds,
       mediaReadinessScores,
@@ -139,6 +144,7 @@ export class AutonomousCycleService {
     try {
       const candidateList = await this.candidates.listCandidates({ resolveAffiliateLinks: true });
       const publicationEnabled = input.publicationEnabled ?? true;
+      const requirePublishableVideo = requiresPublishableVideoForPlatforms(input.platforms);
       const scheduledAt = publicationEnabled ? (input.scheduledAt ?? this.deriveScheduledAt(input.publicationDelayMs)) : undefined;
 
       // An empty catalog is not autonomous work. Avoid media discovery, execution,
@@ -414,35 +420,39 @@ export class AutonomousCycleService {
           requireCommissionSignal: true
         });
 
-        // Pass 3: generate promotional videos only for products that passed final affiliate selection.
-        for (const selected of mediaReady.selected) {
-          if (videoIds.includes(selected.product.id)) continue;
-          const candidate = candidateList.find((item) => item.product.id === selected.product.id);
-          if (!candidate) continue;
+        // Pass 3: render promotional video only for cycles that include TikTok.
+        // Instagram feed image posts are publishable without a video; skipping the
+        // renderer also avoids unnecessary media storage and egress for that path.
+        if (requirePublishableVideo) {
+          for (const selected of mediaReady.selected) {
+            if (videoIds.includes(selected.product.id)) continue;
+            const candidate = candidateList.find((item) => item.product.id === selected.product.id);
+            if (!candidate) continue;
+            try {
+              const rendered = await this.productMediaDiscovery.generatePromoVideo(candidate.product);
+              console.info(JSON.stringify({
+                event: "autonomous_product_promo_video",
+                productId: candidate.product.id,
+                generated: rendered.generated,
+                reason: rendered.reason
+              }));
+            } catch (error) {
+              console.warn(JSON.stringify({
+                event: "autonomous_product_promo_video_failed",
+                productId: candidate.product.id,
+                errorType: safeErrorType(error)
+              }));
+            }
+          }
           try {
-            const rendered = await this.productMediaDiscovery.generatePromoVideo(candidate.product);
-            console.info(JSON.stringify({
-              event: "autonomous_product_promo_video",
-              productId: candidate.product.id,
-              generated: rendered.generated,
-              reason: rendered.reason
-            }));
+            videoIds = await this.productMediaDiscovery.listPublishableVideoProductIds(productIds);
           } catch (error) {
+            videoIds = [];
             console.warn(JSON.stringify({
-              event: "autonomous_product_promo_video_failed",
-              productId: candidate.product.id,
+              event: "autonomous_product_video_index_failed",
               errorType: safeErrorType(error)
             }));
           }
-        }
-        try {
-          videoIds = await this.productMediaDiscovery.listPublishableVideoProductIds(productIds);
-        } catch (error) {
-          videoIds = [];
-          console.warn(JSON.stringify({
-            event: "autonomous_product_video_index_failed",
-            errorType: safeErrorType(error)
-          }));
         }
         console.info(JSON.stringify({
           event: "autonomous_media_discovery_summary",
@@ -464,14 +474,14 @@ export class AutonomousCycleService {
           publishableVideoProductCount: videoIds.length
         }));
       }
-      const finalPolicies = Object.fromEntries(Object.entries(input.policiesByMarketplace ?? {}).map(([key, value]) => [key, { ...value, requirePublishableMedia: true, requirePublishableVideo: true, requireCommissionSignal: true }]));
+      const finalPolicies = Object.fromEntries(Object.entries(input.policiesByMarketplace ?? {}).map(([key, value]) => [key, { ...value, requirePublishableMedia: true, requirePublishableVideo, requireCommissionSignal: true }]));
       const executionInput: AutonomousExecutionInput = {
         ...input,
         scheduledAt,
         candidates: candidateList,
         policiesByMarketplace: finalPolicies,
         requirePublishableMedia: true,
-        requirePublishableVideo: true,
+        requirePublishableVideo,
         publishableMediaProductIds: mediaIds,
         publishableVideoProductIds: videoIds,
         mediaReadinessScores,

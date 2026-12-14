@@ -143,3 +143,17 @@ export const publicShopQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(100).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(24)
 });
+
+
+const autonomousPlatformSchema = z.enum(["instagram", "tiktok"]);
+export const autonomousPlatformsQuerySchema = z.object({
+  platforms: z.string().trim().min(1).max(32).optional()
+}).strict().transform(({ platforms }) => ({
+  ...(platforms ? { platforms: [...new Set(platforms.split(",").map((value) => value.trim()).filter(Boolean))] } : {})
+})).pipe(z.object({
+  platforms: z.array(autonomousPlatformSchema).min(1).max(2).optional()
+}).strict());
+
+export const autonomousCycleRunSchema = z.object({
+  platforms: z.array(autonomousPlatformSchema).min(1).max(2).optional()
+}).strict();

@@ -857,3 +857,80 @@ describe("media unavailable reason code", () => {
     assert.equal(getMediaUnavailableReasonCode(0.5, true), undefined);
   });
 });
+
+
+describe("platform-aware autonomous media requirements", () => {
+  it("requires a publishable video for TikTok and mixed cycles, but not Instagram-only cycles", async () => {
+    const product = { id: "platform-media-product" } as never;
+    const provider: AutonomousCandidateProvider = {
+      async listCandidates() { return [{ product, offers: [{} as never] }]; }
+    };
+    const calls: boolean[] = [];
+    const execution = {
+      async previewSelection(input: { requirePublishableVideo?: boolean }) {
+        calls.push(input.requirePublishableVideo === true);
+        return { selected: [], rejected: [], audit: [] };
+      }
+    } as unknown as AutonomousExecutionService;
+    const discovery = {
+      async getPublicationReadinessSnapshot() {
+        return {
+          publishableMediaProductIds: [product.id],
+          publishableVideoProductIds: [],
+          storedVideoProductIds: [],
+          mediaReadinessScores: { [product.id]: 100 }
+        };
+      }
+    };
+    const service = new AutonomousCycleService(provider, execution, undefined, undefined, undefined, undefined, discovery as never);
+
+    await service.previewSelection({ platforms: ["instagram"] });
+    await service.previewSelection({ platforms: ["tiktok"] });
+    await service.previewSelection({ platforms: ["instagram", "tiktok"] });
+    await service.previewSelection();
+
+    assert.deepEqual(calls, [false, true, true, true]);
+  });
+
+  it("does not render or query videos for an Instagram-only image cycle", async () => {
+    const product = { id: "instagram-image-only" } as never;
+    const provider: AutonomousCandidateProvider = {
+      async listCandidates() { return [{ product, offers: [{} as never] }]; }
+    };
+    let finalInput: { requirePublishableVideo?: boolean } | undefined;
+    let renderCalls = 0;
+    let videoIndexCalls = 0;
+    const execution = {
+      async previewSelection(input: { requirePublishableMedia?: boolean }) {
+        return input.requirePublishableMedia
+          ? { selected: [{ product, offerId: "offer-1", score: 90 }], rejected: [], audit: [] }
+          : { selected: [{ product, offerId: "offer-1", score: 90 }], rejected: [], audit: [] };
+      },
+      async runOnce(input: { requirePublishableVideo?: boolean }) {
+        finalInput = input;
+        return { selected: [], rejected: [], audit: [], outcomes: [], recoveredRunCount: 0 };
+      }
+    } as unknown as AutonomousExecutionService;
+    const discovery = {
+      async getPublicationReadinessSnapshot() {
+        return {
+          publishableMediaProductIds: [product.id],
+          publishableVideoProductIds: [],
+          storedVideoProductIds: [],
+          mediaReadinessScores: { [product.id]: 100 }
+        };
+      },
+      async discover() { throw new Error("existing publishable image should suppress discovery"); },
+      async generatePromoVideo() { renderCalls += 1; return { generated: true }; },
+      async listPublishableVideoProductIds() { videoIndexCalls += 1; return []; }
+    };
+    const service = new AutonomousCycleService(provider, execution, undefined, undefined, undefined, undefined, discovery as never);
+
+    const result = await service.runOnce({ platforms: ["instagram"], publicationEnabled: false });
+
+    assert.ok(result);
+    assert.equal(finalInput?.requirePublishableVideo, false);
+    assert.equal(renderCalls, 0);
+    assert.equal(videoIndexCalls, 0);
+  });
+});
