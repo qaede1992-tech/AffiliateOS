@@ -105,14 +105,14 @@ test("does not treat unrelated Shopee state strings as image IDs", () => {
 
 
 test("extracts Shopee image IDs when the gallery array exceeds the former 12 KB limit", () => {
-  const filler = Array.from({ length: 500 }, (_, index) => \`"variant-\${index}-\${"x".repeat(24)}"\`).join(",");
-  const html = \`<script>window.__INITIAL_STATE__ = {"product":{"images":[\${filler},"last-image-id-12345678901234567890"]}};</script>\`;
+  const filler = Array.from({ length: 500 }, (_, index) => `"variant-${index}-${"x".repeat(24)}"`).join(",");
+  const html = `<script>window.__INITIAL_STATE__ = {"product":{"images":[${filler},"last-image-id-12345678901234567890"]}};</script>`;
   const result = extractProductMediaCandidates(html, { pageUrl, maxCandidates: 100 });
   assert.ok(result.some(({ url }) => url.endsWith("/last-image-id-12345678901234567890")));
 });
 
 test("handles escaped delimiters inside Shopee image array strings without truncating the gallery", () => {
-  const html = \`<script>window.__INITIAL_STATE__ = {"product":{"images":["first-image-id-12345678901234567890","ignored\\\\]text","last-image-id-12345678901234567890"]}};</script>\`;
+  const html = `<script>window.__INITIAL_STATE__ = {"product":{"images":["first-image-id-12345678901234567890","ignored\\\\]text","last-image-id-12345678901234567890"]}};</script>`;
   const result = extractProductMediaCandidates(html, { pageUrl });
   assert.deepEqual(result.map(({ url }) => url.split("/").at(-1)), [
     "first-image-id-12345678901234567890",
