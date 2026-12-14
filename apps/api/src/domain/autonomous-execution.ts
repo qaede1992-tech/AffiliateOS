@@ -138,7 +138,7 @@ export class AutonomousExecutionService {
         }
       }
     }
-    const completedOpportunityKeys = this.autonomousRuns
+    const completedOpportunityKeys = this.autonomousRuns && input.excludeCompletedOpportunities !== false
       ? new Set(await this.autonomousRuns.listCompletedOpportunityKeys(input.candidates.flatMap((candidate) =>
           candidate.offers.map((candidateOffer) => ({ productId: candidate.product.id, offerId: candidateOffer.id }))
         )))

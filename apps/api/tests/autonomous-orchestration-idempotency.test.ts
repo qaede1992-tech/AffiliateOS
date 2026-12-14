@@ -100,7 +100,7 @@ test("autonomous orchestration is idempotent across retries", async () => {
     opportunity,
     offer,
     product,
-    platforms: ["instagram"] as any,
+    platforms: ["tiktok"] as any,
     idempotencyKey: "autonomous:test-product:offer-1"
   };
 

@@ -56,7 +56,14 @@ const productMedia = (rightsStatus: ProductMediaAsset["rightsStatus"]): ProductM
   productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot)
 });
 
-async function setup(rightsStatus: ProductMediaAsset["rightsStatus"], configuredMedia: MediaAsset = media, credentialResolver?: SocialCredentialResolver, platform: "instagram" | "tiktok" = "instagram") {
+async function setup(
+  rightsStatus: ProductMediaAsset["rightsStatus"],
+  configuredMedia: MediaAsset = media,
+  credentialResolver?: SocialCredentialResolver,
+  platform: "instagram" | "tiktok" = "instagram",
+  configuredProductMedia?: ProductMediaAsset,
+  allowShopeeMedia = false
+) {
   const contents = new InMemoryRepository<Content>();
   await contents.save({ ...content, platform });
   const products = new InMemoryProductCatalogRepository();
@@ -72,8 +79,8 @@ async function setup(rightsStatus: ProductMediaAsset["rightsStatus"], configured
   };
   const productMediaAssets: ProductMediaAssetRepository = {
     async findByProductAndHash() { return undefined; },
-    async listByProduct(id) { return id === productId ? [productMedia(rightsStatus)] : []; },
-    async listByProducts(ids) { return ids.includes(productId) ? [productMedia(rightsStatus)] : []; },
+    async listByProduct(id) { return id === productId ? [configuredProductMedia ?? productMedia(rightsStatus)] : []; },
+    async listByProducts(ids) { return ids.includes(productId) ? [configuredProductMedia ?? productMedia(rightsStatus)] : []; },
     async getCurrentProductIdentitySnapshot(id) {
       return id === productId ? { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) } : undefined;
     },
@@ -102,7 +109,9 @@ async function setup(rightsStatus: ProductMediaAsset["rightsStatus"], configured
   const dispatchReservations = platform === "instagram" ? new InMemoryPublicationDispatchReservationRepository() : undefined;
   const executor = new PublisherExecutor(
     contentService, socialAccounts, [publisher], credentialResolver, mediaAssets, undefined, storage,
-    contentProducts, productMediaAssets, dispatchReservations
+    contentProducts, productMediaAssets, dispatchReservations,
+    async () => "https://affiliateos-staging.example/api/v1/product-media/delivery/signed-token",
+    allowShopeeMedia
   );
   const execute = (now: Date) => executor.execute(contentId, now, "test-idempotency-key", undefined, platform === "instagram" ? "job-1" : undefined);
   return { executor, execute, contentService, getProviderCalls: () => providerCalls, getProviderCheckCalls: () => providerCheckCalls };
@@ -239,4 +248,40 @@ test("resolves credentials and checks the provider after valid reconciliation me
   assert.equal(result.result.status, "processing");
   assert.equal(credentialReads, 1);
   assert.equal(fixture.getProviderCheckCalls(), 1);
+});
+
+
+test("allows the explicit Shopee public-listing exception for Instagram dispatch without changing rightsStatus", async () => {
+  const unverifiedImage = {
+    ...productMedia("unverified"),
+    kind: "image" as const,
+    bucket: "local-volume",
+    storageBackend: "local_volume" as const,
+    objectKey: "shopee-image-object",
+    mimeType: "image/jpeg" as const,
+    width: 1024,
+    height: 1024,
+    sourceProvider: "external_public_listing",
+    sourceUrl: "https://down-id.img.susercontent.com/file/image.jpg",
+    sourceLandingPageUrl: "https://shopee.co.id/product/123/456",
+    sourcePublisher: "Shopee Indonesia public product listing",
+    rightsStatus: "unverified" as const,
+    rightsBasis: null,
+    rightsEvidenceUrl: null,
+    rightsVerifiedAt: null
+  };
+  const imageMedia: MediaAsset = {
+    ...media,
+    kind: "image",
+    source: "object-storage",
+    reference: "local-volume/shopee-image-object",
+    mimeType: "image/jpeg",
+    widthPx: 1024,
+    heightPx: 1024
+  };
+  const fixture = await setup("unverified", imageMedia, undefined, "instagram", unverifiedImage, true);
+  const result = await fixture.execute(new Date("2026-11-02T01:00:00.000Z"));
+  assert.equal(result.status, "published");
+  assert.equal(fixture.getProviderCalls(), 1);
+  assert.equal(unverifiedImage.rightsStatus, "unverified");
 });

@@ -14,6 +14,13 @@ test("autonomous preview accepts both supported platforms", () => {
   });
 });
 
+test("cycle run can include completed opportunities only when explicitly requested", () => {
+  assert.deepEqual(
+    autonomousCycleRunSchema.parse({ platforms: ["instagram"], includeCompletedOpportunities: true }),
+    { platforms: ["instagram"], excludeCompletedOpportunities: false }
+  );
+});
+
 test("autonomous platform selection rejects unsupported or empty platform values", () => {
   assert.throws(() => autonomousPlatformsQuerySchema.parse({ platforms: "facebook" }));
   assert.throws(() => autonomousPlatformsQuerySchema.parse({ platforms: "" }));
