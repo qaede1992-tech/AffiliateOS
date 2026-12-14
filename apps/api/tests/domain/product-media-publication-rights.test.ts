@@ -160,7 +160,7 @@ test("allows explicitly tagged Shopee page media with unverified rights only whe
     sourceUrl: "https://down-id.img.susercontent.com/file/product-media.jpg",
     sourceProvider: "shopee-public-page",
     sourceLandingPageUrl: "https://shopee.co.id/product/123/456",
-    sourcePublisher: null,
+    sourcePublisher: "Shopee Indonesia public product listing",
     rightsStatus: "unverified",
     rightsBasis: null,
     rightsEvidenceUrl: null,
