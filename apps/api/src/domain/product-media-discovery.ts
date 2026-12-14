@@ -194,52 +194,74 @@ export const extractProductMediaCandidates = (
   }
 
 
-  // Shopee's public server-rendered product state commonly exposes image IDs in
-  // an "images" array. Convert only those IDs to the public image CDN URL; do not
-  // execute page JavaScript, call private APIs, or infer IDs from unrelated fields.
-  // Locate complete arrays rather than relying on a short regular-expression
-  // window. Large galleries can exceed the previous 12 KB limit. Scan at most
-  // 100 KB per recognized array and never evaluate page JavaScript.
-  const imageArrayKeyPattern = /"(?:images|image_list|imageList)"\s*:\s*\[/gi;
-  for (const match of html.matchAll(imageArrayKeyPattern)) {
-    const openingBracket = (match.index ?? 0) + match[0].lastIndexOf("[");
-    let depth = 0;
-    let inString = false;
-    let escaped = false;
-    let closingBracket = -1;
-    const scanEnd = Math.min(html.length, openingBracket + 100_000);
-    for (let cursor = openingBracket; cursor < scanEnd; cursor++) {
-      const character = html[cursor] ?? "";
-      if (inString) {
-        if (escaped) escaped = false;
-        else if (character === "\\") escaped = true;
-        else if (character === '"') inString = false;
-        continue;
+  // Scope Shopee gallery extraction to the product IDs encoded in the page URL.
+  // A seller/recommendation widget's unrelated "images" array must never qualify.
+  const productPath = base.pathname.match(/\/product\/(\d+)\/(\d+)/);
+  if (productPath) {
+    const expectedShopId = productPath[1] ?? "";
+    const expectedItemId = productPath[2] ?? "";
+    const productKey = /"product"\s*:\s*\{/gi;
+    for (const match of html.matchAll(productKey)) {
+      const objectStart = (match.index ?? 0) + match[0].lastIndexOf("{");
+      let depth = 0;
+      let inString = false;
+      let escaped = false;
+      let objectEnd = -1;
+      for (let i = objectStart; i < Math.min(html.length, objectStart + 500_000); i++) {
+        const ch = html[i] ?? "";
+        if (inString) {
+          if (escaped) escaped = false;
+          else if (ch === "\\") escaped = true;
+          else if (ch === '"') inString = false;
+          continue;
+        }
+        if (ch === '"') inString = true;
+        else if (ch === "{") depth++;
+        else if (ch === "}" && --depth === 0) { objectEnd = i; break; }
       }
-      if (character === '"') inString = true;
-      else if (character === "[") depth++;
-      else if (character === "]") {
-        depth--;
-        if (depth === 0) { closingBracket = cursor; break; }
-      }
-    }
-    if (closingBracket < 0) continue;
-    const fragment = html.slice(openingBracket + 1, closingBracket);
-    for (const item of fragment.matchAll(/"((?:\\.|[^"\\])*)"/g)) {
-      let raw = "";
-      try { raw = JSON.parse('"'+(item[1] ?? "")+'"') as string; }
-      catch { continue; }
-      if (/^https:\/\//i.test(raw)) {
-        try {
-          const mediaUrl = new URL(raw);
-          const host = mediaUrl.hostname.toLowerCase();
-          if (mediaUrl.protocol === "https:" && (host === "susercontent.com" || host.endsWith(".susercontent.com") ||
-              host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com"))) {
-            add("image", mediaUrl.toString(), "shopee-json");
+      if (objectEnd < 0) continue;
+      const productObject = html.slice(objectStart, objectEnd + 1);
+      const shopPattern = new RegExp('"shopid"\\s*:\\s*"?'+expectedShopId+'"?', "i");
+      const itemPattern = new RegExp('"itemid"\\s*:\\s*"?'+expectedItemId+'"?', "i");
+      if (!shopPattern.test(productObject) || !itemPattern.test(productObject)) continue;
+
+      const arrayKey = /"(?:images|image_list|imageList)"\s*:\s*\[/gi;
+      for (const arrayMatch of productObject.matchAll(arrayKey)) {
+        const opening = (arrayMatch.index ?? 0) + arrayMatch[0].lastIndexOf("[");
+        let arrayDepth = 0;
+        let arrayInString = false;
+        let arrayEscaped = false;
+        let closing = -1;
+        for (let i = opening; i < Math.min(productObject.length, opening + 100_000); i++) {
+          const ch = productObject[i] ?? "";
+          if (arrayInString) {
+            if (arrayEscaped) arrayEscaped = false;
+            else if (ch === "\\") arrayEscaped = true;
+            else if (ch === '"') arrayInString = false;
+            continue;
           }
-        } catch { /* Ignore malformed page data. */ }
-      } else if (/^[A-Za-z0-9_-]{20,100}$/.test(raw)) {
-        add("image", "https://down-id.img.susercontent.com/file/" + encodeURIComponent(raw), "shopee-json");
+          if (ch === '"') arrayInString = true;
+          else if (ch === "[") arrayDepth++;
+          else if (ch === "]" && --arrayDepth === 0) { closing = i; break; }
+        }
+        if (closing < 0) continue;
+        const fragment = productObject.slice(opening + 1, closing);
+        for (const item of fragment.matchAll(/"((?:\\.|[^"\\])*)"/g)) {
+          let raw = "";
+          try { raw = JSON.parse('"'+(item[1] ?? "")+'"') as string; } catch { continue; }
+          if (/^https:\/\//i.test(raw)) {
+            try {
+              const media = new URL(raw);
+              const host = media.hostname.toLowerCase();
+              if (media.protocol === "https:" && (host === "susercontent.com" || host.endsWith(".susercontent.com") ||
+                  host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com"))) {
+                add("image", media.toString(), "shopee-json");
+              }
+            } catch { /* Ignore malformed page data. */ }
+          } else if (/^[A-Za-z0-9_-]{20,100}$/.test(raw)) {
+            add("image", "https://down-id.img.susercontent.com/file/" + encodeURIComponent(raw), "shopee-json");
+          }
+        }
       }
     }
   }
