@@ -561,7 +561,8 @@ export class ProductMediaDiscoveryRunner {
                       landingPageUrl: page.url,
                       title: candidate.title ?? "Judul sumber tidak tersedia",
                       sourcePublisher: "Shopee",
-                      galleryIndex
+                      galleryIndex,
+                      candidateId: candidate.provenance.candidateId
                     });
                     registered += 1;
                   } catch (error) {
