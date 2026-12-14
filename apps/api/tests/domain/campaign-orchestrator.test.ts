@@ -207,6 +207,43 @@ describe("campaign orchestrator", () => {
     assert.equal(mediaAssets.assets[0]?.reference, `affiliate-media/products/${product.id}/verified-hash.mp4`);
   });
 
+  it("attaches a current Shopee public-listing image to an Instagram-only autonomous draft when explicitly enabled", async () => {
+    const campaigns = new StubCampaigns();
+    const content = new StubContent();
+    const mediaAssets = new StubMediaAssets();
+    const identitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
+    const imageAsset = {
+      id: "shopee-image-1", productId: product.id, kind: "image", bucket: "local-volume",
+      storageBackend: "local_volume", objectKey: "shopee-image-object", mimeType: "image/jpeg",
+      byteSize: 1024, width: 1024, height: 1024, sha256: "a".repeat(64),
+      sourceUrl: "https://down-id.img.susercontent.com/file/image.jpg",
+      sourcePublisher: "Shopee Indonesia public product listing",
+      sourceProvider: "external_public_listing",
+      sourceLandingPageUrl: "https://shopee.co.id/product/123/456",
+      rightsStatus: "unverified", rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null,
+      identityStatus: "verified", identityReviewedBy: "test-reviewer",
+      identityReviewedAt: "2026-11-03T00:00:00.000Z",
+      identityReviewReason: "Product identity reviewed against the Shopee listing.",
+      productIdentitySnapshot: identitySnapshot,
+      productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot),
+      createdAt: "2026-10-01T00:00:00.000Z"
+    };
+    const productMediaAssets = {
+      async listByProduct() { return [imageAsset]; },
+      async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }; }
+    };
+    const result = await new CampaignOrchestrator(
+      campaigns as never, new StubTracking() as never, content as never, undefined, undefined, undefined,
+      mediaAssets as never, undefined, productMediaAssets as never, true
+    ).execute({ opportunity, offer, product, idempotencyKey: "instagram-shopee-image-run", platforms: ["instagram"] });
+
+    assert.equal(result.content.length, 1);
+    assert.deepEqual(result.content[0]?.mediaAssetIds, [mediaAssets.assets[0]?.id]);
+    assert.equal(mediaAssets.assets[0]?.kind, "image");
+    assert.equal(mediaAssets.assets[0]?.source, "object-storage");
+    assert.equal(mediaAssets.assets[0]?.reference, "local-volume/shopee-image-object");
+  });
+
   it("generates new campaign copy from the revalidated live product snapshot", async () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent();
