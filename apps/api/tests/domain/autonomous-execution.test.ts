@@ -76,6 +76,38 @@ describe("AutonomousExecutionService", () => {
     assert.equal(result.rejected.length, 0);
   });
 
+  it("can execute a completed opportunity again when explicitly requested for recovery", async () => {
+    const completedRuns = {
+      listRecoverable: async () => [],
+      listCompletedOpportunityKeys: async (opportunities: Array<{ productId: string; offerId: string }>) =>
+        opportunities.map(({ productId, offerId }) => `${productId}:${offerId}`)
+    };
+    const calls: string[] = [];
+    const orchestrator = {
+      execute: async (input: { offer: AffiliateOffer; idempotencyKey?: string }) => {
+        calls.push(input.offer.id);
+        return orchestrationResult;
+      }
+    } as unknown as CampaignOrchestrator;
+    const service = new AutonomousExecutionService(
+      new AutonomousOpportunitySelector(),
+      orchestrator,
+      undefined,
+      completedRuns as never
+    );
+
+    const result = await service.runOnce({
+      candidates: [{ product, offers: [offer] }],
+      policy: { minimumScore: 40, maximumResults: 1 },
+      excludeCompletedOpportunities: false,
+      platforms: ["instagram"]
+    });
+
+    assert.equal(result.selected.length, 1);
+    assert.equal(result.outcomes[0]?.status, "completed");
+    assert.deepEqual(calls, [offer.id]);
+  });
+
   it("selects opportunities and executes each selected offer with a deterministic key", async () => {
     const calls: Array<{ offerId: string; idempotencyKey?: string }> = [];
     const orchestrator = {
