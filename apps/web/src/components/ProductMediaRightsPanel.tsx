@@ -416,7 +416,7 @@ export function ProductMediaRightsPanel() {
                 )}
                 {asset.sourceProvider !== "openai" && asset.sourceProvider !== "affiliateos-illustrative-renderer" && (
                   <section className="affiliate-form" aria-label="Pemeriksaan identitas media produk">
-                    <h4>Pemeriksaan identitas produk AI</h4>
+                    <h4>Pemeriksaan identitas produk</h4>
                     <p className="analytics-note">Verifikasi hak tidak otomatis membuktikan identitas produk. Cocokkan media dengan produk dan variannya secara tepat: merek, model, bentuk, warna, logo, serta kemasan. Ilustrasi dekoratif atau video template yang tidak benar-benar menampilkan produk fisik tidak boleh diverifikasi sebagai identitas produk.</p>
                     <p className="analytics-note">Status identitas: {asset.identityStatus ?? "belum diperiksa"}{asset.identityReviewedAt ? ` · ${new Date(asset.identityReviewedAt).toLocaleString("id-ID")}` : ""}</p>
                     {asset.identityReviewReason && <p className="analytics-note">Alasan terakhir: {asset.identityReviewReason}</p>}
