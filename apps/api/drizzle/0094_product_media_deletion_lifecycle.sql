@@ -56,6 +56,9 @@ CREATE TABLE IF NOT EXISTS public.product_media_deletion_audits (
 CREATE INDEX IF NOT EXISTS product_media_deletion_audits_asset_created_idx
   ON public.product_media_deletion_audits (asset_id, created_at DESC);
 
+REVOKE ALL ON TABLE public.product_media_deletion_audits FROM PUBLIC, anon, authenticated, affiliateos_runtime;
+GRANT SELECT, INSERT ON TABLE public.product_media_deletion_audits TO affiliateos_runtime;
+
 ALTER TABLE public.product_media_deletion_audits ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS product_media_deletion_audits_runtime_policy
