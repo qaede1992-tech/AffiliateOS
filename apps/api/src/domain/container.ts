@@ -14,7 +14,9 @@ import { AnalyticsService } from "./analytics.js";
 import type { AnalyticsReader } from "./analytics-db.js";
 import { ConversionAttributionService, InMemoryConversionAttributionRepository, type ConversionAttributionRepository } from "./attribution.js";
 import { InMemoryOAuthStateRepository, InMemorySocialOAuthProviderRegistry, SocialOAuthService, type OAuthStateRepository } from "./oauth.js";
-import { CampaignOrchestrator } from "./campaign-orchestrator.js";
+import { CampaignOrchestrator, type CampaignOrchestrationResult } from "./campaign-orchestrator.js";
+import { scoreOpportunity } from "./opportunity-scoring.js";
+import { DomainError } from "./errors.js";
 import { DistributionEngine, type SocialPublisher } from "./distribution-engine.js";
 import { SocialPublisherRegistry } from "./social-publisher-registry.js";
 import { PublicationJobService } from "./publication-job-service.js";
@@ -65,7 +67,7 @@ export interface Services {
   publicShopCatalog?: RepositorySet["publicShopCatalog"];
   publicShopCatalogFallbackAllowed?: boolean;
   affiliates: AffiliateService; offers: OfferService; conversions: ConversionService; commissions: CommissionService; marketplace: MarketplaceService; shopeeConversionSync: ShopeeConversionSyncService; shopeeConversionSyncScheduler: ShopeeConversionSyncScheduler;
-  campaigns: CampaignService; tracking: TrackingService; content: ContentService; contentStory: ContentStoryService; autonomousDecisionAudits?: AutonomousDecisionAuditReader; campaignOrchestrator: CampaignOrchestrator; autonomousExecution: AutonomousExecutionService; autonomousRuns: AutonomousRunService; autonomousCycle: AutonomousCycleService; autonomousScheduler: AutonomousScheduler; autonomousOptimization: AutonomousOptimizationRunner; distribution: DistributionEngine; socialAccounts: SocialAccountService; socialOAuth: SocialOAuthService; analytics: AnalyticsService; attribution: ConversionAttributionService;
+  campaigns: CampaignService; tracking: TrackingService; content: ContentService; contentStory: ContentStoryService; createManualInstagramDraft(productId: string, affiliateOfferId: string): Promise<CampaignOrchestrationResult>; autonomousDecisionAudits?: AutonomousDecisionAuditReader; campaignOrchestrator: CampaignOrchestrator; autonomousExecution: AutonomousExecutionService; autonomousRuns: AutonomousRunService; autonomousCycle: AutonomousCycleService; autonomousScheduler: AutonomousScheduler; autonomousOptimization: AutonomousOptimizationRunner; distribution: DistributionEngine; socialAccounts: SocialAccountService; socialOAuth: SocialOAuthService; analytics: AnalyticsService; attribution: ConversionAttributionService;
   productMediaDelivery?: (token: string) => Promise<{ asset: import("./product-media-ingestion.js").ProductMediaAsset; bytes: Uint8Array }>;
   productMediaDeletionCleanup?: () => void;
   productMediaPreviewDelivery?: (token: string) => Promise<{ asset: import("./product-media-ingestion.js").ProductMediaAsset; bytes: Uint8Array }>;
@@ -193,8 +195,28 @@ export function createServices(repositories: RepositorySet, transactionManager: 
       }
     }
   );
+  const createManualInstagramDraft = async (productId: string, affiliateOfferId: string): Promise<CampaignOrchestrationResult> => {
+    const product = await repositories.products.findById(productId);
+    if (!product) throw new DomainError("PRODUCT_NOT_FOUND", "The selected product does not exist.", 404);
+    const offer = await repositories.affiliateOffers.findById(affiliateOfferId);
+    if (!offer) throw new DomainError("AFFILIATE_OFFER_NOT_FOUND", "The selected affiliate offer does not exist.", 404);
+    if (offer.productId !== product.id) throw new DomainError("AFFILIATE_OFFER_PRODUCT_MISMATCH", "The affiliate offer does not belong to the selected product.", 409);
+    const opportunity = scoreOpportunity({ product, offers: [offer] });
+    if (opportunity.offerId !== offer.id) throw new DomainError("AFFILIATE_OFFER_NOT_EXECUTABLE", "The selected offer is not currently eligible for campaign execution.", 409);
+    return campaignOrchestrator.execute({
+      opportunity,
+      offer,
+      product,
+      platforms: ["instagram"],
+      campaignName: `Manual Instagram draft: ${product.name}`,
+      objective: "Create one reviewed Instagram affiliate draft for the selected product.",
+      idempotencyKey: `manual-draft:${product.id}:${offer.id}:instagram`,
+      manualDraft: true
+    });
+  };
   return {
     publicShopCatalog: repositories.publicShopCatalog,
+    createManualInstagramDraft,
     affiliates: new AffiliateService(repositories.affiliates), offers: new OfferService(repositories.offers), conversions, commissions: new CommissionService(repositories.commissions), marketplace, campaigns, tracking, content, campaignOrchestrator, autonomousExecution, autonomousRuns, autonomousCycle, autonomousScheduler, autonomousOptimization, distribution,
     shopeeConversionSync, shopeeConversionSyncScheduler, shopeeCommissionReportReconciliation, autonomousDecisionAudits: autonomousDecisionAuditRepository,
     contentStory, productMediaAssets: repositories.productMediaAssets, ...(illustrativeVideoPreview ? { illustrativeVideoPreview } : {}), ...(illustrativeVideoAssetGeneration ? { illustrativeVideoAssetGeneration } : {}), productMediaCandidates: repositories.productMediaCandidates, ...(externalProductMediaCandidateIntake ? { externalProductMediaCandidateIntake } : {}), ...(productMediaDiscoveryService ? { productMediaDiscovery: productMediaDiscoveryService } : {}), ...(preMediaEligibilityRefresh ? { preMediaEligibilityRefresh } : {}), ...(productMediaCandidateImport ? { productMediaCandidateImport } : {}), ...(mediaStorage && repositories.productMediaAssets ? { productMediaPreviewUrl: async (productId: string, assetId: string) => { const asset = (await repositories.productMediaAssets!.listByProduct(productId)).find((item) => item.id === assetId); if (!asset || asset.bucket !== mediaStorage.bucketName || !asset.objectKey.startsWith(`products/${productId}/`)) return undefined; return mediaStorage.createSignedUrl(asset.objectKey, 300); } } : {}), shopeeAffiliateLinkIntakes, ...(mediaUpload ? { mediaUpload } : {}), ...(productMediaUpload ? { productMediaUpload } : {}), socialAccounts: new SocialAccountService(repositories.socialAccounts), socialOAuth: new SocialOAuthService(socialOAuthRegistry, repositories.socialAccounts, oauthStateRepository, undefined, socialCredentialStore), analytics, attribution, publicationJobs, tiktokCreatorInfo: tiktokCreatorInfoClient ?? { getCreatorInfo: async () => { throw new Error("TikTok creator info is not configured."); } }, publicationWorker, publicationScheduler, publisherReadiness, providerConversions
