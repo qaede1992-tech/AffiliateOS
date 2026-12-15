@@ -89,7 +89,7 @@ export interface ProductMediaRightsAudit {
 export interface ProductMediaIdentityReviewCommand {
   status: "verified" | "rejected";
   actorId: string;
-  actorRole: "admin";
+  actorRole: "admin" | "system";
   reason: string;
   expectedProductIdentitySnapshotHash?: string;
 }
