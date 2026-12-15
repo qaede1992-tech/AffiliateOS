@@ -140,6 +140,7 @@ export interface ProductMediaAssetRepository {
     }
   ): Promise<ProductMediaAsset | undefined>;
   listByProduct(productId: string): Promise<ProductMediaAsset[]>;
+  listLocalVolumeObjectKeys?(limit: number): Promise<{ keys: string[]; truncated: boolean }>;
   listByProducts?(productIds: string[]): Promise<ProductMediaAsset[]>;
   requestDeletion?(assetId: string, productId: string, command: ProductMediaDeletionRequestCommand): Promise<ProductMediaAsset | undefined>;
   claimDeletionCleanupBatch?(input: { limit: number; now: string; leaseUntil: string }): Promise<ProductMediaAsset[]>;
