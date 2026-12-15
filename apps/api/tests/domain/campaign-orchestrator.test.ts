@@ -170,7 +170,7 @@ describe("campaign orchestrator", () => {
         campaigns as never, new StubTracking() as never, content as never,
         undefined, undefined, undefined, undefined, undefined, productMediaAssets as never
       ).execute({ opportunity, offer, product, idempotencyKey: "unverified-video-run", platforms: ["tiktok"] }),
-      /stored, validated product video is required before autonomous social campaign creation/
+      /stored, validated product video is required before autonomous (?:TikTok|social) campaign creation/
     );
     assert.equal(campaigns.created, 0);
     assert.equal(content.created.length, 0);
@@ -198,7 +198,7 @@ describe("campaign orchestrator", () => {
         idempotencyKey: "tiktok-video-required-run",
         platforms: ["tiktok"]
       }),
-      /stored, validated product video is required before autonomous social campaign creation/
+      /stored, validated product video is required before autonomous (?:TikTok|social) campaign creation/
     );
 
     assert.equal(campaigns.created, 0);

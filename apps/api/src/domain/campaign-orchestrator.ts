@@ -132,8 +132,7 @@ export class CampaignOrchestrator {
         const allowShopeeListingImage = requestedPlatforms.length === 1 &&
           requestedPlatforms[0] === "instagram" && this.shopeeScrapedMediaAutoPublishEnabled;
         const publishableMedia = storedProductMedia.filter((asset) =>
-          (asset.kind === "image" || asset.kind === "video") &&
-          (hasCurrentVerifiedRights(asset) ||
+          ((asset.kind === "image" || asset.kind === "video") && hasCurrentVerifiedRights(asset) ||
             (allowShopeeListingImage && asset.kind === "image" && hasShopeePublicListingAutoPublishEligibility(asset))) &&
           hasSnapshotBoundProductIdentity(asset)
         );
