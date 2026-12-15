@@ -1,0 +1,12 @@
+CREATE TABLE IF NOT EXISTS public.product_media_provider_cooldowns (
+  provider_key varchar(80) PRIMARY KEY,
+  paused_until timestamptz NOT NULL,
+  reason varchar(120) NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS product_media_provider_cooldowns_paused_until_idx
+  ON public.product_media_provider_cooldowns (paused_until);
+
+COMMENT ON TABLE public.product_media_provider_cooldowns IS
+  'Persistent provider-wide circuit breakers for external media discovery; prevents retries across products, processes, and application restarts.';
