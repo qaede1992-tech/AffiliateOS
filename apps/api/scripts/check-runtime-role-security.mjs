@@ -50,7 +50,7 @@ try {
     "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY c.relname"
   ].join("\n"));
   assert.ok(tableResult.rows.length > 0, "Expected application tables in public schema.");
-  const appendOnlyTables = new Set(["product_media_rights_audits", "product_media_candidate_review_audits", "product_media_identity_audits", "pre_media_eligibility_evidence"]);
+  const appendOnlyTables = new Set(["product_media_rights_audits", "product_media_candidate_review_audits", "product_media_identity_audits", "product_media_deletion_audits", "pre_media_eligibility_evidence"]);
   assert.ok(
     tableResult.rows.some((table) => appendOnlyTables.has(table.relname)),
     "The append-only product media rights audit table must exist."
@@ -76,6 +76,14 @@ try {
     "AND NOT t.tgisinternal) AS present"
   );
   assert.equal(auditTrigger.rows[0]?.present, true, "The rights audit table must have its append-only trigger.");
+
+  const deletionAuditTrigger = await client.query(
+    "SELECT EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid " +
+    "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' " +
+    "AND c.relname = 'product_media_deletion_audits' AND t.tgname = 'product_media_deletion_audits_append_only' " +
+    "AND NOT t.tgisinternal) AS present"
+  );
+  assert.equal(deletionAuditTrigger.rows[0]?.present, true, "The deletion audit table must have its append-only trigger.");
 
   const identityAuditTrigger = await client.query(
     "SELECT EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid " +
