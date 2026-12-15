@@ -1322,3 +1322,100 @@ test("opens an instance-wide Shopee host cooldown after the first public-page ch
   assert.equal(second.skipped.some((item) => item.reason === "shopee_public_page_host_challenge_cooldown_active"), true);
   assert.equal(fetchCount, 1, "one host challenge must suppress subsequent product-page fetches");
 });
+
+
+test("ingests and system-verifies the exact Shopee product gallery without re-downloading media", async () => {
+  const assets: ProductMediaAsset[] = [];
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l0sAAAAASUVORK5CYII=", "base64");
+  const currentSnapshot = identitySnapshotFor("456");
+  const currentHash = hashProductMediaIdentitySnapshot(currentSnapshot);
+  let pageFetches = 0;
+  let mediaFetches = 0;
+  let uploads = 0;
+  const reviewCalls: Array<{ actorId: string; actorRole: string; reason: string }> = [];
+  const repository = {
+    async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
+    async findByProductAndHash(id: string, hash: string) {
+      return assets.find((asset) => asset.productId === id && asset.sha256 === hash);
+    },
+    async findBySourceCandidateId(candidateId: string) {
+      return assets.find((asset) => asset.sourceCandidateId === candidateId);
+    },
+    async getCurrentProductIdentitySnapshot() {
+      return { snapshot: currentSnapshot, hash: currentHash };
+    },
+    async reviewIdentity(assetId: string, productId: string, review: {
+      actorId: string; actorRole: "admin" | "system"; reason: string; expectedProductIdentitySnapshotHash?: string;
+    }) {
+      reviewCalls.push({ actorId: review.actorId, actorRole: review.actorRole, reason: review.reason });
+      const existing = assets.find((asset) => asset.id === assetId && asset.productId === productId);
+      if (!existing || review.expectedProductIdentitySnapshotHash !== currentHash) return undefined;
+      const reviewed: ProductMediaAsset = {
+        ...existing,
+        identityStatus: "verified",
+        identityReviewedBy: review.actorId,
+        identityReviewedAt: new Date().toISOString(),
+        identityReviewReason: review.reason,
+        productIdentitySnapshot: currentSnapshot,
+        productIdentitySnapshotHash: currentHash
+      };
+      assets[assets.findIndex((asset) => asset.id === assetId)] = reviewed;
+      return reviewed;
+    },
+    async save(asset: ProductMediaAsset) { assets.push(asset); return asset; }
+  };
+  const pageUrl = "https://shopee.co.id/product/123/456";
+  const mediaUrl = "https://down-id.img.susercontent.com/file/product-image";
+  const fetcher = async (url: string) => {
+    if (url === pageUrl) {
+      pageFetches++;
+      return {
+        url, status: 200, headers: { "content-type": "text/html" },
+        bytes: new TextEncoder().encode(
+          '<script>window.__INITIAL_STATE__={"product":{"shopid":123,"itemid":456,"images":["' + mediaUrl + '"]}}</script>'
+        )
+      };
+    }
+    mediaFetches++;
+    return { url, status: 200, headers: { "content-type": "image/png" }, bytes: png };
+  };
+  const storage = {
+    bucketName: "affiliate-media",
+    async upload(input: { key: string }) {
+      uploads++;
+      return { bucket: "affiliate-media", key: input.key };
+    },
+    async remove() {}
+  };
+  const runner = new ProductMediaDiscoveryRunner(
+    storage as never,
+    repository as never,
+    { maxImageBytes: 1024, maxVideoBytes: 1024, shopeePublicPageDiscoveryEnabled: true },
+    fetcher as never,
+    undefined,
+    {},
+    undefined,
+    globalThis.fetch,
+    { async register() { return { id: "candidate" }; } } as never
+  );
+  const shopeeProduct = { ...product, externalProductId: "456", productUrl: pageUrl };
+  const first = await runner.discover(shopeeProduct, true);
+  const second = await runner.discover(shopeeProduct, true);
+
+  assert.equal(first.pageFetched, true);
+  assert.equal(first.stored.length, 1);
+  assert.equal(first.stored[0]?.sourceProvider, "shopee-public-page");
+  assert.equal(first.stored[0]?.sourcePublisher, "Shopee");
+  assert.equal(first.stored[0]?.identityStatus, "verified");
+  assert.equal(first.stored[0]?.identityReviewedBy, "system:shopee-public-page-identity-match");
+  assert.equal(first.stored[0]?.rightsStatus, "unverified", "identity review must not fabricate license evidence");
+  assert.equal(reviewCalls.length, 1);
+  assert.equal(reviewCalls[0]?.actorRole, "system");
+  assert.equal(reviewCalls[0]?.actorId, "system:shopee-public-page-identity-match");
+  assert.equal(second.stored.length, 1);
+  assert.equal(second.stored[0]?.identityStatus, "verified");
+  assert.equal(pageFetches, 2, "without a discovery-attempt repository, only the page is fetched again");
+  assert.equal(mediaFetches, 1, "stable candidate provenance must prevent repeated CDN downloads");
+  assert.equal(uploads, 1, "stable candidate provenance must prevent repeated storage writes");
+  assert.equal(reviewCalls.length, 1, "an unchanged identity snapshot must not append duplicate system reviews");
+});
