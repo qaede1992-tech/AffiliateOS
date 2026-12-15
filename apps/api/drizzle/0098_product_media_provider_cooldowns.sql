@@ -11,6 +11,8 @@ CREATE INDEX IF NOT EXISTS product_media_provider_cooldowns_paused_until_idx
 COMMENT ON TABLE public.product_media_provider_cooldowns IS
   'Persistent provider-wide circuit breakers for external media discovery; prevents retries across products, processes, and application restarts.';
 
+REVOKE ALL ON TABLE public.product_media_provider_cooldowns FROM PUBLIC, anon, authenticated, affiliateos_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.product_media_provider_cooldowns TO affiliateos_runtime;
 ALTER TABLE public.product_media_provider_cooldowns ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS affiliateos_runtime_access ON public.product_media_provider_cooldowns;
 CREATE POLICY affiliateos_runtime_access
