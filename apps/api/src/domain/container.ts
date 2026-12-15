@@ -130,7 +130,7 @@ export function createServices(repositories: RepositorySet, transactionManager: 
     ? new ExternalProductMediaCandidateService(repositories.products, repositories.productMediaCandidates)
     : undefined;
   const productMediaDiscovery = productMediaStorageClient && repositories.productMediaAssets
-    ? new ProductMediaDiscoveryRunner(productMediaStorageClient, repositories.productMediaAssets, { maxImageBytes: mediaUploadPolicy.maxImageBytes, maxVideoBytes: mediaUploadPolicy.maxVideoBytes, shopeePublicPageDiscoveryEnabled, shopeeScrapedMediaAutoPublishEnabled }, undefined, repositories.productMediaCandidates, productMediaCatalogSearchOptions, repositories.productMediaDiscoveryAttempts, undefined, externalProductMediaCandidateIntake)
+    ? new ProductMediaDiscoveryRunner(productMediaStorageClient, repositories.productMediaAssets, { maxImageBytes: mediaUploadPolicy.maxImageBytes, maxVideoBytes: mediaUploadPolicy.maxVideoBytes, shopeePublicPageDiscoveryEnabled, shopeeScrapedMediaAutoPublishEnabled }, undefined, repositories.productMediaCandidates, productMediaCatalogSearchOptions, repositories.productMediaDiscoveryAttempts, undefined, externalProductMediaCandidateIntake, repositories.productMediaProviderCooldowns)
     : undefined;
   const illustrativeVideoPreview = preMediaEligibilityRepository
     ? new IllustrativeProductVideoPreviewService(repositories.products, repositories.affiliateOffers, preMediaEligibilityRepository)
