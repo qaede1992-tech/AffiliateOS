@@ -112,6 +112,9 @@ export class CampaignOrchestrator {
     if (liveProduct.id !== input.offer.productId) throw new Error("Live product and affiliate offer are inconsistent.");
     // Autonomous TikTok campaigns must use a validated, persisted video; Instagram can use feed images.
     const requestedPlatforms = input.platforms ?? defaultPlatforms;
+    if (input.manualDraft && (input.scheduledAt || requestedPlatforms.length !== 1 || requestedPlatforms[0] !== "instagram")) {
+      throw new Error("Manual draft execution is restricted to unscheduled Instagram content.");
+    }
     const requiresVerifiedVideo = requestedPlatforms.includes("tiktok");
     if (input.idempotencyKey && !input.draftOnly && !input.manualDraft) {
       // An autonomous idempotency key marks an unattended execution. Missing
