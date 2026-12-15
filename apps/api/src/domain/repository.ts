@@ -9,6 +9,7 @@ import type { ShopeeAffiliateLinkIntake, ShopeeAffiliateLinkIntakeRepository } f
 import type { ProductMediaAssetRepository } from "./product-media-ingestion.js";
 import type { ProductMediaCandidateRepository } from "./product-media-candidate.js";
 import type { ProductMediaDiscoveryAttemptRepository } from "./product-media-discovery-attempt.js";
+import type { ProductMediaProviderCooldownRepository } from "./product-media-provider-cooldown.js";
 
 export interface ContentRepository extends Repository<Content> { listPage?(input: { afterId?: string; limit: number; campaignId?: string }): Promise<Content[]>; }
 export interface ContentProductRepository { listByContent(contentId: EntityId): Promise<ContentProduct[]>; replaceForContent(contentId: EntityId, items: ContentProduct[]): Promise<ContentProduct[]>; }
@@ -240,7 +241,7 @@ export interface PublicShopCatalogRepository {
 }
 export interface RepositorySet {
   publicShopCatalog?: PublicShopCatalogRepository;
-  shopeeAffiliateLinkIntakes?: ShopeeAffiliateLinkIntakeRepository; productMediaCandidates?: ProductMediaCandidateRepository; productMediaDiscoveryAttempts?: ProductMediaDiscoveryAttemptRepository;
+  shopeeAffiliateLinkIntakes?: ShopeeAffiliateLinkIntakeRepository; productMediaCandidates?: ProductMediaCandidateRepository; productMediaDiscoveryAttempts?: ProductMediaDiscoveryAttemptRepository; productMediaProviderCooldowns?: ProductMediaProviderCooldownRepository;
   affiliates: Repository<Affiliate>; offers: Repository<Offer>; conversions: ConversionRepository; commissions: CommissionRepository;
   marketplaceConnections: MarketplaceConnectionRepository; affiliateAccounts: AffiliateAccountRepository; products: ProductCatalogRepository; affiliateOffers: AffiliateOfferRepository;
   campaigns: CampaignRepository; campaignOffers: CampaignOfferRepository; trackingLinks: TrackingLinkRepository; clicks: ClickRepository;
