@@ -16,6 +16,7 @@ import { assertOpenverseAvailable, recordOpenverseFailure, recordOpenverseSucces
 import { MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE, type ProductMediaCandidateRepository } from "./product-media-candidate.js";
 import type { ProductMediaDiscoveryAttemptRepository, ProductMediaDiscoveryOutcome } from "./product-media-discovery-attempt.js";
 import type { ExternalProductMediaCandidateService } from "./external-product-media-candidate.js";
+import type { ProductMediaProviderCooldownRepository } from "./product-media-provider-cooldown.js";
 
 export interface ProductMediaDiscoveryPolicy extends ProductMediaIngestionPolicy {
   maxProductPageBytes?: number;
@@ -183,7 +184,8 @@ export class ProductMediaDiscoveryRunner {
     private readonly catalogSearchOptions: ProductMediaCatalogSearchOptions = {},
     private readonly discoveryAttempts?: ProductMediaDiscoveryAttemptRepository,
     private readonly wikimediaFetchImpl: typeof fetch = fetch,
-    private readonly externalCandidateIntake?: ExternalProductMediaCandidateService
+    private readonly externalCandidateIntake?: ExternalProductMediaCandidateService,
+    private readonly providerCooldowns?: ProductMediaProviderCooldownRepository
   ) {
     this.bucketName = storage.bucketName;
     this.ingestion = new ProductMediaIngestionService(storage, assets, policy, fetcher);
@@ -384,6 +386,46 @@ export class ProductMediaDiscoveryRunner {
     return uniqueProductIds.filter((productId) => productIdsWithVideo.has(productId));
   }
 
+
+  private async isProviderCooldownActive(providerKey: string, url: string, skipped: Array<{ url: string; reason: string }>): Promise<boolean> {
+    if (!this.providerCooldowns) return false;
+    try {
+      const active = await this.providerCooldowns.findActive(providerKey, new Date().toISOString());
+      if (!active) return false;
+      skipped.push({ url, reason: `${providerKey}_provider_cooldown_active_until_${active.pausedUntil}` });
+      return true;
+    } catch (error) {
+      // Fail closed: a cooldown read failure must not trigger another external request.
+      skipped.push({ url, reason: `${providerKey}_provider_cooldown_state_unavailable` });
+      console.warn(JSON.stringify({
+        event: "product_media_provider_cooldown_read_failed",
+        provider: providerKey,
+        errorType: safeErrorType(error)
+      }));
+      return true;
+    }
+  }
+
+  private async pauseProvider(providerKey: string, reason: string, durationMs: number): Promise<void> {
+    if (!this.providerCooldowns) return;
+    const now = new Date();
+    try {
+      await this.providerCooldowns.pause({
+        providerKey,
+        reason,
+        pausedUntil: new Date(now.getTime() + durationMs).toISOString(),
+        now: now.toISOString()
+      });
+    } catch (error) {
+      // Keep the process-local guard active even if persistent state cannot be written.
+      console.error(JSON.stringify({
+        event: "product_media_provider_cooldown_write_failed",
+        provider: providerKey,
+        errorType: safeErrorType(error)
+      }));
+    }
+  }
+
   async discover(product: Product, nonMediaEligibilityPassed: boolean): Promise<ProductMediaDiscoveryResult> {
     const skipped: Array<{ url: string; reason: string }> = [];
     if (!nonMediaEligibilityPassed) {
@@ -466,7 +508,8 @@ export class ProductMediaDiscoveryRunner {
           }));
         }
       };
-      if (this.shopeePublicPageChallengeCooldownUntil > Date.now()) {
+      const shopeeProviderPaused = await this.isProviderCooldownActive("shopee_public_listing", pageUrl.toString(), skipped);
+      if (shopeeProviderPaused || this.shopeePublicPageChallengeCooldownUntil > Date.now()) {
         skipped.push({ url: pageUrl.toString(), reason: "shopee_public_page_host_challenge_cooldown_active" });
         await completePublicPageAttempt("no_results");
       } else if (!this.discoveryAttempts || publicPageClaimed) {
@@ -511,6 +554,7 @@ export class ProductMediaDiscoveryRunner {
                 this.shopeePublicPageChallengeCooldownUntil,
                 Date.now() + 24 * 60 * 60_000
               );
+              await this.pauseProvider("shopee_public_listing", "access_challenge", 24 * 60 * 60_000);
               // Do not retry or bypass the Shopee access challenge. Apply the
               // longer no-results cooldown, then continue to the independent public
               // catalog fallback below; those results remain unverified review leads.
@@ -770,6 +814,8 @@ export class ProductMediaDiscoveryRunner {
           try {
             try {
               assertOpenverseAvailable();
+              const openversePaused = await this.isProviderCooldownActive("openverse", "https://api.openverse.org/v1/images/", skipped);
+              if (openversePaused) throw new Error("Openverse provider cooldown is active.");
               discovered = await searchOpenverseProductMedia(identity, { ...this.catalogSearchOptions, maxResults: 10 });
               recordOpenverseSuccess();
               // Keep generic discovery to one provider request. Spend one bounded
@@ -828,6 +874,9 @@ export class ProductMediaDiscoveryRunner {
                 openverseFallbackReason = "provider_error";
                 openverseFailureDetails = getOpenverseHttpFailureDetails(error);
                 recordOpenverseFailure(openverseFailureDetails);
+                if (openverseFailureDetails?.status === 403) {
+                  await this.pauseProvider("openverse", "http_403", 6 * 60 * 60_000);
+                }
                 discoveryProvider = "wikimedia_commons";
                 console.warn(JSON.stringify({
                   event: "product_media_catalog_provider_fallback",
