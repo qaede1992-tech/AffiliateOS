@@ -22,6 +22,8 @@ export type CampaignOrchestratorInput = {
   idempotencyKey?: string;
   /** Draft-only executions may create text drafts but must not attach media or publish. */
   draftOnly?: boolean;
+  /** Admin-triggered, non-autonomous draft creation; may attach policy-eligible stored media but never schedules. */
+  manualDraft?: boolean;
   isTest?: boolean;
   storyProducts?: Array<{ product: Product; offer: AffiliateOffer; role: "primary" | "recommendation" | "alternative" | "comparison"; position: number }>;
 };
@@ -111,7 +113,7 @@ export class CampaignOrchestrator {
     // Autonomous TikTok campaigns must use a validated, persisted video; Instagram can use feed images.
     const requestedPlatforms = input.platforms ?? defaultPlatforms;
     const requiresVerifiedVideo = requestedPlatforms.includes("tiktok");
-    if (input.idempotencyKey && !input.draftOnly) {
+    if (input.idempotencyKey && !input.draftOnly && !input.manualDraft) {
       // An autonomous idempotency key marks an unattended execution. Missing
       // rights storage must never disable the product-media publication gate.
       if (!this.productMediaAssets) {
@@ -144,7 +146,7 @@ export class CampaignOrchestrator {
     }
     if (input.scheduledAt && !this.distribution) throw new Error("Campaign orchestration requires a distribution engine when scheduledAt is provided.");
 
-    const run = input.idempotencyKey && this.autonomousRuns
+    const run = input.idempotencyKey && this.autonomousRuns && !input.manualDraft
       ? await this.autonomousRuns.accept({ idempotencyKey: input.idempotencyKey, productId: input.product.id, offerId: input.offer.id, isTest: input.isTest, executionContext: { audience: input.audience ?? [], platforms: [...new Set(input.platforms ?? defaultPlatforms)], scheduledAt: input.scheduledAt } })
       : undefined;
 
