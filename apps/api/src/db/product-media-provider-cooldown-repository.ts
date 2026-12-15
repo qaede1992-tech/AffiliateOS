@@ -1,4 +1,4 @@
-import { eq, gt, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { ProductMediaProviderCooldownRepository } from "../domain/product-media-provider-cooldown.js";
 import { productMediaProviderCooldowns } from "./schema.js";
 
