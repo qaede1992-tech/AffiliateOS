@@ -806,3 +806,55 @@ test("runs a video-constrained Commons query and prioritizes a matching video ov
   assert.equal(results[0]?.mediaKind, "video");
   assert.equal(results[0]?.videoUrl, "https://upload.wikimedia.org/wikipedia/commons/demo.webm");
 });
+test("persists Wikimedia provider cooldown across independent search instances", async () => {
+  let stored: { providerKey: string; pausedUntil: string; reason: string } | undefined;
+  const repository = {
+    async findActive(providerKey: string, now: string) {
+      return stored?.providerKey === providerKey && Date.parse(stored.pausedUntil) > Date.parse(now) ? stored : undefined;
+    },
+    async pause(input: { providerKey: string; pausedUntil: string; reason: string; now: string }) {
+      stored = { providerKey: input.providerKey, pausedUntil: input.pausedUntil, reason: input.reason };
+    }
+  };
+  let firstCalls = 0;
+  const firstFetch: typeof fetch = async () => {
+    firstCalls += 1;
+    return new Response("rate limited", { status: 429 });
+  };
+  await assert.rejects(
+    () => searchWikimediaCommonsProductMedia(identity, { fetchImpl: firstFetch, providerCooldowns: repository }),
+    /HTTP 429/
+  );
+  assert.equal(firstCalls, 1);
+  assert.equal(stored?.providerKey, "wikimedia_commons");
+  assert.equal(stored?.reason, "http_429");
+  assert.ok(Date.parse(stored!.pausedUntil) - Date.now() > 14 * 60_000);
+
+  let secondCalls = 0;
+  const secondFetch: typeof fetch = async () => {
+    secondCalls += 1;
+    return new Response(JSON.stringify({ query: { pages: [] } }), { status: 200 });
+  };
+  await assert.rejects(
+    () => searchWikimediaCommonsProductMedia({ name: "Another product" }, { fetchImpl: secondFetch, providerCooldowns: repository }),
+    /temporarily paused after HTTP 429/
+  );
+  assert.equal(secondCalls, 0, "a second runner must observe the persisted provider cooldown before making a request");
+});
+
+test("fails closed when persistent Wikimedia cooldown state cannot be read", async () => {
+  let calls = 0;
+  const fetchImpl: typeof fetch = async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ query: { pages: [] } }), { status: 200 });
+  };
+  const repository = {
+    async findActive() { throw new Error("database unavailable"); },
+    async pause() { throw new Error("database unavailable"); }
+  };
+  await assert.rejects(
+    () => searchWikimediaCommonsProductMedia(identity, { fetchImpl, providerCooldowns: repository }),
+    /cooldown state is unavailable/
+  );
+  assert.equal(calls, 0, "provider traffic must stop when persistent cooldown state cannot be checked");
+});
