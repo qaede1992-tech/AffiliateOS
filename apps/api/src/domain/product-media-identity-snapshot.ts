@@ -12,7 +12,7 @@ export interface ProductMediaIdentitySnapshot {
 
 const clean = (value: unknown): string | null => {
   if (typeof value !== "string" && typeof value !== "number") return null;
-  const normalized = String(value).trim().replace(/\\s+/g, " ");
+  const normalized = String(value).trim().replace(/\s+/g, " ");
   return normalized ? normalized : null;
 };
 
