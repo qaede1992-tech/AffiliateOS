@@ -3,6 +3,7 @@ import {
   type ProductMediaCatalogCandidate,
   type ProductMediaSearchIdentity
 } from "./product-media-catalog-search.js";
+import type { ProductMediaProviderCooldownRepository } from "./product-media-provider-cooldown.js";
 
 const WIKIMEDIA_FORBIDDEN_COOLDOWN_MS = 6 * 60 * 60_000;
 const WIKIMEDIA_RATE_LIMIT_COOLDOWN_MS = 15 * 60_000;
@@ -16,22 +17,43 @@ export class WikimediaCommonsCircuitOpenError extends Error {
   }
 }
 
-const assertWikimediaAvailable = (fetchImpl: typeof fetch, now = Date.now()): void => {
-  const blocked = wikimediaProviderBlocks.get(fetchImpl);
-  if (!blocked) return;
-  if (blocked.retryAt <= now) {
-    wikimediaProviderBlocks.delete(fetchImpl);
-    return;
-  }
-  throw new WikimediaCommonsCircuitOpenError(blocked.status, new Date(blocked.retryAt).toISOString());
-};
-
-const recordWikimediaFailure = (fetchImpl: typeof fetch, status: number, now = Date.now()): void => {
-  const cooldownMs = status === 403 ? WIKIMEDIA_FORBIDDEN_COOLDOWN_MS
+const cooldownForWikimediaStatus = (status: number): number =>
+  status === 403 ? WIKIMEDIA_FORBIDDEN_COOLDOWN_MS
     : status === 429 ? WIKIMEDIA_RATE_LIMIT_COOLDOWN_MS
     : status >= 500 && status <= 599 ? WIKIMEDIA_SERVER_ERROR_COOLDOWN_MS
     : 0;
-  if (cooldownMs > 0) wikimediaProviderBlocks.set(fetchImpl, { status, retryAt: now + cooldownMs });
+
+const assertWikimediaAvailable = async (fetchImpl: typeof fetch, providerCooldowns?: ProductMediaProviderCooldownRepository, now = new Date()): Promise<void> => {
+  if (providerCooldowns) {
+    try {
+      const active = await providerCooldowns.findActive("wikimedia_commons", now.toISOString());
+      if (active) {
+        const match = active.reason.match(/http_(403|429|5\d\d)/i);
+        throw new WikimediaCommonsCircuitOpenError(match ? Number(match[1]) : 0, active.pausedUntil);
+      }
+    } catch (error) {
+      if (error instanceof WikimediaCommonsCircuitOpenError) throw error;
+      throw new Error("Wikimedia Commons cooldown state is unavailable; provider request was blocked.");
+    }
+    return;
+  }
+  const blocked = wikimediaProviderBlocks.get(fetchImpl);
+  if (!blocked) return;
+  if (blocked.retryAt <= now.getTime()) { wikimediaProviderBlocks.delete(fetchImpl); return; }
+  throw new WikimediaCommonsCircuitOpenError(blocked.status, new Date(blocked.retryAt).toISOString());
+};
+
+const recordWikimediaFailure = async (fetchImpl: typeof fetch, status: number, providerCooldowns?: ProductMediaProviderCooldownRepository, now = new Date()): Promise<void> => {
+  const cooldownMs = cooldownForWikimediaStatus(status);
+  if (cooldownMs <= 0) return;
+  const pausedUntil = new Date(now.getTime() + cooldownMs);
+  wikimediaProviderBlocks.set(fetchImpl, { status, retryAt: pausedUntil.getTime() });
+  if (!providerCooldowns) return;
+  try {
+    await providerCooldowns.pause({ providerKey: "wikimedia_commons", reason: "http_" + status, pausedUntil: pausedUntil.toISOString(), now: now.toISOString() });
+  } catch {
+    console.error(JSON.stringify({ event: "wikimedia_provider_cooldown_write_failed", provider: "wikimedia_commons", status }));
+  }
 };
 
 /** Test-only hook; production callers should rely on the provider cooldown. */
@@ -41,6 +63,7 @@ export const resetWikimediaProviderCircuitForTests = (fetchImpl: typeof fetch): 
 
 export interface WikimediaCommonsSearchOptions {
   fetchImpl?: typeof fetch;
+  providerCooldowns?: ProductMediaProviderCooldownRepository;
   timeoutMs?: number;
   maxResults?: number;
   maxRequests?: number;
@@ -288,7 +311,7 @@ export async function searchWikimediaCommonsProductMedia(
   const category = categoryQueries.find(({ pattern }) =>
     pattern.test(identityText) || (categorySource.length > 0 && pattern.test(categorySource))
   );
-  assertWikimediaAvailable(fetchImpl);
+  await assertWikimediaAvailable(fetchImpl, options.providerCooldowns);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 8_000);
   try {
@@ -316,6 +339,7 @@ export async function searchWikimediaCommonsProductMedia(
           iiextmetadatalanguage: "en"
         })) endpoint.searchParams.set(key, value);
 
+        await assertWikimediaAvailable(fetchImpl, options.providerCooldowns);
         const response = await fetchImpl(endpoint.toString(), {
           method: "GET",
           headers: {
@@ -325,7 +349,7 @@ export async function searchWikimediaCommonsProductMedia(
           signal: controller.signal
         });
         if (!response.ok) {
-          recordWikimediaFailure(fetchImpl, response.status);
+          await recordWikimediaFailure(fetchImpl, response.status, options.providerCooldowns);
           throw new Error(`Wikimedia Commons search failed with HTTP ${response.status}.`);
         }
         const payload = await response.json() as WikimediaSearchResponse;

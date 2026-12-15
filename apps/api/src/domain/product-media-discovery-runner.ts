@@ -835,6 +835,7 @@ export class ProductMediaDiscoveryRunner {
                 try {
                   wikimediaFallbackAttempted = true;
                   const fallbackCandidates = await searchWikimediaCommonsProductMedia(identity, {
+                    providerCooldowns: this.providerCooldowns,
                     maxResults: 10,
                     maxRequests: primaryCount === 0 ? Math.min(3, (buildWikimediaCommonsQueries(identity).length || 1) * 2) : 2,
                     stopAfterFirstNonEmpty: primaryCount === 0,
@@ -897,6 +898,7 @@ export class ProductMediaDiscoveryRunner {
                 }));
                 wikimediaFallbackAttempted = true;
                 discovered = await searchWikimediaCommonsProductMedia(identity, {
+                  providerCooldowns: this.providerCooldowns,
                   maxResults: 10,
                   maxRequests: Math.min(3, (buildWikimediaCommonsQueries(identity).length || 1) * 2),
                   stopAfterFirstNonEmpty: true,
