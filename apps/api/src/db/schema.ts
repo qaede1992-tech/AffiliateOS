@@ -158,6 +158,15 @@ export const productMediaDeletionAudits = pgTable("product_media_deletion_audits
 ]);
 
 
+export const productMediaProviderCooldowns = pgTable("product_media_provider_cooldowns", {
+  providerKey: varchar("provider_key", { length: 80 }).primaryKey(),
+  pausedUntil: timestamp("paused_until", { withTimezone: true, mode: "string" }).notNull(),
+  reason: varchar("reason", { length: 120 }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow()
+}, (table) => [
+  index("product_media_provider_cooldowns_paused_until_idx").on(table.pausedUntil)
+]);
+
 export const productMediaDiscoveryAttempts = pgTable("product_media_discovery_attempts", {
   productId: uuid("product_id").primaryKey().references(() => products.id, { onDelete: "cascade" }),
   fingerprint: varchar("fingerprint", { length: 64 }).notNull(),
