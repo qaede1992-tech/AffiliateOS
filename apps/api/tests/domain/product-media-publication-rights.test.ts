@@ -154,7 +154,7 @@ test("blocks opaque local-volume media when identity is unverified or it belongs
   const localMedia = { ...media, reference: `local-volume/${localAsset.objectKey}` };
   await assert.rejects(
     assertProductMediaRightsForPublication([localMedia], [productId], repository({
-      ...localAsset, rightsStatus: "unverified"
+      ...localAsset, identityStatus: "pending"
     })),
     /provenance is missing or ambiguous/
   );
