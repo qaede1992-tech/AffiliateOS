@@ -67,7 +67,7 @@ export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
  * Product-linked content must use persisted product-media assets with independently
  * reviewed product identity. Rights metadata remains recorded but is not a publication gate.
  */
-export async function assertProductMediaRightsForPublication(
+export async function assertProductMediaProvenanceForPublication(
   mediaAssets: MediaAsset[],
   linkedProductIds: string[],
   repository?: ProductMediaAssetRepository
@@ -170,6 +170,9 @@ export async function assertProductMediaRightsForPublication(
   }
 }
 
+
+/** @deprecated Use the provenance-named assertion; retained for PublisherExecutor compatibility. */
+export const assertProductMediaRightsForPublication = assertProductMediaProvenanceForPublication;
 
 /**
  * An Instagram media container is created from scheduled content before final
