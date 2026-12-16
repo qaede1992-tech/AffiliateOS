@@ -65,8 +65,10 @@ export const assertProductMediaStorageMount = (rootDirectory: string, mountInfo:
  *
  * The configured directory MUST be mounted to durable storage by the runtime.
  * This class intentionally does not expose public URLs or signed URLs: delivery
- * must be mediated by an authenticated API route that revalidates publication
- * rights and dispatch reservations before streaming bytes to a social provider.
+ * must be mediated by an authenticated API route that revalidates product
+ * identity, persisted provenance, media integrity and dispatch reservations before
+ * streaming bytes to a social provider. Rights status remains audit metadata and is
+ * not treated as a publication authorization decision.
  */
 export class LocalProductMediaStorage implements ProductMediaStorageClient {
   private readonly rootDirectory: string;
