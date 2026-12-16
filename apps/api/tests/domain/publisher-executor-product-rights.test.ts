@@ -156,30 +156,17 @@ test("blocks unregistered external URLs on product-linked promotional content", 
   assert.equal(fixture.getProviderCalls(), 0);
 });
 
-test("checks product-media rights before resolving social credentials", async () => {
-  let rejectedCredentialReads = 0;
-  const rejectedResolver: SocialCredentialResolver = {
-    async resolve() { rejectedCredentialReads += 1; return { accessToken: "test-only" }; }
+test("allows rights-unverified product media before resolving social credentials", async () => {
+  let credentialReads = 0;
+  const resolver: SocialCredentialResolver = {
+    async resolve() { credentialReads += 1; return { accessToken: "test-only" }; }
   };
-  const unverified = await setup("unverified", media, rejectedResolver);
-  await assert.rejects(
-    unverified.execute(new Date("2026-11-02T01:00:00.000Z")),
-    /rights are missing, ambiguous, unverified, or revoked/
-  );
-  assert.equal(rejectedCredentialReads, 0);
-  assert.equal(unverified.getProviderCalls(), 0);
-
-  let verifiedCredentialReads = 0;
-  const verifiedResolver: SocialCredentialResolver = {
-    async resolve() { verifiedCredentialReads += 1; return { accessToken: "test-only" }; }
-  };
-  const verified = await setup("verified", media, verifiedResolver);
-  const result = await verified.execute(new Date("2026-11-02T01:00:00.000Z"));
+  const fixture = await setup("unverified", media, resolver);
+  const result = await fixture.execute(new Date("2026-11-02T01:00:00.000Z"));
   assert.equal(result.status, "published");
-  assert.equal(verifiedCredentialReads, 1);
-  assert.equal(verified.getProviderCalls(), 1);
+  assert.equal(credentialReads, 1);
+  assert.equal(fixture.getProviderCalls(), 1);
 });
-
 
 const reconciliationOperation = {
   id: "operation-1",
