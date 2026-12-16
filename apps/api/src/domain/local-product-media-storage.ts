@@ -38,10 +38,15 @@ const isInside = (root: string, candidate: string): boolean => {
  */
 export const assertProductMediaStorageMount = (rootDirectory: string, mountInfo: string): void => {
   const root = resolve(rootDirectory);
+  const ephemeralFilesystems = new Set([
+    "overlay", "tmpfs", "ramfs", "proc", "sysfs", "devtmpfs", "cgroup", "cgroup2",
+    "mqueue", "fusectl", "debugfs", "securityfs", "pstore", "tracefs", "configfs", "autofs"
+  ]);
   const mountPoints = mountInfo.split("\n").flatMap((line) => {
-    const fields = line.split(" - ", 1)[0]?.split(" ");
-    const raw = fields?.[4];
-    if (!raw) return [];
+    const [mountFields, filesystemFields] = line.split(" - ");
+    const raw = mountFields?.split(" ")[4];
+    const filesystemType = filesystemFields?.split(" ")[0];
+    if (!raw || !filesystemType || ephemeralFilesystems.has(filesystemType)) return [];
     const decoded = raw.replace(/\\(040|011|012|134)/g, (_match, code: string) => ({
       "040": " ", "011": "\t", "012": "\n", "134": "\\"
     })[code] ?? _match);
