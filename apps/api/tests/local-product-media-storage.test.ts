@@ -71,6 +71,15 @@ test("persistent product media storage requires a real mounted volume ancestor",
     /not inside a mounted persistent volume/
   );
 
+  const ephemeralMount = [
+    "1 0 0:1 / / rw,relatime - overlay overlay rw",
+    "2 1 0:2 / /tmp rw,nosuid - tmpfs tmpfs rw"
+  ].join("\n");
+  assert.throws(
+    () => assertProductMediaStorageMount("/tmp/product-media", ephemeralMount),
+    /not inside a mounted persistent volume/
+  );
+
   const mountedMedia = [
     "1 0 0:1 / / rw,relatime - overlay overlay rw",
     "2 1 0:2 / /media rw,nosuid - ext4 /dev/volume rw"
