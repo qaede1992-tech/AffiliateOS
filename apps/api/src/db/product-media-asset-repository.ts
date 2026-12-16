@@ -11,6 +11,7 @@ const toAsset = (row: typeof productMediaAssets.$inferSelect): ProductMediaAsset
   productId: row.productId,
   kind: row.kind as ProductMediaAsset["kind"],
   bucket: row.bucket,
+  storageBackend: row.storageBackend as ProductMediaAsset["storageBackend"],
   objectKey: row.objectKey,
   mimeType: row.mimeType as ProductMediaAsset["mimeType"],
   byteSize: row.byteSize,
@@ -47,6 +48,12 @@ const toAsset = (row: typeof productMediaAssets.$inferSelect): ProductMediaAsset
 
 export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepository {
   constructor(private readonly db: DatabaseExecutor) {}
+
+  async findById(id: string): Promise<ProductMediaAsset | undefined> {
+    const rows = await this.db.select().from(productMediaAssets)
+      .where(eq(productMediaAssets.id, id)).limit(1);
+    return rows[0] ? toAsset(rows[0]) : undefined;
+  }
 
   async findByProductAndHash(productId: string, sha256: string): Promise<ProductMediaAsset | undefined> {
     const rows = await this.db.select().from(productMediaAssets).where(and(
@@ -248,6 +255,7 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
   async save(asset: ProductMediaAsset): Promise<ProductMediaAsset> {
     const rows = await this.db.insert(productMediaAssets).values({
       ...asset,
+      storageBackend: asset.storageBackend ?? "supabase",
       createdAt: asset.createdAt
     }).onConflictDoNothing().returning();
     if (rows[0]) return toAsset(rows[0]);
