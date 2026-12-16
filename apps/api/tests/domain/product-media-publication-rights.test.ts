@@ -45,7 +45,7 @@ test("allows product-scoped media when the exact stored object is persisted, reg
   await assert.doesNotReject(assertProductMediaProvenanceForPublication([media], [productId], repository(verified)));
 });
 
-test("blocks product media when the rights repository is unavailable", async () => {
+test("blocks product media when its provenance repository is unavailable", async () => {
   await assert.rejects(
     assertProductMediaProvenanceForPublication([media], [productId]),
     /repository is unavailable/
