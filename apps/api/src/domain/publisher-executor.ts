@@ -8,7 +8,7 @@ import { publisherSupportsContent, type PublicationCheckResult, type SocialPubli
 import type { PublicationOperation } from "./publication-operation.js";
 import type { ContentProductRepository, SocialAccountRepository } from "./repository.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "./product-media-ingestion.js";
-import { assertProductMediaRightsForPublication, createPublicationMediaIntegritySnapshot } from "./product-media-publication-rights.js";
+import { assertProductMediaProvenanceForPublication, createPublicationMediaIntegritySnapshot } from "./product-media-publication-rights.js";
 import type { SocialCredentialResolver } from "./social-credentials.js";
 import type { SupabaseStorageClient } from "./supabase-storage.js";
 import { resolvePublisherMediaAssets } from "./publisher-media-resolver.js";
@@ -60,7 +60,7 @@ export class PublisherExecutor {
     if (!publisher.provider?.trim()) throw new Error("Publishers must declare a stable provider identifier before execution.");
 
     try {
-      // Apply the new product-media rights gate only to Instagram. Keep TikTok and
+      // Apply the new product-media identity/provenance gate only to Instagram. Keep TikTok and
       // other existing publisher paths unchanged during this staged rollout.
       const instagramDispatch = content.platform === "instagram" && publisher.provider === "instagram-graph";
       // Instagram product-media rights and source records are validated before
@@ -198,7 +198,7 @@ export class PublisherExecutor {
     if (requireProductMediaRights) {
       // Apply the provenance gate to product-scoped assets while preserving
       // legacy URL/content-scoped publisher paths during this rollout.
-      await assertProductMediaRightsForPublication(resolved, linkedProductIds, this.productMediaAssets, {
+      await assertProductMediaProvenanceForPublication(resolved, linkedProductIds, this.productMediaAssets, {
         allowShopeePublicPageMediaWithUnverifiedRights:
           content.platform === "instagram" && this.shopeeScrapedMediaAutoPublishEnabled
       });
