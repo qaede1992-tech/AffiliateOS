@@ -180,7 +180,7 @@ export async function assertProductMediaRightsForPublication(
     }
     if (segments[0] !== "products") {
       if (linkedIds.size > 0) {
-        throw new Error("Product-linked content cannot publish unverified content-scoped media; attach a rights-verified product asset.");
+        throw new Error("Product-linked content cannot publish untracked content-scoped media; attach a persisted product-media asset.");
       }
       continue;
     }
