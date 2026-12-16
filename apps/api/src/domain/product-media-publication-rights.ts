@@ -10,19 +10,11 @@ const VERIFIED_BASES = new Set([
   "platform_authorization"
 ]);
 
-export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
-  if (
-    asset.rightsStatus !== "verified" ||
-    !asset.rightsBasis ||
-    !VERIFIED_BASES.has(asset.rightsBasis) ||
-    !asset.rightsEvidenceUrl ||
-    !asset.rightsVerifiedAt ||
-    !asset.sourcePublisher?.trim()
-  ) return false;
+export const hasVerifiedProductIdentity = (asset: ProductMediaAsset): boolean => {
+  // Explicitly pending/rejected identity decisions must block publication.
+  if (asset.identityStatus === "pending" || asset.identityStatus === "rejected") return false;
 
-  // AI-edited derivatives require two independent approvals: rights to use
-  // the source material and an audited human confirmation of product identity.
-  // Rights verification alone must never make a generated product image publishable.
+  // AI-edited derivatives require an audited human confirmation of product identity.
   if (
     asset.sourceProvider === "openai" &&
     asset.sourceUrl.startsWith("generated:openai-image-edit:") &&
@@ -32,6 +24,19 @@ export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
       !asset.identityReviewedAt ||
       !asset.identityReviewReason?.trim()
     )
+  ) return false;
+
+  return true;
+};
+
+export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
+  if (
+    asset.rightsStatus !== "verified" ||
+    !asset.rightsBasis ||
+    !VERIFIED_BASES.has(asset.rightsBasis) ||
+    !asset.rightsEvidenceUrl ||
+    !asset.rightsVerifiedAt ||
+    !asset.sourcePublisher?.trim()
   ) return false;
 
   try {
@@ -116,6 +121,9 @@ export async function assertProductMediaProvenanceForPublication(
     if (matches.length === 0 && linkedIds.size === 0) continue;
     if (matches.length !== 1) {
       throw new Error("Product media provenance is missing or ambiguous; publication is blocked.");
+    }
+    if (!hasVerifiedProductIdentity(matches[0]!)) {
+      throw new Error("Product media identity is pending or rejected; publication is blocked.");
     }
   }
 
