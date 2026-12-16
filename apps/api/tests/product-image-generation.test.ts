@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ProductImageGenerationError, ProductImageGenerationService } from "../src/domain/product-image-generation.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "../src/domain/product-media-ingestion.js";
-import { hasCurrentVerifiedRights } from "../src/domain/product-media-publication-rights.js";
+import { hasVerifiedProductIdentity } from "../src/domain/product-media-publication-rights.js";
 
 const productId = "11111111-1111-4111-8111-111111111111";
 const referenceId = "22222222-2222-4222-8222-222222222222";
@@ -119,7 +119,7 @@ test("AI-generated derivatives remain blocked until audited identity approval", 
     rightsVerifiedAt: new Date(Date.now() - 1000).toISOString(),
     identityStatus: "pending"
   });
-  assert.equal(hasCurrentVerifiedRights(generated), false);
+  assert.equal(hasVerifiedProductIdentity(generated), false);
   assert.equal(generated.identityStatus, "pending");
 });
 
@@ -137,5 +137,5 @@ test("AI product image requires explicit identity verification before publicatio
     identityReviewedAt: new Date(Date.now() - 500).toISOString(),
     identityReviewReason: "Bentuk, warna, logo, dan kemasan cocok dengan foto referensi."
   });
-  assert.equal(hasCurrentVerifiedRights(generated), true);
+  assert.equal(hasVerifiedProductIdentity(generated), true);
 });
