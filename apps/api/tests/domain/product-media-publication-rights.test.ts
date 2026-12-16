@@ -66,6 +66,47 @@ test("does not use unverified, revoked, or incomplete rights evidence as a publi
   }
 });
 
+test("keeps explicit pending or rejected product identity decisions as publication blockers", async () => {
+  for (const asset of [
+    { ...verified, identityStatus: "pending" as const },
+    { ...verified, identityStatus: "rejected" as const }
+  ]) {
+    await assert.rejects(
+      assertProductMediaProvenanceForPublication([media], [productId], repository(asset)),
+      /identity is pending or rejected/
+    );
+  }
+});
+
+test("requires audited identity approval for AI-edited product image derivatives", async () => {
+  const generated = {
+    ...verified,
+    kind: "image" as const,
+    mimeType: "image/jpeg" as const,
+    objectKey: `products/${productId}/image.jpg`,
+    sourceUrl: "generated:openai-image-edit:source-asset",
+    sourceProvider: "openai",
+    identityStatus: "not_required" as const
+  };
+  const generatedMedia = {
+    ...media,
+    kind: "image" as const,
+    mimeType: "image/jpeg",
+    reference: `affiliate-media/products/${productId}/image.jpg`
+  };
+  await assert.rejects(
+    assertProductMediaProvenanceForPublication([generatedMedia], [productId], repository(generated)),
+    /identity is pending or rejected/
+  );
+  await assert.doesNotReject(assertProductMediaProvenanceForPublication([generatedMedia], [productId], repository({
+    ...generated,
+    identityStatus: "verified",
+    identityReviewedBy: "admin-1",
+    identityReviewedAt: "2026-12-01T00:00:00.000Z",
+    identityReviewReason: "Confirmed product identity"
+  })));
+});
+
 test("blocks missing, duplicate, and unlinked product media records", async () => {
   await assert.rejects(
     assertProductMediaProvenanceForPublication([media], [productId], repository()),
