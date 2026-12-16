@@ -54,7 +54,7 @@ export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
  * must still resolve to exactly one persisted asset linked to the publishing product;
  * non-product organic content retains its legacy content-scoped/external path.
  */
-export async function assertProductMediaRightsForPublication(
+export async function assertProductMediaProvenanceForPublication(
   mediaAssets: MediaAsset[],
   linkedProductIds: string[],
   repository?: ProductMediaAssetRepository
