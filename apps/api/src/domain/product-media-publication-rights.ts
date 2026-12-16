@@ -137,6 +137,9 @@ export async function assertProductMediaProvenanceForPublication(
 }
 
 
+/** @deprecated Use assertProductMediaProvenanceForPublication; retained for PublisherExecutor compatibility. */
+export const assertProductMediaRightsForPublication = assertProductMediaProvenanceForPublication;
+
 /**
  * An Instagram media container is created from scheduled content before final
  * publication. If content changes while the container is in flight, block the
