@@ -143,6 +143,60 @@ jobs:
       - name: Build staging web image
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/deploy/web-staging-mainline'
         run: docker build --file apps/web/Dockerfile.staging --tag affiliateos-web-staging:ci .
+      - name: Verify product media survives container recreation on a persistent volume
+        run: |
+          set -euo pipefail
+          volume="affiliateos-product-media-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          trap 'docker volume rm "$volume" >/dev/null 2>&1 || true' EXIT
+          docker volume create "$volume" >/dev/null
+          mount_args=(--mount "type=volume,source=$volume,target=/var/lib/affiliateos/product-media")
+          docker run --rm "${mount_args[@]}" --entrypoint node affiliateos-api:ci --input-type=module -e '
+            import assert from "node:assert/strict";
+            import { writeFile } from "node:fs/promises";
+            import { LocalProductMediaStorage } from "./dist/domain/local-product-media-storage.js";
+            const storage = new LocalProductMediaStorage({
+              rootDirectory: "/var/lib/affiliateos/product-media",
+              maxImageBytes: 1024,
+              maxVideoBytes: 2048,
+              requirePersistentMount: true
+            });
+            const bytes = Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]);
+            const saved = await storage.upload({ bytes, contentType: "image/jpeg" });
+            await writeFile("/var/lib/affiliateos/product-media/.ci-asset-key", saved.key, { mode: 0o600 });
+            console.log("Wrote product media asset to the mounted volume.");
+          '
+          docker run --rm "${mount_args[@]}" --entrypoint node affiliateos-api:ci --input-type=module -e '
+            import assert from "node:assert/strict";
+            import { readFile } from "node:fs/promises";
+            import { LocalProductMediaStorage } from "./dist/domain/local-product-media-storage.js";
+            const storage = new LocalProductMediaStorage({
+              rootDirectory: "/var/lib/affiliateos/product-media",
+              maxImageBytes: 1024,
+              maxVideoBytes: 2048,
+              requirePersistentMount: true
+            });
+            const key = await readFile("/var/lib/affiliateos/product-media/.ci-asset-key", "utf8");
+            assert.deepEqual(
+              await storage.read(key, 1024),
+              Uint8Array.from([0xff, 0xd8, 0xff, 0xd9])
+            );
+            await storage.remove(key);
+            console.log("A new container read and deleted the persisted product media asset.");
+          '
+          docker run --rm "${mount_args[@]}" --entrypoint node affiliateos-api:ci --input-type=module -e '
+            import assert from "node:assert/strict";
+            import { readFile } from "node:fs/promises";
+            import { LocalProductMediaStorage } from "./dist/domain/local-product-media-storage.js";
+            const storage = new LocalProductMediaStorage({
+              rootDirectory: "/var/lib/affiliateos/product-media",
+              maxImageBytes: 1024,
+              maxVideoBytes: 2048,
+              requirePersistentMount: true
+            });
+            const key = await readFile("/var/lib/affiliateos/product-media/.ci-asset-key", "utf8");
+            await assert.rejects(() => storage.read(key, 1024));
+            console.log("Deletion remained effective after another container recreation.");
+          '
       - name: Smoke test API container
         run: |
           set -euo pipefail
