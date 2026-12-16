@@ -74,7 +74,8 @@ const localProductMediaStorage = environment.PRODUCT_MEDIA_STORAGE_PATH && envir
   ? new LocalProductMediaStorage({
       rootDirectory: environment.PRODUCT_MEDIA_STORAGE_PATH,
       maxImageBytes: 10 * 1024 * 1024,
-      maxVideoBytes: 45 * 1024 * 1024
+      maxVideoBytes: 45 * 1024 * 1024,
+      requirePersistentMount: true
     })
   : undefined;
 const services = createServices(
