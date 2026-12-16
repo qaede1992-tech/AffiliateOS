@@ -32,6 +32,11 @@ const safeErrorType = (error: unknown): string =>
     ? error.name
     : "UnknownError";
 
+/**
+ * Openverse's catalog adapter returns still images only. For products with a
+ * model or SKU, also consult Commons whenever no video has been found, even
+ * when Openverse already returned useful still-image candidates.
+ */
 export const shouldSearchWikimediaVideoFallback = (
   candidates: ProductMediaCatalogCandidate[],
   identity: { model?: string | null; sku?: string | null }
