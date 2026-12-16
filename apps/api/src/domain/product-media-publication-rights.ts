@@ -11,8 +11,8 @@ const VERIFIED_BASES = new Set([
 ]);
 
 export const hasVerifiedProductIdentity = (asset: ProductMediaAsset): boolean => {
-  // Explicitly pending/rejected identity decisions must block publication.
-  if (asset.identityStatus === "pending" || asset.identityStatus === "rejected") return false;
+  // Product-linked promotional media must have an explicit identity approval.
+  if (asset.identityStatus !== "verified") return false;
 
   // AI-edited derivatives require an audited human confirmation of product identity.
   if (
