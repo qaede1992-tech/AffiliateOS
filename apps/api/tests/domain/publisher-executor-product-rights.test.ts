@@ -113,11 +113,9 @@ test("publisher allows persisted product media regardless of rights status", asy
 test("allows registered product source URLs when rights are unverified", async () => {
   const productSourceUrl: MediaAsset = { ...media, source: "url", reference: "https://cdn.example.com/video.mp4" };
   const unverified = await setup("unverified", productSourceUrl);
-  await assert.rejects(
-    unverified.execute(new Date("2026-11-02T01:00:00.000Z")),
-    /provenance is missing or ambiguous/
-  );
-  assert.equal(unverified.getProviderCalls(), 0);
+  const unverifiedResult = await unverified.execute(new Date("2026-11-02T01:00:00.000Z"));
+  assert.equal(unverifiedResult.status, "published");
+  assert.equal(unverified.getProviderCalls(), 1);
 
   const verified = await setup("verified", productSourceUrl);
   const result = await verified.execute(new Date("2026-11-02T01:00:00.000Z"));
