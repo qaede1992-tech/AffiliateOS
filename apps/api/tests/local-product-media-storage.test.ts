@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LocalProductMediaStorage } from "../src/domain/local-product-media-storage.js";
+import { assertProductMediaStorageMount, LocalProductMediaStorage } from "../src/domain/local-product-media-storage.js";
 
 const imageBytes = Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]);
 
@@ -62,4 +62,26 @@ test("local product media storage enforces kind, MIME, and byte limits", async (
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("persistent product media storage requires a real mounted volume ancestor", () => {
+  const rootOnly = "1 0 0:1 / / rw,relatime - overlay overlay rw";
+  assert.throws(
+    () => assertProductMediaStorageMount("/var/lib/affiliateos/product-media", rootOnly),
+    /not inside a mounted persistent volume/
+  );
+
+  const mountedMedia = [
+    "1 0 0:1 / / rw,relatime - overlay overlay rw",
+    "2 1 0:2 / /media rw,nosuid - ext4 /dev/volume rw"
+  ].join("\n");
+  assert.doesNotThrow(() => assertProductMediaStorageMount("/media/product-media", mountedMedia));
+});
+
+test("persistent mount validation decodes escaped mount paths", () => {
+  const mountInfo = [
+    "1 0 0:1 / / rw,relatime - overlay overlay rw",
+    "2 1 0:2 / /mnt/media\\040volume rw,nosuid - ext4 /dev/volume rw"
+  ].join("\n");
+  assert.doesNotThrow(() => assertProductMediaStorageMount("/mnt/media volume/product-media", mountInfo));
 });
