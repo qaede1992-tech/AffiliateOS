@@ -31,6 +31,7 @@ const verified: ProductMediaAsset = {
   rightsBasis: "explicit_permission",
   rightsEvidenceUrl: "https://publisher.example.test/permission",
   rightsVerifiedAt: "2020-01-01T00:00:00.000Z",
+  identityStatus: "verified",
   createdAt: "2026-11-02T00:00:00.000Z"
 };
 
@@ -68,6 +69,7 @@ test("does not use unverified, revoked, or incomplete rights evidence as a publi
 
 test("keeps explicit pending or rejected product identity decisions as publication blockers", async () => {
   for (const asset of [
+    { ...verified, identityStatus: "not_required" as const },
     { ...verified, identityStatus: "pending" as const },
     { ...verified, identityStatus: "rejected" as const }
   ]) {
