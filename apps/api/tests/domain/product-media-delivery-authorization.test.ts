@@ -91,13 +91,22 @@ describe("reservation-bound product media delivery authorization", () => {
     }), /not authorized/);
   });
 
-  it("rejects an asset whose rights were revoked after token issuance", async () => {
-    const revoked = { ...asset(), rightsStatus: "revoked" as const };
-    const deps = dependencies(revoked);
-    await assert.rejects(() => authorizeProductMediaDelivery({
-      token: token(), tokenConfig: config, ...deps, maximumBytes: 1024,
-      readLocal: async () => bytes
-    }), /not authorized/);
+  it("allows delivery when rights metadata is unverified because publication policy is provenance and identity based", async () => {
+    for (const rightsStatus of ["unverified", "revoked"] as const) {
+      const row = {
+        ...asset(),
+        rightsStatus,
+        rightsBasis: null,
+        rightsEvidenceUrl: null,
+        rightsVerifiedAt: null
+      };
+      const deps = dependencies(row);
+      const result = await authorizeProductMediaDelivery({
+        token: token(), tokenConfig: config, ...deps, maximumBytes: 1024,
+        readLocal: async () => bytes
+      });
+      assert.deepEqual(result.bytes, bytes);
+    }
   });
 
   it("rejects changed file bytes even when the reservation and token are valid", async () => {

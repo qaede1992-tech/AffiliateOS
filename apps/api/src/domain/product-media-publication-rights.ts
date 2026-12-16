@@ -11,11 +11,18 @@ const VERIFIED_BASES = new Set([
 ]);
 
 /** Product identity is an independent human review, never implied by a media license. */
-export const hasVerifiedProductIdentity = (asset: ProductMediaAsset): boolean =>
-  asset.identityStatus === "verified" &&
-  Boolean(asset.identityReviewedBy?.trim()) &&
-  Boolean(asset.identityReviewedAt) &&
-  Boolean(asset.identityReviewReason?.trim());
+export const hasVerifiedProductIdentity = (asset: ProductMediaAsset): boolean => {
+  if (asset.identityStatus !== "verified") return false;
+  // AI-edited derivatives require a human audit that the edited image still
+  // depicts the selected product. Ordinary sourced product media requires an
+  // explicit identity decision; rights evidence is a separate concern.
+  if (asset.sourceProvider === "openai" && asset.sourceUrl.startsWith("generated:openai-image-edit:")) {
+    return Boolean(asset.identityReviewedBy?.trim()) &&
+      Boolean(asset.identityReviewedAt) &&
+      Boolean(asset.identityReviewReason?.trim());
+  }
+  return true;
+};
 
 export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
   if (
@@ -57,10 +64,10 @@ export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
 
 /**
  * Re-checks product-linked media immediately before provider dispatch.
- * Product-linked content must use persisted rights-verified product assets;
- * non-product organic content retains its legacy content-scoped/external path. New product media must match a persisted rights row.
+ * Product-linked content must use persisted product-media assets with independently
+ * reviewed product identity. Rights metadata remains recorded but is not a publication gate.
  */
-export async function assertProductMediaRightsForPublication(
+export async function assertProductMediaProvenanceForPublication(
   mediaAssets: MediaAsset[],
   linkedProductIds: string[],
   repository?: ProductMediaAssetRepository
@@ -84,7 +91,7 @@ export async function assertProductMediaRightsForPublication(
     const objectKey = media.reference.slice(separator + 1);
     const segments = objectKey.split("/");
     // Product-linked promotional content must never fall back to untracked
-    // content-scoped uploads: those objects have no persisted product-rights row.
+    // content-scoped uploads: those objects have no persisted product-media row.
     // Organic content without a linked product retains the legacy upload path.
     // Local-volume product assets use opaque UUID object keys rather than the
     // legacy products/<productId>/... namespace. Resolve those references
@@ -96,7 +103,7 @@ export async function assertProductMediaRightsForPublication(
     }
     if (segments[0] !== "products") {
       if (linkedIds.size > 0) {
-        throw new Error("Product-linked content cannot publish unverified content-scoped media; attach a rights-verified product asset.");
+        throw new Error("Product-linked content cannot publish untracked content-scoped media; attach a persisted product asset.");
       }
       continue;
     }
@@ -129,14 +136,14 @@ export async function assertProductMediaRightsForPublication(
       linkedIds.has(asset.productId) && asset.sourceUrl === reference
     );
     if (matches.length === 0 && linkedIds.size === 0) continue;
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!)) {
-      throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
+    if (matches.length !== 1 || !hasVerifiedProductIdentity(matches[0]!)) {
+      throw new Error("Product media provenance is missing or ambiguous, or product identity is not verified; publication is blocked.");
     }
   }
 
   if (productScoped.length === 0 && localVolumeScoped.length === 0) return;
   if (!repository) {
-    throw new Error("Product media rights repository is unavailable; publication is blocked.");
+    throw new Error("Product media provenance repository is unavailable; publication is blocked.");
   }
 
   for (const candidate of localVolumeScoped) {
@@ -146,8 +153,8 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!)) {
-      throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
+    if (matches.length !== 1 || !hasVerifiedProductIdentity(matches[0]!)) {
+      throw new Error("Product media provenance is missing or ambiguous, or product identity is not verified; publication is blocked.");
     }
   }
 
@@ -157,12 +164,15 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!)) {
-      throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
+    if (matches.length !== 1 || !hasVerifiedProductIdentity(matches[0]!)) {
+      throw new Error("Product media provenance is missing or ambiguous, or product identity is not verified; publication is blocked.");
     }
   }
 }
 
+
+/** @deprecated Use the provenance-named assertion; retained for PublisherExecutor compatibility. */
+export const assertProductMediaRightsForPublication = assertProductMediaProvenanceForPublication;
 
 /**
  * An Instagram media container is created from scheduled content before final
