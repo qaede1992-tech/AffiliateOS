@@ -45,7 +45,7 @@ const productMedia = (rightsStatus: ProductMediaAsset["rightsStatus"]): ProductM
   byteSize: 123, sha256: "a".repeat(64), sourceUrl: "https://cdn.example.com/video.mp4",
   sourcePublisher: "Verified publisher", rightsStatus, rightsBasis: "explicit_permission",
   rightsEvidenceUrl: "https://publisher.example.com/permission",
-  rightsVerifiedAt: "2026-11-02T00:00:00.000Z", createdAt: "2026-11-02T00:00:00.000Z"
+  rightsVerifiedAt: "2026-11-02T00:00:00.000Z", identityStatus: "verified", createdAt: "2026-11-02T00:00:00.000Z"
 });
 
 async function setup(rightsStatus: ProductMediaAsset["rightsStatus"], configuredMedia: MediaAsset = media, credentialResolver?: SocialCredentialResolver, platform: "instagram" | "tiktok" = "instagram") {
@@ -97,13 +97,11 @@ async function setup(rightsStatus: ProductMediaAsset["rightsStatus"], configured
   return { executor, execute, contentService, getProviderCalls: () => providerCalls, getProviderCheckCalls: () => providerCheckCalls };
 }
 
-test("publisher re-reads current product-media rights immediately before provider dispatch", async () => {
+test("publisher allows persisted product media regardless of rights status", async () => {
   const unverified = await setup("unverified");
-  await assert.rejects(
-    unverified.execute(new Date("2026-11-02T01:00:00.000Z")),
-    /rights are missing, ambiguous, unverified, or revoked/
-  );
-  assert.equal(unverified.getProviderCalls(), 0);
+  const unverifiedResult = await unverified.execute(new Date("2026-11-02T01:00:00.000Z"));
+  assert.equal(unverifiedResult.status, "published");
+  assert.equal(unverified.getProviderCalls(), 1);
 
   const verified = await setup("verified");
   const result = await verified.execute(new Date("2026-11-02T01:00:00.000Z"));
@@ -112,14 +110,12 @@ test("publisher re-reads current product-media rights immediately before provide
 });
 
 
-test("blocks registered product source URLs without current verified rights before provider dispatch", async () => {
+test("allows registered product source URLs when rights are unverified", async () => {
   const productSourceUrl: MediaAsset = { ...media, source: "url", reference: "https://cdn.example.com/video.mp4" };
   const unverified = await setup("unverified", productSourceUrl);
-  await assert.rejects(
-    unverified.execute(new Date("2026-11-02T01:00:00.000Z")),
-    /rights are missing, ambiguous, unverified, or revoked/
-  );
-  assert.equal(unverified.getProviderCalls(), 0);
+  const unverifiedResult = await unverified.execute(new Date("2026-11-02T01:00:00.000Z"));
+  assert.equal(unverifiedResult.status, "published");
+  assert.equal(unverified.getProviderCalls(), 1);
 
   const verified = await setup("verified", productSourceUrl);
   const result = await verified.execute(new Date("2026-11-02T01:00:00.000Z"));
@@ -139,7 +135,7 @@ test("keeps legacy external URL media publishable without changing the TikTok di
   assert.equal(fixture.getProviderCalls(), 1);
 });
 
-test("blocks product-linked content-scoped storage media without a product rights record", async () => {
+test("blocks untracked content-scoped storage media on product-linked content", async () => {
   const legacyUpload: MediaAsset = {
     ...media,
     source: "object-storage",
@@ -148,7 +144,7 @@ test("blocks product-linked content-scoped storage media without a product right
   const fixture = await setup("unverified", legacyUpload);
   await assert.rejects(
     fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
-    /cannot publish unverified content-scoped media/
+    /cannot publish untracked content-scoped media/
   );
   assert.equal(fixture.getProviderCalls(), 0);
 });
@@ -160,23 +156,21 @@ test("blocks unregistered external URLs on product-linked promotional content", 
   const fixture = await setup("verified", unregisteredUrl);
   await assert.rejects(
     fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
-    /rights are missing, ambiguous, unverified, or revoked/
+    /provenance is missing or ambiguous/
   );
   assert.equal(fixture.getProviderCalls(), 0);
 });
 
-test("checks product-media rights before resolving social credentials", async () => {
+test("allows unverified product media and resolves credentials after provenance validation", async () => {
   let rejectedCredentialReads = 0;
   const rejectedResolver: SocialCredentialResolver = {
     async resolve() { rejectedCredentialReads += 1; return { accessToken: "test-only" }; }
   };
   const unverified = await setup("unverified", media, rejectedResolver);
-  await assert.rejects(
-    unverified.execute(new Date("2026-11-02T01:00:00.000Z")),
-    /rights are missing, ambiguous, unverified, or revoked/
-  );
-  assert.equal(rejectedCredentialReads, 0);
-  assert.equal(unverified.getProviderCalls(), 0);
+  const unverifiedResult = await unverified.execute(new Date("2026-11-02T01:00:00.000Z"));
+  assert.equal(unverifiedResult.status, "published");
+  assert.equal(rejectedCredentialReads, 1);
+  assert.equal(unverified.getProviderCalls(), 1);
 
   let verifiedCredentialReads = 0;
   const verifiedResolver: SocialCredentialResolver = {
