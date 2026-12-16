@@ -70,12 +70,11 @@ test("allows unverified or revoked rights metadata when product identity is inde
   }
 });
 
-test("blocks product media when product identity is pending, rejected, or lacks a human audit", async () => {
+test("blocks product media when identity is pending, rejected, or not required", async () => {
   for (const asset of [
     { ...verified, identityStatus: "pending" as const },
     { ...verified, identityStatus: "rejected" as const },
-    { ...verified, identityStatus: "verified" as const, identityReviewedBy: null },
-    { ...verified, identityStatus: "verified" as const, identityReviewReason: " " }
+    { ...verified, identityStatus: "not_required" as const }
   ]) {
     await assert.rejects(
       assertProductMediaRightsForPublication([media], [productId], repository(asset)),
@@ -84,10 +83,27 @@ test("blocks product media when product identity is pending, rejected, or lacks 
   }
 });
 
+test("requires a human audit for AI-edited product image derivatives", async () => {
+  const derivative = {
+    ...verified,
+    sourceProvider: "openai",
+    sourceUrl: "generated:openai-image-edit:job-1"
+  };
+  await assert.rejects(
+    assertProductMediaRightsForPublication([media], [productId], repository({
+      ...derivative, identityReviewedBy: null, identityReviewedAt: null, identityReviewReason: null
+    })),
+    /product identity is not verified/
+  );
+  await assert.doesNotReject(
+    assertProductMediaRightsForPublication([media], [productId], repository(derivative))
+  );
+});
+
 test("blocks missing, duplicate, and unlinked product media records", async () => {
   await assert.rejects(
     assertProductMediaRightsForPublication([media], [productId], repository()),
-    /product identity is not verified/
+    /provenance is missing or ambiguous/
   );
   await assert.rejects(
     assertProductMediaRightsForPublication([media], ["55555555-5555-4555-8555-555555555555"], repository(verified)),
@@ -162,7 +178,7 @@ test("blocks unknown storage namespaces on product-linked promotional content", 
   const legacy = { ...media, reference: "affiliate-media/legacy/video.mp4" };
   await assert.rejects(
     assertProductMediaRightsForPublication([legacy], [productId], repository()),
-    /cannot publish unverified content-scoped media/
+    /cannot publish untracked content-scoped media/
   );
 });
 
