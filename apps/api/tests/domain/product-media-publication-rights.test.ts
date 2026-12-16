@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { MediaAsset } from "../../src/domain/media-asset.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "../../src/domain/product-media-ingestion.js";
-import { assertProductMediaRightsForPublication } from "../../src/domain/product-media-publication-rights.js";
+import { assertProductMediaProvenanceForPublication } from "../../src/domain/product-media-publication-rights.js";
 
 const productId = "33333333-3333-4333-8333-333333333333";
 const media: MediaAsset = {
@@ -42,12 +42,12 @@ const repository = (...assets: ProductMediaAsset[]): ProductMediaAssetRepository
 });
 
 test("allows product-scoped media when the exact stored object is persisted, regardless of rights status", async () => {
-  await assert.doesNotReject(assertProductMediaRightsForPublication([media], [productId], repository(verified)));
+  await assert.doesNotReject(assertProductMediaProvenanceForPublication([media], [productId], repository(verified)));
 });
 
 test("blocks product media when the rights repository is unavailable", async () => {
   await assert.rejects(
-    assertProductMediaRightsForPublication([media], [productId]),
+    assertProductMediaProvenanceForPublication([media], [productId]),
     /repository is unavailable/
   );
 });
@@ -62,21 +62,21 @@ test("does not use unverified, revoked, or incomplete rights evidence as a publi
     { ...verified, rightsVerifiedAt: new Date(Date.now() + 60_000).toISOString() },
     { ...verified, rightsEvidenceUrl: "https://reviewer:secret@publisher.example.test/permission" }
   ]) {
-    await assert.doesNotReject(assertProductMediaRightsForPublication([media], [productId], repository(asset)));
+    await assert.doesNotReject(assertProductMediaProvenanceForPublication([media], [productId], repository(asset)));
   }
 });
 
 test("blocks missing, duplicate, and unlinked product media records", async () => {
   await assert.rejects(
-    assertProductMediaRightsForPublication([media], [productId], repository()),
+    assertProductMediaProvenanceForPublication([media], [productId], repository()),
     /provenance is missing or ambiguous/
   );
   await assert.rejects(
-    assertProductMediaRightsForPublication([media], ["55555555-5555-4555-8555-555555555555"], repository(verified)),
+    assertProductMediaProvenanceForPublication([media], ["55555555-5555-4555-8555-555555555555"], repository(verified)),
     /not linked/
   );
   await assert.rejects(
-    assertProductMediaRightsForPublication([media], [productId], repository(verified, verified)),
+    assertProductMediaProvenanceForPublication([media], [productId], repository(verified, verified)),
     /provenance is missing or ambiguous/
   );
 });
@@ -84,13 +84,13 @@ test("blocks missing, duplicate, and unlinked product media records", async () =
 test("allows a registered external product URL when rights remain unverified", async () => {
   const external = { ...media, source: "url" as const, reference: verified.sourceUrl };
   const unverified = { ...verified, rightsStatus: "unverified" as const };
-  await assert.doesNotReject(assertProductMediaRightsForPublication([external], [productId], repository(unverified)));
+  await assert.doesNotReject(assertProductMediaProvenanceForPublication([external], [productId], repository(unverified)));
 });
 
 test("blocks unregistered external media on product-linked promotional content", async () => {
   const external = { ...media, source: "url" as const, reference: "https://cdn.example.test/legacy-video.mp4" };
   await assert.rejects(
-    assertProductMediaRightsForPublication([external], [productId], repository()),
+    assertProductMediaProvenanceForPublication([external], [productId], repository()),
     /provenance is missing or ambiguous/
   );
 });
@@ -98,7 +98,7 @@ test("blocks unregistered external media on product-linked promotional content",
 test("blocks content-scoped uploads on product-linked promotional content", async () => {
   const contentOwned = { ...media, reference: "affiliate-media/content/11111111-1111-4111-8111-111111111111/video.mp4" };
   await assert.rejects(
-    assertProductMediaRightsForPublication([contentOwned], [productId], repository()),
+    assertProductMediaProvenanceForPublication([contentOwned], [productId], repository()),
     /cannot publish untracked content-scoped media/
   );
 });
@@ -106,7 +106,7 @@ test("blocks content-scoped uploads on product-linked promotional content", asyn
 test("blocks unknown storage namespaces on product-linked promotional content", async () => {
   const legacy = { ...media, reference: "affiliate-media/legacy/video.mp4" };
   await assert.rejects(
-    assertProductMediaRightsForPublication([legacy], [productId], repository()),
+    assertProductMediaProvenanceForPublication([legacy], [productId], repository()),
     /cannot publish untracked content-scoped media/
   );
 });
@@ -114,5 +114,5 @@ test("blocks unknown storage namespaces on product-linked promotional content", 
 test("preserves legacy external and content-scoped media for non-product organic content", async () => {
   const external = { ...media, source: "url" as const, reference: "https://cdn.example.test/legacy-video.mp4" };
   const contentOwned = { ...media, reference: "affiliate-media/content/11111111-1111-4111-8111-111111111111/video.mp4" };
-  await assert.doesNotReject(assertProductMediaRightsForPublication([external, contentOwned], []));
+  await assert.doesNotReject(assertProductMediaProvenanceForPublication([external, contentOwned], []));
 });
