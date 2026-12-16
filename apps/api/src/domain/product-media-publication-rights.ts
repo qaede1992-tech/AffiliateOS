@@ -123,7 +123,7 @@ export async function assertProductMediaProvenanceForPublication(
       throw new Error("Product media provenance is missing or ambiguous; publication is blocked.");
     }
     if (!hasVerifiedProductIdentity(matches[0]!)) {
-      throw new Error("Product media identity is pending or rejected; publication is blocked.");
+      throw new Error("Product media identity is not verified; publication is blocked.");
     }
   }
 
@@ -140,6 +140,9 @@ export async function assertProductMediaProvenanceForPublication(
     );
     if (matches.length !== 1) {
       throw new Error("Product media provenance is missing or ambiguous; publication is blocked.");
+    }
+    if (!hasVerifiedProductIdentity(matches[0]!)) {
+      throw new Error("Product media identity is not verified; publication is blocked.");
     }
   }
 }
