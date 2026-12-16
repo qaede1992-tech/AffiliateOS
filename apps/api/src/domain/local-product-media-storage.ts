@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants as fsConstants } from "node:fs";
+import { constants as fsConstants, readFileSync } from "node:fs";
 import { lstat, mkdir, open, readFile, realpath, rm } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { ProductMediaStorageClient } from "./supabase-storage.js";
@@ -73,6 +73,9 @@ export class LocalProductMediaStorage implements ProductMediaStorageClient {
   constructor(private readonly config: ProductMediaLocalStorageConfig) {
     if (!isAbsolute(config.rootDirectory)) throw new Error("Product media storage root must be an absolute path.");
     this.rootDirectory = resolve(config.rootDirectory);
+    if (config.requirePersistentMount) {
+      assertProductMediaStorageMount(this.rootDirectory, readFileSync("/proc/self/mountinfo", "utf8"));
+    }
     for (const [name, value] of Object.entries({
       maxImageBytes: config.maxImageBytes,
       maxVideoBytes: config.maxVideoBytes
