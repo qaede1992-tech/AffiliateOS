@@ -270,7 +270,7 @@ test("blocks content-scoped uploads on product-linked promotional content", asyn
   const contentOwned = { ...media, reference: "affiliate-media/content/11111111-1111-4111-8111-111111111111/video.mp4" };
   await assert.rejects(
     assertProductMediaRightsForPublication([contentOwned], [productId], repository()),
-    /cannot publish unverified content-scoped media/
+    /cannot publish untracked content-scoped media/
   );
 });
 
@@ -278,7 +278,7 @@ test("blocks unknown storage namespaces on product-linked promotional content", 
   const legacy = { ...media, reference: "affiliate-media/legacy/video.mp4" };
   await assert.rejects(
     assertProductMediaRightsForPublication([legacy], [productId], repository()),
-    /cannot publish unverified content-scoped media/
+    /cannot publish untracked content-scoped media/
   );
 });
 
