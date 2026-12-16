@@ -73,7 +73,7 @@ test("keeps explicit pending or rejected product identity decisions as publicati
   ]) {
     await assert.rejects(
       assertProductMediaProvenanceForPublication([media], [productId], repository(asset)),
-      /identity is pending or rejected/
+      /identity is not verified/
     );
   }
 });
@@ -96,7 +96,7 @@ test("requires audited identity approval for AI-edited product image derivatives
   };
   await assert.rejects(
     assertProductMediaProvenanceForPublication([generatedMedia], [productId], repository(generated)),
-    /identity is pending or rejected/
+    /identity is not verified/
   );
   await assert.doesNotReject(assertProductMediaProvenanceForPublication([generatedMedia], [productId], repository({
     ...generated,
