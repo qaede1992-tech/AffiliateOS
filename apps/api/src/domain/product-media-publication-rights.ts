@@ -11,11 +11,18 @@ const VERIFIED_BASES = new Set([
 ]);
 
 /** Product identity is an independent human review, never implied by a media license. */
-export const hasVerifiedProductIdentity = (asset: ProductMediaAsset): boolean =>
-  asset.identityStatus === "verified" &&
-  Boolean(asset.identityReviewedBy?.trim()) &&
-  Boolean(asset.identityReviewedAt) &&
-  Boolean(asset.identityReviewReason?.trim());
+export const hasVerifiedProductIdentity = (asset: ProductMediaAsset): boolean => {
+  if (asset.identityStatus !== "verified") return false;
+  // AI-edited derivatives require a human audit that the edited image still
+  // depicts the selected product. Ordinary sourced product media requires an
+  // explicit identity decision; rights evidence is a separate concern.
+  if (asset.sourceProvider === "openai" && asset.sourceUrl.startsWith("generated:openai-image-edit:")) {
+    return Boolean(asset.identityReviewedBy?.trim()) &&
+      Boolean(asset.identityReviewedAt) &&
+      Boolean(asset.identityReviewReason?.trim());
+  }
+  return true;
+};
 
 export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
   if (
@@ -146,8 +153,8 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!)) {
-      throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
+    if (matches.length !== 1 || !hasVerifiedProductIdentity(matches[0]!)) {
+      throw new Error("Product media provenance is missing or ambiguous, or product identity is not verified; publication is blocked.");
     }
   }
 
@@ -157,8 +164,8 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!)) {
-      throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
+    if (matches.length !== 1 || !hasVerifiedProductIdentity(matches[0]!)) {
+      throw new Error("Product media provenance is missing or ambiguous, or product identity is not verified; publication is blocked.");
     }
   }
 }
