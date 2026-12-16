@@ -58,7 +58,7 @@ export class PublisherExecutor {
     if (!publisher.provider?.trim()) throw new Error("Publishers must declare a stable provider identifier before execution.");
 
     try {
-      // Apply the new product-media rights gate only to Instagram. Keep TikTok and
+      // Apply the product-media provenance and identity gate only to Instagram. Keep TikTok and
       // other existing publisher paths unchanged during this staged rollout.
       const mediaAssets = await this.resolveMediaAssets(content, content.platform === "instagram" && publisher.provider === "instagram-graph");
       const credential = await this.resolveCredential(account);
