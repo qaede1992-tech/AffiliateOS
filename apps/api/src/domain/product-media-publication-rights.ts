@@ -49,9 +49,10 @@ export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
 };
 
 /**
- * Re-checks product-linked media immediately before provider dispatch.
- * Product-linked content must use persisted rights-verified product assets;
- * non-product organic content retains its legacy content-scoped/external path. New product media must match a persisted rights row.
+ * Re-checks product-linked media provenance immediately before provider dispatch.
+ * Rights status and evidence are deliberately not publication gates. Product media
+ * must still resolve to exactly one persisted asset linked to the publishing product;
+ * non-product organic content retains its legacy content-scoped/external path.
  */
 export async function assertProductMediaRightsForPublication(
   mediaAssets: MediaAsset[],
@@ -76,11 +77,11 @@ export async function assertProductMediaRightsForPublication(
     const objectKey = media.reference.slice(separator + 1);
     const segments = objectKey.split("/");
     // Product-linked promotional content must never fall back to untracked
-    // content-scoped uploads: those objects have no persisted product-rights row.
+    // content-scoped uploads: those objects have no persisted product-media provenance row.
     // Organic content without a linked product retains the legacy upload path.
     if (segments[0] !== "products") {
       if (linkedIds.size > 0) {
-        throw new Error("Product-linked content cannot publish unverified content-scoped media; attach a rights-verified product asset.");
+        throw new Error("Product-linked content cannot publish untracked content-scoped media; attach a persisted product-media asset.");
       }
       continue;
     }
@@ -113,8 +114,8 @@ export async function assertProductMediaRightsForPublication(
       linkedIds.has(asset.productId) && asset.sourceUrl === reference
     );
     if (matches.length === 0 && linkedIds.size === 0) continue;
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!)) {
-      throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
+    if (matches.length !== 1) {
+      throw new Error("Product media provenance is missing or ambiguous; publication is blocked.");
     }
   }
 
@@ -129,8 +130,8 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!)) {
-      throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
+    if (matches.length !== 1) {
+      throw new Error("Product media provenance is missing or ambiguous; publication is blocked.");
     }
   }
 }
