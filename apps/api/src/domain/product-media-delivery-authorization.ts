@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "./product-media-ingestion.js";
 import type { PublicationDispatchReservationRepository } from "./publication-dispatch-reservation.js";
-import { hasVerifiedProductIdentity } from "./product-media-publication-rights.js";
+import { hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
 import { verifyProductMediaDeliveryToken, type ProductMediaDeliveryTokenConfig } from "./product-media-delivery-token.js";
 
 export interface AuthorizedProductMediaDelivery {
@@ -32,8 +32,13 @@ export async function authorizeProductMediaDelivery(input: {
     asset.productId !== claims.productId ||
     asset.storageBackend !== "local_volume" ||
     asset.sha256.toLowerCase() !== claims.sha256.toLowerCase() ||
-    !hasVerifiedProductIdentity(asset)
+    !hasSnapshotBoundProductIdentity(asset)
   ) throw new Error("Product media delivery is not authorized.");
+
+  const currentIdentity = await input.assets.getCurrentProductIdentitySnapshot?.(asset.productId);
+  if (!currentIdentity || currentIdentity.hash !== asset.productIdentitySnapshotHash) {
+    throw new Error("Product media delivery product identity is no longer current.");
+  }
 
   const reservation = await input.reservations.findById(claims.reservationId);
   const productMediaSnapshot = (reservation?.snapshot.mediaIntegrity as { productMediaAssets?: unknown[] } | undefined)?.productMediaAssets;
@@ -51,7 +56,8 @@ export async function authorizeProductMediaDelivery(input: {
     snapshottedAsset.sourceUrl === asset.sourceUrl &&
     snapshottedAsset.sourcePublisher === (asset.sourcePublisher ?? null) &&
     snapshottedAsset.sourceProvider === (asset.sourceProvider ?? null) &&
-    snapshottedAsset.sourceCandidateId === (asset.sourceCandidateId ?? null)
+    snapshottedAsset.sourceCandidateId === (asset.sourceCandidateId ?? null) &&
+    snapshottedAsset.productIdentitySnapshotHash === (asset.productIdentitySnapshotHash ?? null)
   );
   if (
     !reservation ||
