@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { authorizeProductMediaDelivery } from "../../src/domain/product-media-delivery-authorization.js";
 import { createProductMediaDeliveryToken } from "../../src/domain/product-media-delivery-token.js";
+import { hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "../../src/domain/product-media-ingestion.js";
 import type { PublicationDispatchReservation, PublicationDispatchReservationRepository } from "../../src/domain/publication-dispatch-reservation.js";
 
@@ -14,6 +15,8 @@ const reservationId = "44444444-4444-4444-8444-444444444444";
 const key = "a1111111-1111-4111-8111-111111111111.jpg";
 const bytes = new Uint8Array([1, 2, 3, 4]);
 const sha256 = createHash("sha256").update(bytes).digest("hex");
+const identitySnapshot = { version: 1 as const, productName: "Example product", externalProductId: "SP-123", brand: "Example", model: null, sku: null, variant: null };
+const identitySnapshotHash = hashProductMediaIdentitySnapshot(identitySnapshot);
 const config = { signingKey: "test-signing-key-that-is-at-least-32-bytes", maximumLifetimeSeconds: 300 };
 
 const asset = (): ProductMediaAsset => ({
@@ -24,6 +27,7 @@ const asset = (): ProductMediaAsset => ({
   rightsVerifiedAt: new Date(Date.now() - 1000).toISOString(), identityStatus: "verified",
   identityReviewedBy: "admin-1", identityReviewedAt: new Date(Date.now() - 1000).toISOString(),
   identityReviewReason: "Visual product model and distinguishing details match the selected Shopee listing.",
+  productIdentitySnapshot: identitySnapshot, productIdentitySnapshotHash: identitySnapshotHash,
   createdAt: new Date().toISOString()
 });
 
@@ -31,7 +35,7 @@ const productMediaSnapshot = (row: ProductMediaAsset) => ({
   id: row.id, productId: row.productId, bucket: row.bucket, objectKey: row.objectKey,
   mimeType: row.mimeType, byteSize: row.byteSize, sha256: row.sha256, sourceUrl: row.sourceUrl,
   sourcePublisher: row.sourcePublisher ?? null, sourceProvider: row.sourceProvider ?? null,
-  sourceCandidateId: row.sourceCandidateId ?? null
+  sourceCandidateId: row.sourceCandidateId ?? null, productIdentitySnapshotHash: row.productIdentitySnapshotHash ?? null
 });
 
 const reservation = (state: PublicationDispatchReservation["state"] = "dispatching"): PublicationDispatchReservation => ({
@@ -48,8 +52,11 @@ function token() {
   }, config);
 }
 
-function dependencies(assetRow = asset(), reservationRow = reservation()) {
-  const assets = { findById: async (id: string) => id === assetId ? assetRow : undefined } as ProductMediaAssetRepository;
+function dependencies(assetRow = asset(), reservationRow = reservation(), currentIdentityHash = assetRow.productIdentitySnapshotHash!) {
+  const assets = {
+    findById: async (id: string) => id === assetId ? assetRow : undefined,
+    getCurrentProductIdentitySnapshot: async () => ({ snapshot: identitySnapshot, hash: currentIdentityHash })
+  } as ProductMediaAssetRepository;
   const reservations = { findById: async (id: string) => id === reservationId ? reservationRow : undefined } as PublicationDispatchReservationRepository;
   return { assets, reservations };
 }
@@ -99,6 +106,25 @@ describe("reservation-bound product media delivery authorization", () => {
       readLocal: async () => bytes
     });
     assert.deepEqual(result.bytes, bytes);
+  });
+
+  it("rejects delivery when the current product identity changed after dispatch", async () => {
+    const deps = dependencies(asset(), reservation(), "b".repeat(64));
+    await assert.rejects(() => authorizeProductMediaDelivery({
+      token: token(), tokenConfig: config, ...deps, maximumBytes: 1024,
+      readLocal: async () => bytes
+    }), /product identity is no longer current/);
+  });
+
+  it("rejects a reservation that captured a different product identity snapshot", async () => {
+    const staleReservation = reservation();
+    const integrity = staleReservation.snapshot.mediaIntegrity as { productMediaAssets: Array<Record<string, unknown>> };
+    integrity.productMediaAssets[0] = { ...integrity.productMediaAssets[0], productIdentitySnapshotHash: "c".repeat(64) };
+    const deps = dependencies(asset(), staleReservation);
+    await assert.rejects(() => authorizeProductMediaDelivery({
+      token: token(), tokenConfig: config, ...deps, maximumBytes: 1024,
+      readLocal: async () => bytes
+    }), /reservation is not active/);
   });
 
   it("rejects changed file bytes even when the reservation and token are valid", async () => {
