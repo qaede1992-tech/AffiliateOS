@@ -53,9 +53,12 @@ export class ContentStoryService {
         return { ...item, linkStatus: "missing_offer" as const };
       }
       const offer = await this.affiliateOffers.findById(item.affiliateOfferId);
+      const expiresAt = offer?.affiliateLinkExpiresAt
+        ? Date.parse(offer.affiliateLinkExpiresAt)
+        : undefined;
       if (!offer || offer.productId !== item.productId || offer.status !== "active" ||
           offer.affiliateLinkStatus !== "active" || !offer.affiliateUrl ||
-          (offer.affiliateLinkExpiresAt && Date.parse(offer.affiliateLinkExpiresAt) <= Date.now())) {
+          (expiresAt !== undefined && (!Number.isFinite(expiresAt) || expiresAt <= Date.now()))) {
         return { ...item, linkStatus: "unavailable" as const };
       }
       const link = links.find((candidate) =>
