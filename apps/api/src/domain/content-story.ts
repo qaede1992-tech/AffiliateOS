@@ -36,10 +36,7 @@ export class ContentStoryService {
       throw new DomainError("INSTAGRAM_STORY_REQUIRED", "Manual Link Sticker handoff is only available for Instagram Story content.", 409);
     }
 
-    const [links, assets] = await Promise.all([
-      this.trackingLinks.list(),
-      this.mediaAssets.listByContent(contentId)
-    ]);
+    const assets = await this.mediaAssets.listByContent(contentId);
     const attachedIds = new Set(story.content.mediaAssetIds ?? []);
     const attachedAssets = assets.filter((asset) => attachedIds.has(asset.id));
     const imageAssets = attachedAssets.filter((asset) => asset.kind === "image");
@@ -61,11 +58,10 @@ export class ContentStoryService {
           (expiresAt !== undefined && (!Number.isFinite(expiresAt) || expiresAt <= Date.now()))) {
         return { ...item, linkStatus: "unavailable" as const };
       }
-      const link = links.find((candidate) =>
-        candidate.affiliateOfferId === offer.id &&
-        candidate.status === "active" &&
-        candidate.destinationUrl === offer.affiliateUrl &&
-        (!story.content.campaignId || candidate.campaignId === story.content.campaignId)
+      const link = await this.trackingLinks.findActiveForOffer(
+        offer.id,
+        offer.affiliateUrl,
+        story.content.campaignId
       );
       return link
         ? { ...item, linkStatus: "ready" as const, trackingPath: `/r/${link.code}` }
