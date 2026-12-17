@@ -39,8 +39,8 @@ export class ContentStoryService {
     const assets = await this.mediaAssets.listByContent(contentId);
     const attachedIds = new Set(story.content.mediaAssetIds ?? []);
     const attachedAssets = assets.filter((asset) => attachedIds.has(asset.id));
-    const imageAssets = attachedAssets.filter((asset) => asset.kind === "image");
-    const verticalImage = imageAssets.find((asset) =>
+    const storyMediaAssets = attachedAssets.filter((asset) => asset.kind === "image" || asset.kind === "video");
+    const verticalMedia = storyMediaAssets.find((asset) =>
       asset.widthPx && asset.heightPx &&
       Math.abs(asset.widthPx / asset.heightPx - 9 / 16) <= 0.02
     );
@@ -74,11 +74,15 @@ export class ContentStoryService {
       manualLinkStickerRequired: true,
       apiCanAttachLinkSticker: false,
       media: {
-        imageAssetId: verticalImage?.id,
-        widthPx: verticalImage?.widthPx,
-        heightPx: verticalImage?.heightPx,
-        readyForStoryAspectRatio: Boolean(verticalImage),
-        attachedImageCount: imageAssets.length
+        assetId: verticalMedia?.id,
+        kind: verticalMedia?.kind === "image" || verticalMedia?.kind === "video" ? verticalMedia.kind : undefined,
+        imageAssetId: verticalMedia?.kind === "image" ? verticalMedia.id : undefined,
+        videoAssetId: verticalMedia?.kind === "video" ? verticalMedia.id : undefined,
+        widthPx: verticalMedia?.widthPx,
+        heightPx: verticalMedia?.heightPx,
+        readyForStoryAspectRatio: Boolean(verticalMedia),
+        attachedImageCount: attachedAssets.filter((asset) => asset.kind === "image").length,
+        attachedVideoCount: attachedAssets.filter((asset) => asset.kind === "video").length
       },
       products
     };
