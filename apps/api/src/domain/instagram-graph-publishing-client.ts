@@ -42,16 +42,22 @@ export class InstagramGraphPublishingClient implements InstagramContentPublisher
     const isVideo = asset.kind === "video";
     const isStory = input.content.contentType === "story";
     const caption = input.content.caption ?? input.content.title ?? "";
-    const mediaParameters = isStory
-      ? (isVideo
-        ? { media_type: "STORIES", video_url: mediaUrl, access_token: accessToken }
-        : { media_type: "STORIES", image_url: mediaUrl, access_token: accessToken })
-      : (isVideo
-        ? { media_type: "REELS", video_url: mediaUrl, caption, access_token: accessToken }
-        : { image_url: mediaUrl, caption, access_token: accessToken });
+    const mediaParameters = new URLSearchParams({ access_token: accessToken });
+    if (isStory) {
+      mediaParameters.set("media_type", "STORIES");
+      mediaParameters.set(isVideo ? "video_url" : "image_url", mediaUrl);
+    } else {
+      if (isVideo) {
+        mediaParameters.set("media_type", "REELS");
+        mediaParameters.set("video_url", mediaUrl);
+      } else {
+        mediaParameters.set("image_url", mediaUrl);
+      }
+      mediaParameters.set("caption", caption);
+    }
     const container = await this.request<InstagramMediaResponse>(`/${encodeURIComponent(accountId)}/media`, accessToken, {
       method: "POST",
-      body: new URLSearchParams(mediaParameters)
+      body: mediaParameters
     });
     if (!container.id) throw new Error(container.error?.message ?? "Instagram did not return a media container id.");
 
