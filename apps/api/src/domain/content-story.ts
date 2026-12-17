@@ -5,6 +5,11 @@ import type { AffiliateOfferRepository, ContentProductRepository, ProductCatalog
 import type { MediaAssetRepository } from "./media-asset.js";
 import type { Content } from "@affiliateos/shared";
 
+export const isInstagramStoryAspectRatio = (widthPx?: number, heightPx?: number): boolean =>
+  Number.isFinite(widthPx) && Number.isFinite(heightPx) &&
+  Number(widthPx) > 0 && Number(heightPx) > 0 &&
+  Math.abs(Number(widthPx) / Number(heightPx) - 9 / 16) <= 0.02;
+
 export interface SetContentProductsInput {
   productId: EntityId;
   affiliateOfferId?: EntityId;
@@ -41,8 +46,7 @@ export class ContentStoryService {
     const attachedAssets = assets.filter((asset) => attachedIds.has(asset.id));
     const storyMediaAssets = attachedAssets.filter((asset) => asset.kind === "image" || asset.kind === "video");
     const verticalMedia = storyMediaAssets.find((asset) =>
-      asset.widthPx && asset.heightPx &&
-      Math.abs(asset.widthPx / asset.heightPx - 9 / 16) <= 0.02
+      isInstagramStoryAspectRatio(asset.widthPx, asset.heightPx)
     );
 
     const products = await Promise.all(story.products.map(async (item) => {
