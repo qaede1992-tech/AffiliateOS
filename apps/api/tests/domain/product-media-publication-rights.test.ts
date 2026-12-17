@@ -214,7 +214,7 @@ test("blocks missing, duplicate, and unlinked product media records", async () =
   );
   await assert.rejects(
     assertProductMediaProvenanceForPublication([media], [productId], repository(verified, verified)),
-    /product media provenance is missing or ambiguous/
+    /product media provenance is missing or ambiguous/i
   );
 });
 
