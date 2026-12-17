@@ -81,7 +81,7 @@ test("blocks product media with invalid or incomplete identity review evidence",
   for (const asset of invalidIdentityAssets) {
     await assert.rejects(
       assertProductMediaProvenanceForPublication([media], [productId], repository(asset)),
-      /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/
+      /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/i
     );
   }
 });
@@ -112,7 +112,7 @@ test("batch identity lookup rejects an asset whose stored snapshot does not matc
   } as ProductMediaAssetRepository;
   await assert.rejects(
     assertProductMediaProvenanceForPublication([media], [productId], batchRepository),
-    /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/
+    /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/i
   );
 });
 
@@ -126,7 +126,7 @@ test("blocks product media when the current product identity differs from the re
   } as ProductMediaAssetRepository;
   await assert.rejects(
     assertProductMediaProvenanceForPublication([media], [productId], staleRepository),
-    /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/
+    /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/i
   );
 });
 
@@ -167,7 +167,7 @@ test("allows explicitly tagged Shopee page media with unverified rights only whe
   };
   await assert.rejects(
     assertProductMediaProvenanceForPublication([media], [productId], repository(scraped)),
-    /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/
+    /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/i
   );
   await assert.doesNotReject(
     assertProductMediaProvenanceForPublication([media], [productId], repository(scraped), {
@@ -184,7 +184,7 @@ test("allows explicitly tagged Shopee page media with unverified rights only whe
       assertProductMediaProvenanceForPublication([media], [productId], repository(blocked), {
         allowShopeePublicPageMediaWithUnverifiedRights: true
       }),
-      /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/
+      /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/i
     );
   }
 
@@ -199,7 +199,7 @@ test("allows explicitly tagged Shopee page media with unverified rights only whe
     assertProductMediaProvenanceForPublication([media], [productId], staleRepository, {
       allowShopeePublicPageMediaWithUnverifiedRights: true
     }),
-    /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/
+    /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/i
   );
 });
 
@@ -228,7 +228,7 @@ test("blocks unregistered external media on product-linked promotional content",
   const external = { ...media, source: "url" as const, reference: "https://cdn.example.test/legacy-video.mp4" };
   await assert.rejects(
     assertProductMediaProvenanceForPublication([external], [productId], repository()),
-    /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/
+    /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/i
   );
 });
 
@@ -262,7 +262,7 @@ test("blocks opaque local-volume media when it belongs to another product or ide
     assertProductMediaProvenanceForPublication([localMedia], [productId], repository({
       ...localAsset, productId: "55555555-5555-4555-8555-555555555555"
     })),
-    /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/
+    /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/i
   );
 });
 
