@@ -1,8 +1,14 @@
 import type { ContentProduct, ContentStory, EntityId } from "@affiliateos/shared";
 import { DomainError } from "./errors.js";
 import { isExplicitlyAffiliateEligible } from "./opportunity-scoring.js";
-import type { AffiliateOfferRepository, ContentProductRepository, ProductCatalogRepository, Repository } from "./repository.js";
+import type { AffiliateOfferRepository, ContentProductRepository, ProductCatalogRepository, Repository, TrackingLinkRepository } from "./repository.js";
+import type { MediaAssetRepository } from "./media-asset.js";
 import type { Content } from "@affiliateos/shared";
+
+export const isInstagramStoryAspectRatio = (widthPx?: number, heightPx?: number): boolean =>
+  Number.isFinite(widthPx) && Number.isFinite(heightPx) &&
+  Number(widthPx) > 0 && Number(heightPx) > 0 &&
+  Math.abs(Number(widthPx) / Number(heightPx) - 9 / 16) <= 0.02;
 
 export interface SetContentProductsInput {
   productId: EntityId;
@@ -16,7 +22,9 @@ export class ContentStoryService {
     private readonly contents: Repository<Content>,
     private readonly products: ProductCatalogRepository,
     private readonly affiliateOffers: AffiliateOfferRepository,
-    private readonly contentProducts: ContentProductRepository
+    private readonly contentProducts: ContentProductRepository,
+    private readonly trackingLinks: TrackingLinkRepository,
+    private readonly mediaAssets: MediaAssetRepository
   ) {}
 
   async get(contentId: EntityId): Promise<ContentStory> {
@@ -25,6 +33,63 @@ export class ContentStoryService {
     const products = await this.contentProducts.listByContent(contentId);
     products.sort((a, b) => a.position - b.position);
     return { content, products };
+  }
+
+  async getHandoff(contentId: EntityId) {
+    const story = await this.get(contentId);
+    if (story.content.platform !== "instagram" || story.content.contentType !== "story") {
+      throw new DomainError("INSTAGRAM_STORY_REQUIRED", "Manual Link Sticker handoff is only available for Instagram Story content.", 409);
+    }
+
+    const assets = await this.mediaAssets.listByContent(contentId);
+    const attachedIds = new Set(story.content.mediaAssetIds ?? []);
+    const attachedAssets = assets.filter((asset) => attachedIds.has(asset.id));
+    const storyMediaAssets = attachedAssets.filter((asset) => asset.kind === "image" || asset.kind === "video");
+    const verticalMedia = storyMediaAssets.find((asset) =>
+      isInstagramStoryAspectRatio(asset.widthPx, asset.heightPx)
+    );
+
+    const products = await Promise.all(story.products.map(async (item) => {
+      if (!item.affiliateOfferId) {
+        return { ...item, linkStatus: "missing_offer" as const };
+      }
+      const offer = await this.affiliateOffers.findById(item.affiliateOfferId);
+      const expiresAt = offer?.affiliateLinkExpiresAt
+        ? Date.parse(offer.affiliateLinkExpiresAt)
+        : undefined;
+      if (!offer || offer.productId !== item.productId || offer.status !== "active" ||
+          offer.affiliateLinkStatus !== "active" || !offer.affiliateUrl ||
+          (expiresAt !== undefined && (!Number.isFinite(expiresAt) || expiresAt <= Date.now()))) {
+        return { ...item, linkStatus: "unavailable" as const };
+      }
+      const link = await this.trackingLinks.findActiveForOffer(
+        offer.id,
+        offer.affiliateUrl,
+        story.content.campaignId
+      );
+      return link
+        ? { ...item, linkStatus: "ready" as const, trackingPath: `/r/${link.code}` }
+        : { ...item, linkStatus: "tracking_link_missing" as const };
+    }));
+
+    return {
+      contentId,
+      mode: "manual_link_sticker" as const,
+      manualLinkStickerRequired: true,
+      apiCanAttachLinkSticker: false,
+      media: {
+        assetId: verticalMedia?.id,
+        kind: verticalMedia?.kind === "image" || verticalMedia?.kind === "video" ? verticalMedia.kind : undefined,
+        imageAssetId: verticalMedia?.kind === "image" ? verticalMedia.id : undefined,
+        videoAssetId: verticalMedia?.kind === "video" ? verticalMedia.id : undefined,
+        widthPx: verticalMedia?.widthPx,
+        heightPx: verticalMedia?.heightPx,
+        readyForStoryAspectRatio: Boolean(verticalMedia),
+        attachedImageCount: attachedAssets.filter((asset) => asset.kind === "image").length,
+        attachedVideoCount: attachedAssets.filter((asset) => asset.kind === "video").length
+      },
+      products
+    };
   }
 
   async replaceProducts(contentId: EntityId, input: SetContentProductsInput[]): Promise<ContentStory> {

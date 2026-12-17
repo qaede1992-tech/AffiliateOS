@@ -90,3 +90,48 @@ test("content Story HTTP endpoints return not found for an unknown content id", 
     await app.close();
   }
 });
+
+test("Instagram Story handoff explains the manual Link Sticker step and reports missing 9:16 media", async () => {
+  const app = createApp();
+  try {
+    const createResponse = await app.inject({
+      method: "POST",
+      url: "/api/v1/content",
+      payload: { platform: "instagram", contentType: "story", title: "Handoff preview" },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const content = createResponse.json();
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/content/${content.id}/story/handoff`,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().mode, "manual_link_sticker");
+    assert.equal(response.json().manualLinkStickerRequired, true);
+    assert.equal(response.json().apiCanAttachLinkSticker, false);
+    assert.equal(response.json().media.readyForStoryAspectRatio, false);
+    assert.deepEqual(response.json().products, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test("Instagram Story handoff rejects non-Story content", async () => {
+  const app = createApp();
+  try {
+    const createResponse = await app.inject({
+      method: "POST",
+      url: "/api/v1/content",
+      payload: { platform: "instagram", contentType: "feed", title: "Feed content" },
+    });
+    assert.equal(createResponse.statusCode, 201);
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/content/${createResponse.json().id}/story/handoff`,
+    });
+    assert.equal(response.statusCode, 409);
+    assert.equal(response.json().error, "INSTAGRAM_STORY_REQUIRED");
+  } finally {
+    await app.close();
+  }
+});
