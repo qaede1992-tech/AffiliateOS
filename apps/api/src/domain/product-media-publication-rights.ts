@@ -60,7 +60,6 @@ const isShopeePublicMediaCdnHost = (hostname: string): boolean => {
 export const hasShopeePublicListingAutoPublishEligibility = (asset: ProductMediaAsset): boolean => {
   if (
     (asset.sourceProvider !== "shopee-public-page" && asset.sourceProvider !== "external_public_listing") ||
-    asset.rightsStatus !== "unverified" ||
     !asset.sourcePublisher?.trim() ||
     !hasSnapshotBoundProductIdentity(asset)
   ) return false;
@@ -77,12 +76,20 @@ export const hasShopeePublicListingAutoPublishEligibility = (asset: ProductMedia
   }
 };
 
-const hasAllowedProductMediaRights = (
+const hasAllowedProductMediaForPublication = (
   asset: ProductMediaAsset,
   allowShopeePublicPageMediaWithUnverifiedRights: boolean
-): boolean =>
-  hasCurrentVerifiedRights(asset) ||
-  (allowShopeePublicPageMediaWithUnverifiedRights && hasShopeePublicListingAutoPublishEligibility(asset));
+): boolean => {
+  const isShopeePublicListing =
+    asset.sourceProvider === "shopee-public-page" || asset.sourceProvider === "external_public_listing";
+  // Rights status/evidence are audit metadata, not publication authorization.
+  // Shopee public-page media still follows the explicit auto-publish switch and
+  // strict source-host/product-identity checks; all other product media requires
+  // the independent audited identity decision.
+  return isShopeePublicListing
+    ? allowShopeePublicPageMediaWithUnverifiedRights && hasShopeePublicListingAutoPublishEligibility(asset)
+    : hasVerifiedProductIdentity(asset);
+};
 
 export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
   // Product media must independently prove both legal usage rights and that
@@ -131,8 +138,8 @@ export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
 /**
  * Re-checks product-linked media immediately before provider dispatch.
  * Product-linked content must use persisted product-media rows and a current
- * product-identity review. Rights must be verified except for the explicit,
- * opt-in Shopee public-page exception; organic content retains its legacy path.
+ * product-identity review. Rights status/evidence never gate publication;
+ * Shopee public-page auto-publishing remains controlled by its explicit source-policy switch.
  */
 export async function assertProductMediaRightsForPublication(
   mediaAssets: MediaAsset[],
@@ -173,7 +180,7 @@ export async function assertProductMediaRightsForPublication(
     }
     if (segments[0] !== "products") {
       if (linkedIds.size > 0) {
-        throw new Error("Product-linked content cannot publish unverified content-scoped media; attach a rights-verified product asset.");
+        throw new Error("Product-linked content cannot publish untracked content-scoped media; attach a persisted product-media asset.");
       }
       continue;
     }
@@ -227,14 +234,14 @@ export async function assertProductMediaRightsForPublication(
       linkedIds.has(asset.productId) && asset.sourceUrl === reference
     );
     if (matches.length === 0 && linkedIds.size === 0) continue;
-    if (matches.length !== 1 || (!hasAllowedProductMediaRights(matches[0]!, allowShopeePublicPageMediaWithUnverifiedRights) || !await isIdentitySnapshotCurrent(matches[0]!))) {
-      throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
+    if (matches.length !== 1 || (!hasAllowedProductMediaForPublication(matches[0]!, allowShopeePublicPageMediaWithUnverifiedRights) || !await isIdentitySnapshotCurrent(matches[0]!))) {
+      throw new Error("Product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication.");
     }
   }
 
   if (productScoped.length === 0 && localVolumeScoped.length === 0) return;
   if (!repository) {
-    throw new Error("Product media rights repository is unavailable; publication is blocked.");
+    throw new Error("Product media provenance repository is unavailable; publication is blocked.");
   }
 
   for (const candidate of localVolumeScoped) {
@@ -244,8 +251,8 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasAllowedProductMediaRights(matches[0]!, allowShopeePublicPageMediaWithUnverifiedRights) || !await isIdentitySnapshotCurrent(matches[0]!)) {
-      throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
+    if (matches.length !== 1 || !hasAllowedProductMediaForPublication(matches[0]!, allowShopeePublicPageMediaWithUnverifiedRights) || !await isIdentitySnapshotCurrent(matches[0]!)) {
+      throw new Error("Product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication.");
     }
   }
 
@@ -255,8 +262,8 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasAllowedProductMediaRights(matches[0]!, allowShopeePublicPageMediaWithUnverifiedRights) || !await isIdentitySnapshotCurrent(matches[0]!)) {
-      throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
+    if (matches.length !== 1 || !hasAllowedProductMediaForPublication(matches[0]!, allowShopeePublicPageMediaWithUnverifiedRights) || !await isIdentitySnapshotCurrent(matches[0]!)) {
+      throw new Error("Product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication.");
     }
   }
 }
@@ -281,7 +288,7 @@ export function assertContentUnchangedSincePublicationOperation(
 
 export interface PublicationMediaIntegritySnapshot {
   mediaAssets: Array<{ id:string; contentId:string; kind:string; source:string; reference:string; mimeType:string|null; byteSize:number|null; durationSeconds:number|null; widthPx:number|null; heightPx:number|null; hasAudio:boolean|null; createdAt:string; updatedAt:string }>;
-  productMediaAssets: Array<{ id:string; productId:string; bucket:string; objectKey:string; mimeType:string; byteSize:number; sha256:string; sourceUrl:string; sourcePublisher:string|null; sourceProvider:string|null; sourceCandidateId:string|null }>;
+  productMediaAssets: Array<{ id:string; productId:string; bucket:string; objectKey:string; mimeType:string; byteSize:number; sha256:string; sourceUrl:string; sourcePublisher:string|null; sourceProvider:string|null; sourceCandidateId:string|null; productIdentitySnapshotHash:string|null }>;
 }
 export async function createPublicationMediaIntegritySnapshot(mediaAssets: MediaAsset[], linkedProductIds: string[], repository?: ProductMediaAssetRepository): Promise<PublicationMediaIntegritySnapshot> {
   const mediaSnapshot = mediaAssets.map(a => ({id:a.id,contentId:a.contentId,kind:a.kind,source:a.source,reference:a.reference,mimeType:a.mimeType??null,byteSize:a.byteSize??null,durationSeconds:a.durationSeconds??null,widthPx:a.widthPx??null,heightPx:a.heightPx??null,hasAudio:a.hasAudio??null,createdAt:a.createdAt,updatedAt:a.updatedAt})).sort((a,b)=>a.id.localeCompare(b.id));
@@ -300,7 +307,7 @@ export async function createPublicationMediaIntegritySnapshot(mediaAssets: Media
     if(uniqueProductIds.length&&media.source==="url"&&matches.length!==1) throw new Error("Product-linked external media has no unique persisted product-media identity.");
     if(uniqueProductIds.length&&media.source==="object-storage"&&key.startsWith("products/")&&matches.length!==1) throw new Error("Product-scoped media has no unique persisted product-media identity.");
   }
-  const productSnapshot=[...matched.values()].map(a=>({id:a.id,productId:a.productId,bucket:a.bucket,objectKey:a.objectKey,mimeType:a.mimeType,byteSize:a.byteSize,sha256:a.sha256,sourceUrl:a.sourceUrl,sourcePublisher:a.sourcePublisher,sourceProvider:a.sourceProvider??null,sourceCandidateId:a.sourceCandidateId??null})).sort((a,b)=>a.id.localeCompare(b.id));
+  const productSnapshot=[...matched.values()].map(a=>({id:a.id,productId:a.productId,bucket:a.bucket,objectKey:a.objectKey,mimeType:a.mimeType,byteSize:a.byteSize,sha256:a.sha256,sourceUrl:a.sourceUrl,sourcePublisher:a.sourcePublisher,sourceProvider:a.sourceProvider??null,sourceCandidateId:a.sourceCandidateId??null,productIdentitySnapshotHash:a.productIdentitySnapshotHash??null})).sort((a,b)=>a.id.localeCompare(b.id));
   return {mediaAssets:mediaSnapshot,productMediaAssets:productSnapshot};
 }
 const canonicalJson = (value: unknown): string => {
@@ -314,3 +321,7 @@ const canonicalJson = (value: unknown): string => {
 export function assertPublicationMediaIntegritySnapshot(expected: unknown,current: PublicationMediaIntegritySnapshot): void {
   if(!expected||typeof expected!=="object"||canonicalJson(expected)!==canonicalJson(current)) throw new Error("Instagram media identity or bytes changed after container creation; final publication is blocked.");
 }
+
+
+/** Preferred name: publication validates provenance and product identity, not rights status. */
+export const assertProductMediaProvenanceForPublication = assertProductMediaRightsForPublication;

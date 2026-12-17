@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants as fsConstants } from "node:fs";
-import { lstat, mkdir, open, realpath, rm } from "node:fs/promises";
+import { constants as fsConstants, readFileSync } from "node:fs";
+import { lstat, mkdir, open, readFile, realpath, rm } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import type { ProductMediaStorageClient } from "./supabase-storage.js";
 
@@ -8,6 +8,7 @@ export interface ProductMediaLocalStorageConfig {
   rootDirectory: string;
   maxImageBytes: number;
   maxVideoBytes: number;
+  requirePersistentMount?: boolean;
 }
 
 export interface ProductMediaStoredObject {
@@ -31,12 +32,43 @@ const isInside = (root: string, candidate: string): boolean => {
 };
 
 /**
+ * Fail closed when the configured storage directory is not beneath a real
+ * container mount. A Dockerfile VOLUME declaration alone is not proof that the
+ * runtime mounted durable storage.
+ */
+export const assertProductMediaStorageMount = (rootDirectory: string, mountInfo: string): void => {
+  const root = resolve(rootDirectory);
+  const ephemeralFilesystems = new Set([
+    "overlay", "tmpfs", "ramfs", "proc", "sysfs", "devtmpfs", "cgroup", "cgroup2",
+    "mqueue", "fusectl", "debugfs", "securityfs", "pstore", "tracefs", "configfs", "autofs"
+  ]);
+  const mountPoints = mountInfo.split("\n").flatMap((line) => {
+    const [mountFields, filesystemFields] = line.split(" - ");
+    const raw = mountFields?.split(" ")[4];
+    const filesystemType = filesystemFields?.split(" ")[0];
+    if (!raw || !filesystemType || ephemeralFilesystems.has(filesystemType)) return [];
+    const decoded = raw.replace(/\\(040|011|012|134)/g, (_match, code: string) => ({
+      "040": " ", "011": "\t", "012": "\n", "134": "\\"
+    })[code] ?? _match);
+    return [resolve(decoded)];
+  });
+  const durableMount = mountPoints
+    .filter((mountPoint) => mountPoint !== "/" && isInside(mountPoint, root))
+    .sort((left, right) => right.length - left.length)[0];
+  if (!durableMount) {
+    throw new Error("Product media storage root is not inside a mounted persistent volume.");
+  }
+};
+
+/**
  * Persistent-volume adapter for ordinary product images and videos.
  *
  * The configured directory MUST be mounted to durable storage by the runtime.
  * This class intentionally does not expose public URLs or signed URLs: delivery
- * must be mediated by an authenticated API route that revalidates publication
- * rights and dispatch reservations before streaming bytes to a social provider.
+ * must be mediated by an authenticated API route that revalidates product
+ * identity, persisted provenance, media integrity and dispatch reservations before
+ * streaming bytes to a social provider. Rights status remains audit metadata and is
+ * not treated as a publication authorization decision.
  */
 export class LocalProductMediaStorage implements ProductMediaStorageClient {
   private readonly rootDirectory: string;
@@ -48,6 +80,9 @@ export class LocalProductMediaStorage implements ProductMediaStorageClient {
   constructor(private readonly config: ProductMediaLocalStorageConfig) {
     if (!isAbsolute(config.rootDirectory)) throw new Error("Product media storage root must be an absolute path.");
     this.rootDirectory = resolve(config.rootDirectory);
+    if (config.requirePersistentMount) {
+      assertProductMediaStorageMount(this.rootDirectory, readFileSync("/proc/self/mountinfo", "utf8"));
+    }
     for (const [name, value] of Object.entries({
       maxImageBytes: config.maxImageBytes,
       maxVideoBytes: config.maxVideoBytes
@@ -59,6 +94,10 @@ export class LocalProductMediaStorage implements ProductMediaStorageClient {
   }
 
   private async ensureRoot(): Promise<string> {
+    if (this.config.requirePersistentMount) {
+      const mountInfo = await readFile("/proc/self/mountinfo", "utf8");
+      assertProductMediaStorageMount(this.rootDirectory, mountInfo);
+    }
     await mkdir(this.rootDirectory, { recursive: true, mode: 0o700 });
     const rootInfo = await lstat(this.rootDirectory);
     if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) {

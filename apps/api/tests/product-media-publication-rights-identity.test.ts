@@ -79,7 +79,7 @@ test("blocks product identity approval when rights evidence is not verified", ()
 });
 
 
-test("Shopee public listing exception requires Shopee page and CDN provenance plus audited current product identity", () => {
+test("Shopee public listing eligibility requires valid page and CDN provenance plus audited current product identity", () => {
   const asset = verifiedAsset();
   asset.sourceProvider = "external_public_listing";
   asset.sourcePublisher = "Shopee Indonesia public product listing";
@@ -109,5 +109,5 @@ test("Shopee public listing exception requires Shopee page and CDN provenance pl
   assert.equal(hasShopeePublicListingAutoPublishEligibility(missingSnapshot), false);
 
   const verifiedRights = { ...asset, rightsStatus: "verified" as const };
-  assert.equal(hasShopeePublicListingAutoPublishEligibility(verifiedRights), false);
+  assert.equal(hasShopeePublicListingAutoPublishEligibility(verifiedRights), true);
 });

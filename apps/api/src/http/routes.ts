@@ -89,7 +89,7 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
   });
   // Instagram fetches this short-lived bearer URL without AffiliateOS operator credentials.
   // The token is not sufficient by itself: the injected service re-checks the asset,
-  // current rights, active dispatch reservation and on-disk SHA-256 before returning bytes.
+  // current product identity snapshot, active dispatch reservation and on-disk SHA-256 before returning bytes.
   app.get<{ Params: { token: string } }>("/api/v1/product-media/delivery/:token", async (request, reply) => {
     if (!services.productMediaDelivery || request.params.token.length > 2048) {
       return reply.status(404).send({ error: "PRODUCT_MEDIA_NOT_FOUND", message: "Media is unavailable." });

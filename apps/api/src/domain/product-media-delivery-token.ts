@@ -37,8 +37,8 @@ function assertClaims(value: unknown): asserts value is ProductMediaDeliveryClai
 
 /**
  * Creates a short-lived, context-bound bearer token for a single product-media
- * asset and dispatch reservation. Callers MUST still re-check reservation
- * state, current rights, identity review, storage backend and file hash on use.
+ * asset and dispatch reservation. Callers MUST still re-check current product
+ * identity, reservation state, deletion state, storage backend and file hash on use.
  */
 export function createProductMediaDeliveryToken(
   claims: Omit<ProductMediaDeliveryClaims, "version">,

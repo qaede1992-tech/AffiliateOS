@@ -35,7 +35,7 @@ import { createProductMediaPreviewToken } from "./domain/product-media-preview-t
 import { authorizeProductMediaPreview } from "./domain/product-media-preview-authorization.js";
 import { ProductImageGenerationService } from "./domain/product-image-generation.js";
 import { ProductIllustrativeImageGenerationService } from "./domain/product-illustrative-image-generation.js";
-import { assertContentUnchangedSincePublicationOperation, assertProductMediaRightsForPublication, assertPublicationMediaIntegritySnapshot, createPublicationMediaIntegritySnapshot } from "./domain/product-media-publication-rights.js";
+import { assertContentUnchangedSincePublicationOperation, assertProductMediaProvenanceForPublication, assertPublicationMediaIntegritySnapshot, createPublicationMediaIntegritySnapshot } from "./domain/product-media-publication-rights.js";
 const safeErrorType = (error: unknown): string =>
   error instanceof Error && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(error.name)
     ? error.name
@@ -75,7 +75,8 @@ const localProductMediaStorage = environment.PRODUCT_MEDIA_STORAGE_PATH && envir
   ? new LocalProductMediaStorage({
       rootDirectory: environment.PRODUCT_MEDIA_STORAGE_PATH,
       maxImageBytes: 10 * 1024 * 1024,
-      maxVideoBytes: 45 * 1024 * 1024
+      maxVideoBytes: 45 * 1024 * 1024,
+      requirePersistentMount: true
     })
   : undefined;
 const services = createServices(
@@ -104,11 +105,11 @@ const services = createServices(
         assertContentUnchangedSincePublicationOperation(content, operation);
         const mediaAssetIds = content.mediaAssetIds ?? [];
         if (mediaAssetIds.length === 0) {
-          throw new Error("Instagram publication cannot revalidate rights without configured media assets.");
+          throw new Error("Instagram publication cannot revalidate media provenance without configured media assets.");
         }
         const configuredAssets = await Promise.all(mediaAssetIds.map((id) => persistence.repositories.mediaAssets.findById(id)));
         if (configuredAssets.some((asset) => !asset)) {
-          throw new Error("Instagram publication cannot revalidate rights because a configured media asset is missing.");
+          throw new Error("Instagram publication cannot revalidate media provenance because a configured media asset is missing.");
         }
         const mediaAssets = configuredAssets as NonNullable<(typeof configuredAssets)[number]>[];
         const linkedProducts = await persistence.repositories.contentProducts.listByContent(content.id);
@@ -117,7 +118,7 @@ const services = createServices(
         if (!reservation || reservation.contentId !== content.id || reservation.state === "failed") throw new Error("Instagram publication reservation is missing or invalid; final publication is blocked.");
         const currentIntegrity = await createPublicationMediaIntegritySnapshot(mediaAssets, linkedProductIds, persistence.repositories.productMediaAssets);
         assertPublicationMediaIntegritySnapshot((reservation.snapshot as {mediaIntegrity?:unknown}).mediaIntegrity, currentIntegrity);
-        await assertProductMediaRightsForPublication(
+        await assertProductMediaProvenanceForPublication(
           mediaAssets,
           linkedProductIds,
           persistence.repositories.productMediaAssets,
