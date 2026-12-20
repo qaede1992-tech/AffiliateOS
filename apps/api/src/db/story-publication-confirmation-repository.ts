@@ -25,7 +25,7 @@ export class DrizzleStoryPublicationConfirmationRepository implements StoryPubli
       externalStoryId: input.externalStoryId ?? null
     }).onConflictDoUpdate({
       target: storyPublicationConfirmations.contentId,
-      set: input.externalStoryId ? { externalStoryId: input.externalStoryId } : {}
+      set: { externalStoryId: input.externalStoryId ?? storyPublicationConfirmations.externalStoryId }
     }).returning();
     if (!rows[0]) throw new Error("Story publication confirmation could not be persisted.");
     return toConfirmation(rows[0]);
