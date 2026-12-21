@@ -89,7 +89,7 @@ export function createServices(repositories: RepositorySet, transactionManager: 
   const productMediaUpload = productMediaStorageClient && repositories.productMediaAssets
     ? new ProductMediaUploadService(repositories.products, repositories.productMediaAssets, productMediaStorageClient, mediaUploadPolicy)
     : undefined;
-  const contentStory = new ContentStoryService(repositories.contents, repositories.products, repositories.affiliateOffers, repositories.contentProducts);
+  const contentStory = new ContentStoryService(repositories.contents, repositories.products, repositories.affiliateOffers, repositories.contentProducts, repositories.trackingLinks, repositories.mediaAssets);
   const storyPublicationConfirmation = new StoryPublicationConfirmationService(repositories.contents, repositories.storyPublicationConfirmations ?? new InMemoryStoryPublicationConfirmationRepository());
   const publicationJobs = new PublicationJobService(repositories.publicationJobs);
   const publisherRegistry = new SocialPublisherRegistry(socialPublishers);
