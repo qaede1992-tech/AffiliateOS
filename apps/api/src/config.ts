@@ -96,6 +96,28 @@ const environmentSchema = z.object({
       message: "SUPABASE_URL and SUPABASE_STORAGE_SERVICE_KEY must be configured together."
     });
   }
+  const productMediaStorageSettings = [
+    value.PRODUCT_MEDIA_STORAGE_PATH,
+    value.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY,
+    value.PRODUCT_MEDIA_PUBLIC_BASE_URL
+  ];
+  const productMediaStoragePartiallyConfigured = productMediaStorageSettings.some(Boolean)
+    && !productMediaStorageSettings.every(Boolean);
+  if (productMediaStoragePartiallyConfigured) {
+    for (const [setting, configured] of [
+      ["PRODUCT_MEDIA_STORAGE_PATH", value.PRODUCT_MEDIA_STORAGE_PATH],
+      ["PRODUCT_MEDIA_DELIVERY_SIGNING_KEY", value.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY],
+      ["PRODUCT_MEDIA_PUBLIC_BASE_URL", value.PRODUCT_MEDIA_PUBLIC_BASE_URL]
+    ] as const) {
+      if (!configured) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [setting],
+          message: "PRODUCT_MEDIA_STORAGE_PATH, PRODUCT_MEDIA_DELIVERY_SIGNING_KEY, and PRODUCT_MEDIA_PUBLIC_BASE_URL must be configured together."
+        });
+      }
+    }
+  }
 });
 
 export const environment = environmentSchema.parse(process.env);
