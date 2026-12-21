@@ -155,7 +155,7 @@ test("blocks unregistered external URLs on product-linked promotional content", 
   const fixture = await setup("verified", unregisteredUrl);
   await assert.rejects(
     fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
-    /\/publication is blocked\//
+    /publication is blocked/
   );
   assert.equal(fixture.getProviderCalls(), 0);
 });
