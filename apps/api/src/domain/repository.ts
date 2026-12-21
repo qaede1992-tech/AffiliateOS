@@ -240,6 +240,7 @@ export interface PublicShopCatalogRepository {
   listPage(input: { query: string; page: number; pageSize: number }): Promise<PublicShopCatalogPage>;
 }
 export interface RepositorySet {
+  storyPublicationConfirmations?: import("./story-publication-confirmation.js").StoryPublicationConfirmationRepository;
   publicShopCatalog?: PublicShopCatalogRepository;
   shopeeAffiliateLinkIntakes?: ShopeeAffiliateLinkIntakeRepository; productMediaCandidates?: ProductMediaCandidateRepository; productMediaDiscoveryAttempts?: ProductMediaDiscoveryAttemptRepository; productMediaProviderCooldowns?: ProductMediaProviderCooldownRepository;
   affiliates: Repository<Affiliate>; offers: Repository<Offer>; conversions: ConversionRepository; commissions: CommissionRepository;
