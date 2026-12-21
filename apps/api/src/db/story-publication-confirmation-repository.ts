@@ -25,7 +25,12 @@ export class DrizzleStoryPublicationConfirmationRepository implements StoryPubli
       externalStoryId: input.externalStoryId ?? null
     }).onConflictDoUpdate({
       target: storyPublicationConfirmations.contentId,
-      set: { externalStoryId: input.externalStoryId ?? storyPublicationConfirmations.externalStoryId }
+      // Keep the original confirmation timestamp on retries. When no external ID
+      // is supplied, perform a harmless self-assignment instead of passing a
+      // Drizzle column object as an update value.
+      set: input.externalStoryId
+        ? { externalStoryId: input.externalStoryId }
+        : { contentId: input.contentId }
     }).returning();
     if (!rows[0]) throw new Error("Story publication confirmation could not be persisted.");
     return toConfirmation(rows[0]);
