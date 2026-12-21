@@ -221,7 +221,7 @@ test("Instagram keeps published status pending when recent media matches are amb
   });
   assert.deepEqual(result, { status: "processing" });
 });
-test("Instagram recovers a published Story ID from the dedicated Stories edge", async () => {
+test("Instagram Login keeps a published Story pending without calling the unsupported Stories read edge", async () => {
   const requestedPaths: string[] = [];
   const client = new InstagramGraphPublishingClient({
     accessTokenResolver: async () => "secret-token",
@@ -233,17 +233,6 @@ test("Instagram recovers a published Story ID from the dedicated Stories edge", 
       }
       if (url.pathname.endsWith("/container-story-published")) {
         return new Response(JSON.stringify({ id: "container-story-published", status_code: "PUBLISHED" }), { status: 200 });
-      }
-      if (url.pathname.endsWith("/canonical-ig-id/stories")) {
-        assert.match(url.searchParams.get("fields") ?? "", /media_product_type/);
-        return new Response(JSON.stringify({
-          data: [{
-            id: "actual-story-42",
-            media_type: "IMAGE",
-            media_product_type: "STORY",
-            timestamp: "2026-09-26T00:02:00+0000"
-          }]
-        }), { status: 200 });
       }
       throw new Error(`Unexpected Instagram request: ${url.pathname}`);
     }
@@ -264,8 +253,9 @@ test("Instagram recovers a published Story ID from the dedicated Stories edge", 
       updatedAt: "2026-09-26T00:00:00.000Z"
     }
   });
-  assert.deepEqual(result, { status: "published", externalPostId: "actual-story-42" });
-  assert.ok(requestedPaths.includes("/canonical-ig-id/stories"));
+  assert.deepEqual(result, { status: "processing" });
+  assert.ok(requestedPaths.includes("/canonical-ig-id"));
+  assert.equal(requestedPaths.includes("/canonical-ig-id/stories"), false);
   assert.equal(requestedPaths.includes("/canonical-ig-id/media"), false);
 });
 
