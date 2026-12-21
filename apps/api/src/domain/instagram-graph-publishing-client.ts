@@ -102,6 +102,11 @@ export class InstagramGraphPublishingClient implements InstagramContentPublisher
     const isStory = input.content.contentType === "story";
     const expectedCaption = input.content.caption ?? input.content.title ?? "";
     if (!isStory && !expectedCaption) return undefined;
+    // This provider is configured for Instagram Login (graph.instagram.com).
+    // Meta's Stories read edge is documented on the Facebook Graph API path,
+    // not as a supported Instagram Login edge. Do not issue an unsupported
+    // request or infer a published media ID when a media_publish response is lost.
+    if (isStory && new URL(this.graphBaseUrl).hostname === "graph.instagram.com") return undefined;
     const createdAt = Date.parse(input.operation.createdAt);
     if (!Number.isFinite(createdAt)) return undefined;
     const asset = input.mediaAssets.find((candidate) => candidate.kind === "image" || candidate.kind === "video");
