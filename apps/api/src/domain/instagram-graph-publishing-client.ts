@@ -7,7 +7,7 @@ import type { InstagramContentPublisherClient } from "./instagram-content-publis
 type InstagramMediaResponse = { id?: string; access_token?: string; error?: { message?: string; type?: string; code?: number } };
 type InstagramPublishResponse = { id?: string; error?: { message?: string; type?: string; code?: number } };
 type InstagramContainerStatusResponse = { id?: string; status_code?: string; status?: string; error?: { message?: string; type?: string; code?: number } };
-type InstagramAccountMediaResponse = { data?: Array<{ id?: string; caption?: string; timestamp?: string; media_type?: string }> };
+type InstagramAccountMediaResponse = { data?: Array<{ id?: string; caption?: string; timestamp?: string; media_type?: string; media_product_type?: string }> };
 type InstagramProfileResponse = { user_id?: string | number; username?: string; error?: { message?: string; type?: string; code?: number } };
 
 export type InstagramGraphPublishingClientConfiguration = {
@@ -40,11 +40,24 @@ export class InstagramGraphPublishingClient implements InstagramContentPublisher
     const accountId = await this.resolveTokenAccountId(accessToken);
 
     const isVideo = asset.kind === "video";
+    const isStory = input.content.contentType === "story";
+    const caption = input.content.caption ?? input.content.title ?? "";
+    const mediaParameters = new URLSearchParams({ access_token: accessToken });
+    if (isStory) {
+      mediaParameters.set("media_type", "STORIES");
+      mediaParameters.set(isVideo ? "video_url" : "image_url", mediaUrl);
+    } else {
+      if (isVideo) {
+        mediaParameters.set("media_type", "REELS");
+        mediaParameters.set("video_url", mediaUrl);
+      } else {
+        mediaParameters.set("image_url", mediaUrl);
+      }
+      mediaParameters.set("caption", caption);
+    }
     const container = await this.request<InstagramMediaResponse>(`/${encodeURIComponent(accountId)}/media`, accessToken, {
       method: "POST",
-      body: new URLSearchParams(isVideo
-        ? { media_type: "REELS", video_url: mediaUrl, caption: input.content.caption ?? input.content.title ?? "", access_token: accessToken }
-        : { image_url: mediaUrl, caption: input.content.caption ?? input.content.title ?? "", access_token: accessToken })
+      body: mediaParameters
     });
     if (!container.id) throw new Error(container.error?.message ?? "Instagram did not return a media container id.");
 
@@ -86,20 +99,46 @@ export class InstagramGraphPublishingClient implements InstagramContentPublisher
   }
 
   private async reconcilePublishedMediaId(input: { content: Content; account: SocialAccount; mediaAssets: MediaAsset[]; operation: PublicationOperation }, accessToken: string, accountId: string): Promise<string | undefined> {
+    const isStory = input.content.contentType === "story";
     const expectedCaption = input.content.caption ?? input.content.title ?? "";
-    if (!expectedCaption) return undefined;
+    if (!isStory && !expectedCaption) return undefined;
+    // This provider is configured for Instagram Login (graph.instagram.com).
+    // Meta's Stories read edge is documented on the Facebook Graph API path,
+    // not as a supported Instagram Login edge. Do not issue an unsupported
+    // request or infer a published media ID when a media_publish response is lost.
+    if (isStory && new URL(this.graphBaseUrl).hostname === "graph.instagram.com") return undefined;
     const createdAt = Date.parse(input.operation.createdAt);
     if (!Number.isFinite(createdAt)) return undefined;
-    const path = `/${encodeURIComponent(accountId)}/media`;
-    const query = new URLSearchParams({ fields: "id,caption,timestamp,media_type", limit: "50" });
-    const response = await this.request<InstagramAccountMediaResponse>(`${path}?${query.toString()}`, accessToken, { method: "GET", body: undefined });
+    const asset = input.mediaAssets.find((candidate) => candidate.kind === "image" || candidate.kind === "video");
+    if (!asset) return undefined;
+
+    // Instagram Stories are excluded from the account's regular /media listing.
+    // Query the dedicated /stories edge and identify them by media_product_type;
+    // Story media_type itself is IMAGE or VIDEO, not STORIES.
+    const path = isStory
+      ? `/${encodeURIComponent(accountId)}/stories`
+      : `/${encodeURIComponent(accountId)}/media`;
+    const query = new URLSearchParams({ fields: "id,caption,timestamp,media_type,media_product_type", limit: "50" });
+    let response: InstagramAccountMediaResponse;
+    try {
+      response = await this.request<InstagramAccountMediaResponse>(`${path}?${query.toString()}`, accessToken, { method: "GET", body: undefined });
+    } catch {
+      // Some account/login configurations may not expose the Stories read edge.
+      // Keep the operation pending rather than guessing an external media ID.
+      return undefined;
+    }
+
     const matches = (response.data ?? []).filter((media) => {
-      if (!media.id || media.caption !== expectedCaption || !media.timestamp) return false;
+      if (!media.id || !media.timestamp) return false;
       const publishedAt = Date.parse(media.timestamp);
-      if (!Number.isFinite(publishedAt) || publishedAt < createdAt - 120_000) return false;
-      const asset = input.mediaAssets.find((candidate) => candidate.kind === "image" || candidate.kind === "video");
-      if (asset?.kind === "video" && media.media_type !== "VIDEO" && media.media_type !== "REELS") return false;
-      if (asset?.kind === "image" && media.media_type !== "IMAGE" && media.media_type !== "CAROUSEL_ALBUM") return false;
+      if (!Number.isFinite(publishedAt) || publishedAt < createdAt - 120_000 || publishedAt > createdAt + 24 * 60 * 60 * 1000) return false;
+      if (isStory) {
+        if (media.media_product_type !== "STORY") return false;
+        return asset.kind === "video" ? media.media_type === "VIDEO" : media.media_type === "IMAGE";
+      }
+      if (media.caption !== expectedCaption) return false;
+      if (asset.kind === "video" && media.media_type !== "VIDEO" && media.media_type !== "REELS") return false;
+      if (asset.kind === "image" && media.media_type !== "IMAGE" && media.media_type !== "CAROUSEL_ALBUM") return false;
       return true;
     });
     return matches.length === 1 ? matches[0]?.id : undefined;

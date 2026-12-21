@@ -673,6 +673,20 @@
       "when": 1797379200000,
       "tag": "0099_reconcile_product_media_runtime_acl",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1797465600000,
+      "tag": "0100_instagram_story_manual_confirmations",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1797465600001,
+      "tag": "0101_story_publication_confirmations_runtime_rls",
+      "breakpoints": true
     }
   ]
 }
