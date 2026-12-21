@@ -10,6 +10,7 @@ import { DrizzleProductMediaAssetRepository } from "./product-media-asset-reposi
 import { DrizzleProductMediaCandidateRepository } from "./product-media-candidate-repository.js";
 import { DrizzleProductMediaDiscoveryAttemptRepository } from "./product-media-discovery-attempt-repository.js";
 import { DrizzleProductMediaProviderCooldownRepository } from "./product-media-provider-cooldown-repository.js";
+import { DrizzleStoryPublicationConfirmationRepository } from "./story-publication-confirmation-repository.js";
 import type { ShopeeAffiliateLinkIntake, ShopeeAffiliateLinkIntakeRepository } from "../domain/shopee-affiliate-link-intake.js";
 import type { AffiliateAccountRepository, AffiliateOfferRepository, CampaignOfferRepository, ClickRepository, CommissionRepository, ContentProductRepository, ConversionRepository, MarketplaceConnectionRepository, ProductCatalogRepository, PublicationJobRepository, Repository, RepositorySet, SocialAccountRepository, TrackingLinkRepository, TransactionManager, PublicShopCatalogRepository } from "../domain/repository.js";
 
@@ -291,6 +292,7 @@ const createRepositories = (db: DatabaseExecutor): RepositorySet => ({
   productMediaCandidates: new DrizzleProductMediaCandidateRepository(db),
   productMediaDiscoveryAttempts: new DrizzleProductMediaDiscoveryAttemptRepository(db),
   productMediaProviderCooldowns: new DrizzleProductMediaProviderCooldownRepository(db),
+  storyPublicationConfirmations: new DrizzleStoryPublicationConfirmationRepository(db),
   affiliates: new DrizzleRepository(db, affiliates, toAffiliate, (entity: Affiliate) => ({ id: entity.id, name: entity.name, email: entity.email, status: entity.status, createdAt: entity.createdAt })),
   offers: new DrizzleRepository(db, offers, toOffer, (entity: Offer) => ({ id: entity.id, name: entity.name, status: entity.status, commissionRateBps: entity.commissionRateBps, createdAt: entity.createdAt })),
   conversions: new DrizzleConversionRepository(db),
