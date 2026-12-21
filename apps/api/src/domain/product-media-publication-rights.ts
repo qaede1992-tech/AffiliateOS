@@ -153,8 +153,8 @@ export async function assertProductMediaProvenanceForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasVerifiedProductIdentity(matches[0]!)) {
-      throw new Error("Product media provenance is missing or ambiguous, or product identity is not verified; publication is blocked.");
+    if (matches.length !== 1 || !hasVerifiedProductIdentity(matches[0]!) || !hasCurrentVerifiedRights(matches[0]!)) {
+      throw new Error("Product media provenance, verified product identity, or current media-use authorization is missing or invalid; publication is blocked.");
     }
   }
 
@@ -164,8 +164,8 @@ export async function assertProductMediaProvenanceForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasVerifiedProductIdentity(matches[0]!)) {
-      throw new Error("Product media provenance is missing or ambiguous, or product identity is not verified; publication is blocked.");
+    if (matches.length !== 1 || !hasVerifiedProductIdentity(matches[0]!) || !hasCurrentVerifiedRights(matches[0]!)) {
+      throw new Error("Product media provenance, verified product identity, or current media-use authorization is missing or invalid; publication is blocked.");
     }
   }
 }
