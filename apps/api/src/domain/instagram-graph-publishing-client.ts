@@ -102,23 +102,18 @@ export class InstagramGraphPublishingClient implements InstagramContentPublisher
     const isStory = input.content.contentType === "story";
     const expectedCaption = input.content.caption ?? input.content.title ?? "";
     if (!isStory && !expectedCaption) return undefined;
-    // This provider is configured for Instagram Login (graph.instagram.com).
-    // Meta's Stories read edge is documented on the Facebook Graph API path,
-    // not as a supported Instagram Login edge. Do not issue an unsupported
-    // request or infer a published media ID when a media_publish response is lost.
-    if (isStory && new URL(this.graphBaseUrl).hostname === "graph.instagram.com") return undefined;
+    // A Story cannot be safely reconciled from a recent /stories listing:
+    // the listing does not tie an item to this publication container, so even
+    // a unique media-type/time match could belong to an unrelated Story.
+    // Keep the operation pending for explicit operator confirmation instead.
+    if (isStory) return undefined;
     const createdAt = Date.parse(input.operation.createdAt);
     if (!Number.isFinite(createdAt)) return undefined;
     const asset = input.mediaAssets.find((candidate) => candidate.kind === "image" || candidate.kind === "video");
     if (!asset) return undefined;
 
-    // Instagram Stories are excluded from the account's regular /media listing.
-    // Query the dedicated /stories edge and identify them by media_product_type;
-    // Story media_type itself is IMAGE or VIDEO, not STORIES.
-    const path = isStory
-      ? `/${encodeURIComponent(accountId)}/stories`
-      : `/${encodeURIComponent(accountId)}/media`;
-    const query = new URLSearchParams({ fields: "id,caption,timestamp,media_type,media_product_type", limit: "50" });
+    const path = `/${encodeURIComponent(accountId)}/media`;
+    const query = new URLSearchParams({ fields: "id,caption,timestamp,media_type", limit: "50" });
     let response: InstagramAccountMediaResponse;
     try {
       response = await this.request<InstagramAccountMediaResponse>(`${path}?${query.toString()}`, accessToken, { method: "GET", body: undefined });
@@ -132,10 +127,6 @@ export class InstagramGraphPublishingClient implements InstagramContentPublisher
       if (!media.id || !media.timestamp) return false;
       const publishedAt = Date.parse(media.timestamp);
       if (!Number.isFinite(publishedAt) || publishedAt < createdAt - 120_000 || publishedAt > createdAt + 24 * 60 * 60 * 1000) return false;
-      if (isStory) {
-        if (media.media_product_type !== "STORY") return false;
-        return asset.kind === "video" ? media.media_type === "VIDEO" : media.media_type === "IMAGE";
-      }
       if (media.caption !== expectedCaption) return false;
       if (asset.kind === "video" && media.media_type !== "VIDEO" && media.media_type !== "REELS") return false;
       if (asset.kind === "image" && media.media_type !== "IMAGE" && media.media_type !== "CAROUSEL_ALBUM") return false;
