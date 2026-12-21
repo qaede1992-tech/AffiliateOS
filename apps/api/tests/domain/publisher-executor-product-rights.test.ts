@@ -117,22 +117,26 @@ async function setup(
   return { executor, execute, contentService, getProviderCalls: () => providerCalls, getProviderCheckCalls: () => providerCheckCalls };
 }
 
-test("publisher allows persisted product media regardless of rights status", async () => {
+test("publisher blocks persisted product media without current verified rights", async () => {
   for (const rightsStatus of ["unverified", "revoked"] as const) {
     const fixture = await setup(rightsStatus);
-    const result = await fixture.execute(new Date("2026-11-02T01:00:00.000Z"));
-    assert.equal(result.status, "published");
-    assert.equal(fixture.getProviderCalls(), 1);
+    await assert.rejects(
+      fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
+      /publication/i
+    );
+    assert.equal(fixture.getProviderCalls(), 0);
   }
 });
 
 
-test("allows registered product source URLs when rights are unverified", async () => {
+test("blocks registered product source URLs when rights are unverified", async () => {
   const productSourceUrl: MediaAsset = { ...media, source: "url", reference: "https://cdn.example.com/video.mp4" };
   const fixture = await setup("unverified", productSourceUrl);
-  const result = await fixture.execute(new Date("2026-11-02T01:00:00.000Z"));
-  assert.equal(result.status, "published");
-  assert.equal(fixture.getProviderCalls(), 1);
+  await assert.rejects(
+    fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
+    /publication/i
+  );
+  assert.equal(fixture.getProviderCalls(), 0);
 });
 
 test("keeps legacy external URL media publishable without changing the TikTok dispatch path", async () => {
@@ -173,16 +177,18 @@ test("blocks unregistered external URLs on product-linked promotional content", 
   assert.equal(fixture.getProviderCalls(), 0);
 });
 
-test("allows rights-unverified product media after provenance validation and before credential resolution", async () => {
+test("blocks rights-unverified product media before credential resolution", async () => {
   let credentialReads = 0;
   const resolver: SocialCredentialResolver = {
     async resolve() { credentialReads += 1; return { accessToken: "test-only" }; }
   };
   const fixture = await setup("unverified", media, resolver);
-  const result = await fixture.execute(new Date("2026-11-02T01:00:00.000Z"));
-  assert.equal(result.status, "published");
-  assert.equal(credentialReads, 1);
-  assert.equal(fixture.getProviderCalls(), 1);
+  await assert.rejects(
+    fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
+    /publication/i
+  );
+  assert.equal(credentialReads, 0);
+  assert.equal(fixture.getProviderCalls(), 0);
 });
 
 
@@ -227,7 +233,7 @@ test("resolves credentials and checks the provider after valid reconciliation me
 });
 
 
-test("allows the explicit Shopee public-listing exception for Instagram dispatch without changing rightsStatus", async () => {
+test("blocks Shopee public-listing media without current rights even when the legacy opt-in is enabled", async () => {
   const unverifiedImage = {
     ...productMedia("unverified"),
     kind: "image" as const,
@@ -256,8 +262,10 @@ test("allows the explicit Shopee public-listing exception for Instagram dispatch
     heightPx: 1024
   };
   const fixture = await setup("unverified", imageMedia, undefined, "instagram", unverifiedImage, true);
-  const result = await fixture.execute(new Date("2026-11-02T01:00:00.000Z"));
-  assert.equal(result.status, "published");
-  assert.equal(fixture.getProviderCalls(), 1);
+  await assert.rejects(
+    fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
+    /publication/i
+  );
+  assert.equal(fixture.getProviderCalls(), 0);
   assert.equal(unverifiedImage.rightsStatus, "unverified");
 });
