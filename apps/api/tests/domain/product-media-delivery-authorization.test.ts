@@ -91,7 +91,7 @@ describe("reservation-bound product media delivery authorization", () => {
     }), /not authorized/);
   });
 
-  it("allows delivery when rights metadata is unverified because publication policy is provenance and identity based", async () => {
+  it("rejects delivery when usage rights are unverified or revoked", async () => {
     for (const rightsStatus of ["unverified", "revoked"] as const) {
       const row = {
         ...asset(),
@@ -101,11 +101,12 @@ describe("reservation-bound product media delivery authorization", () => {
         rightsVerifiedAt: null
       };
       const deps = dependencies(row);
-      const result = await authorizeProductMediaDelivery({
+      let readAttempted = false;
+      await assert.rejects(() => authorizeProductMediaDelivery({
         token: token(), tokenConfig: config, ...deps, maximumBytes: 1024,
-        readLocal: async () => bytes
-      });
-      assert.deepEqual(result.bytes, bytes);
+        readLocal: async () => { readAttempted = true; return bytes; }
+      }), /not authorized/);
+      assert.equal(readAttempted, false);
     }
   });
 
