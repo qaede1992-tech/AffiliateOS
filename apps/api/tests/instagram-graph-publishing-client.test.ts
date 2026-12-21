@@ -221,3 +221,65 @@ test("Instagram keeps published status pending when recent media matches are amb
   });
   assert.deepEqual(result, { status: "processing" });
 });
+test("Instagram Story creates a STORIES container without caption or unsupported Link Sticker parameters", async () => {
+  let mediaBody = "";
+  const client = new InstagramGraphPublishingClient({
+    accessTokenResolver: async () => "secret-token",
+    fetchImpl: async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/me")) return new Response(JSON.stringify({ user_id: "canonical-ig-id" }), { status: 200 });
+      if (url.pathname.endsWith("/media")) {
+        mediaBody = String(init?.body ?? "");
+        return new Response(JSON.stringify({ id: "story-container-1" }), { status: 200 });
+      }
+      throw new Error("Unexpected Instagram request");
+    }
+  });
+  const storyContent = { ...content, contentType: "story" };
+  const result = await client.publish({
+    content: storyContent,
+    account,
+    mediaAssets: [asset],
+    idempotencyKey: "idem-story"
+  });
+
+  assert.deepEqual(result, { status: "accepted", providerOperationId: "story-container-1" });
+  const parameters = new URLSearchParams(mediaBody);
+  assert.equal(parameters.get("media_type"), "STORIES");
+  assert.equal(parameters.get("image_url"), asset.reference);
+  assert.equal(parameters.has("caption"), false);
+  assert.equal(parameters.has("link_sticker"), false);
+  assert.equal(parameters.has("sticker_url"), false);
+});
+
+
+test("Instagram video Story creates a STORIES video container without Reel caption or Link Sticker fields", async () => {
+  let mediaBody = "";
+  const videoAsset = { ...asset, kind: "video" as const, mimeType: "video/mp4", reference: "https://media.example.test/story.mp4" };
+  const client = new InstagramGraphPublishingClient({
+    accessTokenResolver: async () => "secret-token",
+    fetchImpl: async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/me")) return new Response(JSON.stringify({ user_id: "canonical-ig-id" }), { status: 200 });
+      if (url.pathname.endsWith("/media")) {
+        mediaBody = String(init?.body ?? "");
+        return new Response(JSON.stringify({ id: "story-video-container" }), { status: 200 });
+      }
+      throw new Error("Unexpected Instagram request");
+    }
+  });
+
+  const result = await client.publish({
+    content: { ...content, contentType: "story", caption: "This caption must not be sent" },
+    account,
+    mediaAssets: [videoAsset],
+    idempotencyKey: "idem-story-video"
+  });
+  const parameters = new URLSearchParams(mediaBody);
+  assert.deepEqual(result, { status: "accepted", providerOperationId: "story-video-container" });
+  assert.equal(parameters.get("media_type"), "STORIES");
+  assert.equal(parameters.get("video_url"), videoAsset.reference);
+  assert.equal(parameters.has("caption"), false);
+  assert.equal(parameters.has("link_sticker"), false);
+  assert.equal(parameters.has("sticker_url"), false);
+});
