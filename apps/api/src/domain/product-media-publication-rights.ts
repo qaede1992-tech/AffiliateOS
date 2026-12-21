@@ -129,13 +129,14 @@ export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
 /**
  * Re-checks product-linked media immediately before provider dispatch.
  * Product-linked content must use persisted product-media rows and a current
- * product-identity review. Current evidenced media-use rights are mandatory for publication;
- * Shopee public-page discovery does not bypass the current media-use rights gate.
+ * product-identity review and current, evidenced media-use rights. Shopee
+ * public-page discovery never bypasses the media-use rights gate.
  */
 export async function assertProductMediaRightsForPublication(
   mediaAssets: MediaAsset[],
   linkedProductIds: string[],
   repository?: ProductMediaAssetRepository,
+  // Retained as a compatibility parameter; this legacy opt-in no longer bypasses rights.
   _policy: { allowShopeePublicPageMediaWithUnverifiedRights?: boolean } = {}
 ): Promise<void> {
   const linkedIds = new Set(linkedProductIds);
@@ -312,5 +313,5 @@ export function assertPublicationMediaIntegritySnapshot(expected: unknown,curren
 }
 
 
-/** Preferred name: publication validates provenance and product identity, not rights status. */
+/** Preferred name: publication validates provenance, product identity, and current usage rights. */
 export const assertProductMediaProvenanceForPublication = assertProductMediaRightsForPublication;
