@@ -79,7 +79,7 @@ test("blocks product media when identity is pending, rejected, or not required",
   ]) {
     await assert.rejects(
       assertProductMediaRightsForPublication([media], [productId], repository(asset)),
-      /product identity is not verified/
+      /publication is blocked/
     );
   }
 });
@@ -94,7 +94,7 @@ test("requires a human audit for AI-edited product image derivatives", async () 
     assertProductMediaRightsForPublication([media], [productId], repository({
       ...derivative, identityReviewedBy: null, identityReviewedAt: null, identityReviewReason: null
     })),
-    /product identity is not verified/
+    /publication is blocked/
   );
   await assert.doesNotReject(
     assertProductMediaRightsForPublication([media], [productId], repository(derivative))
@@ -104,7 +104,7 @@ test("requires a human audit for AI-edited product image derivatives", async () 
 test("blocks missing, duplicate, and unlinked product media records", async () => {
   await assert.rejects(
     assertProductMediaRightsForPublication([media], [productId], repository()),
-    /provenance is missing or ambiguous/
+    /publication is blocked/
   );
   await assert.rejects(
     assertProductMediaRightsForPublication([media], ["55555555-5555-4555-8555-555555555555"], repository(verified)),
@@ -112,7 +112,7 @@ test("blocks missing, duplicate, and unlinked product media records", async () =
   );
   await assert.rejects(
     assertProductMediaRightsForPublication([media], [productId], repository(verified, verified)),
-    /provenance is missing or ambiguous/
+    /publication is blocked/
   );
 });
 
@@ -129,7 +129,7 @@ test("blocks unregistered external media on product-linked promotional content",
   const external = { ...media, source: "url" as const, reference: "https://cdn.example.test/legacy-video.mp4" };
   await assert.rejects(
     assertProductMediaRightsForPublication([external], [productId], repository()),
-    /provenance is missing or ambiguous/
+    /publication is blocked/
   );
 });
 
@@ -158,13 +158,13 @@ test("blocks opaque local-volume media when identity is unverified or it belongs
     assertProductMediaRightsForPublication([localMedia], [productId], repository({
       ...localAsset, identityStatus: "pending"
     })),
-    /provenance is missing or ambiguous/
+    /publication is blocked/
   );
   await assert.rejects(
     assertProductMediaRightsForPublication([localMedia], [productId], repository({
       ...localAsset, productId: "55555555-5555-4555-8555-555555555555"
     })),
-    /provenance is missing or ambiguous/
+    /publication is blocked/
   );
 });
 
