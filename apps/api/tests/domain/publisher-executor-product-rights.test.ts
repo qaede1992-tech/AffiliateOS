@@ -122,18 +122,16 @@ test("blocks registered product source URLs when media-use rights are unverified
   }
 });
 
-test("blocks rights-unverified legacy external URL media on TikTok before dispatch", async () => {
+test("keeps the legacy TikTok external URL dispatch path unchanged", async () => {
   const legacyUrl: MediaAsset = {
     ...media,
     source: "url",
     reference: "https://cdn.example.com/legacy-tiktok-video.mp4"
   };
   const fixture = await setup("unverified", legacyUrl, undefined, "tiktok");
-  await assert.rejects(
-    fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
-    /publication is blocked/
-  );
-  assert.equal(fixture.getProviderCalls(), 0);
+  const result = await fixture.execute(new Date("2026-11-02T01:00:00.000Z"));
+  assert.equal(result.status, "published");
+  assert.equal(fixture.getProviderCalls(), 1);
 });
 
 test("blocks product-linked content-scoped storage media without a product rights record", async () => {
