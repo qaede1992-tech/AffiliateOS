@@ -98,36 +98,42 @@ async function setup(rightsStatus: ProductMediaAsset["rightsStatus"], configured
   return { executor, execute, contentService, getProviderCalls: () => providerCalls, getProviderCheckCalls: () => providerCheckCalls };
 }
 
-test("publisher permits unverified and revoked rights metadata when product identity is verified", async () => {
+test("publisher blocks unverified and revoked rights metadata even when product identity is verified", async () => {
   for (const rightsStatus of ["unverified", "revoked"] as const) {
     const fixture = await setup(rightsStatus);
-    const result = await fixture.execute(new Date("2026-11-02T01:00:00.000Z"));
-    assert.equal(result.status, "published");
-    assert.equal(fixture.getProviderCalls(), 1);
+    await assert.rejects(
+      fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
+      /publication is blocked/
+    );
+    assert.equal(fixture.getProviderCalls(), 0);
   }
 });
 
 
-test("permits registered product source URLs when product identity is verified regardless of rights status", async () => {
+test("blocks registered product source URLs when media-use rights are unverified or revoked", async () => {
   const productSourceUrl: MediaAsset = { ...media, source: "url", reference: "https://cdn.example.com/video.mp4" };
   for (const rightsStatus of ["unverified", "revoked"] as const) {
     const fixture = await setup(rightsStatus, productSourceUrl);
-    const result = await fixture.execute(new Date("2026-11-02T01:00:00.000Z"));
-    assert.equal(result.status, "published");
-    assert.equal(fixture.getProviderCalls(), 1);
+    await assert.rejects(
+      fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
+      /publication is blocked/
+    );
+    assert.equal(fixture.getProviderCalls(), 0);
   }
 });
 
-test("keeps legacy external URL media publishable without changing the TikTok dispatch path", async () => {
+test("blocks rights-unverified legacy external URL media on TikTok before dispatch", async () => {
   const legacyUrl: MediaAsset = {
     ...media,
     source: "url",
     reference: "https://cdn.example.com/legacy-tiktok-video.mp4"
   };
   const fixture = await setup("unverified", legacyUrl, undefined, "tiktok");
-  const result = await fixture.execute(new Date("2026-11-02T01:00:00.000Z"));
-  assert.equal(result.status, "published");
-  assert.equal(fixture.getProviderCalls(), 1);
+  await assert.rejects(
+    fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
+    /publication is blocked/
+  );
+  assert.equal(fixture.getProviderCalls(), 0);
 });
 
 test("blocks product-linked content-scoped storage media without a product rights record", async () => {
@@ -151,21 +157,23 @@ test("blocks unregistered external URLs on product-linked promotional content", 
   const fixture = await setup("verified", unregisteredUrl);
   await assert.rejects(
     fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
-    /provenance is missing or ambiguous/
+    /\/publication is blocked\//
   );
   assert.equal(fixture.getProviderCalls(), 0);
 });
 
-test("allows rights-unverified product media before resolving social credentials", async () => {
+test("blocks rights-unverified product media before resolving social credentials", async () => {
   let credentialReads = 0;
   const resolver: SocialCredentialResolver = {
     async resolve() { credentialReads += 1; return { accessToken: "test-only" }; }
   };
   const fixture = await setup("unverified", media, resolver);
-  const result = await fixture.execute(new Date("2026-11-02T01:00:00.000Z"));
-  assert.equal(result.status, "published");
-  assert.equal(credentialReads, 1);
-  assert.equal(fixture.getProviderCalls(), 1);
+  await assert.rejects(
+    fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
+    /publication is blocked/
+  );
+  assert.equal(credentialReads, 0);
+  assert.equal(fixture.getProviderCalls(), 0);
 });
 
 const reconciliationOperation = {
