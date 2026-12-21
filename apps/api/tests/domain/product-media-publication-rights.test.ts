@@ -45,7 +45,7 @@ const repository = (...assets: ProductMediaAsset[]): ProductMediaAssetRepository
   async save(asset) { return asset; }
 });
 
-test("allows product-scoped media only when the exact stored object has verified product identity", async () => {
+test("allows product-scoped media only when the exact stored object has verified identity and current usage rights", async () => {
   await assert.doesNotReject(assertProductMediaRightsForPublication([media], [productId], repository(verified)));
 });
 
@@ -56,7 +56,7 @@ test("blocks product media when the provenance repository is unavailable", async
   );
 });
 
-test("allows unverified or revoked rights metadata when product identity is independently verified", async () => {
+test("blocks missing, revoked, malformed, or unsupported usage-rights evidence", async () => {
   for (const asset of [
     { ...verified, rightsStatus: "unverified" as const, rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null },
     { ...verified, rightsStatus: "revoked" as const, rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null },
@@ -64,8 +64,9 @@ test("allows unverified or revoked rights metadata when product identity is inde
     { ...verified, sourcePublisher: "   " },
     { ...verified, rightsVerifiedAt: "not-a-date" }
   ]) {
-    await assert.doesNotReject(
-      assertProductMediaRightsForPublication([media], [productId], repository(asset))
+    await assert.rejects(
+      assertProductMediaRightsForPublication([media], [productId], repository(asset)),
+      /media-use authorization is missing or invalid/
     );
   }
 });
@@ -115,11 +116,12 @@ test("blocks missing, duplicate, and unlinked product media records", async () =
   );
 });
 
-test("allows registered external product media when rights are unverified but identity is verified", async () => {
+test("blocks registered external product media when usage rights are unverified", async () => {
   const external = { ...media, source: "url" as const, reference: verified.sourceUrl };
   const unverified = { ...verified, rightsStatus: "unverified" as const, rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null };
-  await assert.doesNotReject(
-    assertProductMediaRightsForPublication([external], [productId], repository(unverified))
+  await assert.rejects(
+    assertProductMediaRightsForPublication([external], [productId], repository(unverified)),
+    /media-use authorization is missing or invalid/
   );
 });
 
