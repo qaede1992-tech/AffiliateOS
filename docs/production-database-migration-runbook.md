@@ -1,5 +1,27 @@
 # Production database migration runbook
 
+> **Current production gate — 2026-12-15 (read-only verification).** The Production Drizzle ledger ends at migration `0087_product_media_discovery_cooldown`. Migrations `0088`–`0098` are not recorded in Production. The exact pending suffix in the reviewed release journal is:
+> 1. `0088_affiliate_offers_verification_cursor_index` — adds the affiliate-offer verification cursor index.
+> 2. `0089_enable_drizzle_migration_ledger_rls` — enables RLS on the private Drizzle ledger.
+> 3. `0090_publication_dispatch_reservations` — creates durable publication dispatch reservations.
+> 4. `0091_product_media_video_candidates` — adds image/video candidate shape and index.
+> 5. `0092_product_media_import_provenance` — adds Shopee CSV import provenance to persisted media.
+> 6. `0093_product_media_storage_backend` — records Supabase/local-volume storage backend.
+> 7. `0094_product_media_deletion_lifecycle` — adds tombstone lifecycle and append-only deletion audits.
+> 8. `0095_product_media_deletion_reference_guards` — adds database guards for deleted media references.
+> 9. `0096_product_media_identity_snapshot` — adds immutable product-identity review snapshots.
+> 10. `0097_product_media_candidate_source_metadata` — adds source metadata for candidate review.
+> 11. `0098_product_media_provider_cooldowns` — adds persistent provider-wide cooldowns.
+>
+> **Dependency/order gate.** Keep this suffix in journal order. In particular, `0095` creates indexes/triggers that reference `publication_dispatch_reservations`, which is created by `0090`; applying `0095` before `0090` will fail. Migrations `0094`–`0098` also depend on the existing product-media tables introduced by earlier migrations.
+>
+> **Production migration credential gate.** The Production Blitz API environment currently has `DATABASE_URL` but does not have `MIGRATION_DATABASE_URL`. The Staging API Mainline app does have a setting with that name, but that does not authorize or configure Production. The official `apps/api/scripts/run-migrations.mjs` refuses to run without `MIGRATION_DATABASE_URL`; it checks that the connected migration role is a superuser or has owner privileges on `drizzle.__drizzle_migrations`. Migration `0089` enables RLS on that ledger. Do not substitute the application `DATABASE_URL` or `affiliateos_runtime` role. Production's migration credential must be provisioned through the approved secret store and independently verified before any migration run. Never copy its value into chat, a PR, or logs.
+>
+> **Deployment ordering gate.** Production API and Web currently auto-deploy from `main`. Therefore, merging PR #1108 before the database suffix is applied and verified can deploy code against a schema that is not ready. Keep PR #1108 Draft. The safe order is: fresh backup + checksum + isolated restore; provision and verify the dedicated migration credential; run the official migrator against the exact reviewed commit for the complete pending suffix; verify ledger/schema and authenticated API readiness; only then merge/deploy the application code. If any preflight or postflight fails, stop and do not merge.
+>
+> **No production changes in this audit.** The checks above were read-only. No Production migration, DDL, merge, deployment, content publication, or TikTok change was performed.
+
+
 > **Audit update — 2026-10-26 (post-0061 execution).** Production now has 56 Drizzle ledger rows. The latest rows are 0059 (timestamp `1794050405000`, hash `d4968082…`), 0060 (`1794050405001`, hash `487d6290…`), and 0061 (`1794050405002`, hash `b3fe7b95…`). Read-only postflight confirmed the required composite primary keys `campaign_offers(campaign_id, affiliate_offer_id)` and `content_products(content_id, product_id)`, the read-only postflight query found no missing expected table, index, column, or primary-key names (the full verifier was not run directly against production), zero duplicate key groups, 18 `campaign_offers` rows, and 0 `content_products` rows. Supabase migration metadata records `composite_primary_keys_link_tables_0061`.
 >
 > **Process deviation — do not use as precedent.** The 0061 SQL was applied through the Supabase migration action, and its corresponding Drizzle ledger row was inserted in the same submitted SQL batch. This did not use the repository's official Drizzle migrator, and a fresh manual PostgreSQL dump was not created and restored to an isolated database beforehand. That deviated from the safeguards below. The database change altered link-table constraints, the Drizzle ledger, and Supabase migration metadata; no business rows were changed. Preflight showed no duplicate or NULL key values, and postflight found no missing expected schema objects. Nevertheless, this is not a fully compliant production-migration procedure. Before any further production DDL, require a fresh manual dump, checksum and isolated-restore verification, and use the reviewed production migration workflow with explicit operator approval. Do not manually insert Drizzle ledger rows again.

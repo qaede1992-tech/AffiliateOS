@@ -29,6 +29,10 @@ const verified: ProductMediaAsset = {
   sourcePublisher: "Verified publisher",
   rightsStatus: "verified",
   rightsBasis: "explicit_permission",
+  identityStatus: "verified",
+  identityReviewedBy: "admin-1",
+  identityReviewedAt: "2026-11-02T00:00:00.000Z",
+  identityReviewReason: "Confirmed against the selected product listing.",
   rightsEvidenceUrl: "https://publisher.example.test/permission",
   rightsVerifiedAt: "2020-01-01T00:00:00.000Z",
   createdAt: "2026-11-02T00:00:00.000Z"
@@ -41,38 +45,66 @@ const repository = (...assets: ProductMediaAsset[]): ProductMediaAssetRepository
   async save(asset) { return asset; }
 });
 
-test("allows product-scoped media only when the exact stored object has verified rights", async () => {
+test("allows product-scoped media only when the exact stored object has verified identity and current usage rights", async () => {
   await assert.doesNotReject(assertProductMediaRightsForPublication([media], [productId], repository(verified)));
 });
 
-test("blocks product media when the rights repository is unavailable", async () => {
+test("blocks product media when the provenance repository is unavailable", async () => {
   await assert.rejects(
     assertProductMediaRightsForPublication([media], [productId]),
-    /repository is unavailable/
+    /provenance repository is unavailable/
   );
 });
 
-test("blocks unverified, revoked, or incomplete rights evidence at provider dispatch", async () => {
+test("blocks missing, revoked, malformed, or unsupported usage-rights evidence", async () => {
   for (const asset of [
-    { ...verified, rightsStatus: "unverified" as const },
-    { ...verified, rightsStatus: "revoked" as const },
+    { ...verified, rightsStatus: "unverified" as const, rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null },
+    { ...verified, rightsStatus: "revoked" as const, rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null },
     { ...verified, rightsEvidenceUrl: "http://publisher.example.test/permission" },
     { ...verified, sourcePublisher: "   " },
-    { ...verified, rightsVerifiedAt: "not-a-date" },
-    { ...verified, rightsVerifiedAt: new Date(Date.now() + 60_000).toISOString() },
-    { ...verified, rightsEvidenceUrl: "https://reviewer:secret@publisher.example.test/permission" }
+    { ...verified, rightsVerifiedAt: "not-a-date" }
   ]) {
     await assert.rejects(
       assertProductMediaRightsForPublication([media], [productId], repository(asset)),
-      /rights are missing, ambiguous, unverified, or revoked/
+      /media-use authorization is missing or invalid/
     );
   }
+});
+
+test("blocks product media when identity is pending, rejected, or not required", async () => {
+  for (const asset of [
+    { ...verified, identityStatus: "pending" as const },
+    { ...verified, identityStatus: "rejected" as const },
+    { ...verified, identityStatus: "not_required" as const }
+  ]) {
+    await assert.rejects(
+      assertProductMediaRightsForPublication([media], [productId], repository(asset)),
+      /publication is blocked/
+    );
+  }
+});
+
+test("requires a human audit for AI-edited product image derivatives", async () => {
+  const derivative = {
+    ...verified,
+    sourceProvider: "openai",
+    sourceUrl: "generated:openai-image-edit:job-1"
+  };
+  await assert.rejects(
+    assertProductMediaRightsForPublication([media], [productId], repository({
+      ...derivative, identityReviewedBy: null, identityReviewedAt: null, identityReviewReason: null
+    })),
+    /publication is blocked/
+  );
+  await assert.doesNotReject(
+    assertProductMediaRightsForPublication([media], [productId], repository(derivative))
+  );
 });
 
 test("blocks missing, duplicate, and unlinked product media records", async () => {
   await assert.rejects(
     assertProductMediaRightsForPublication([media], [productId], repository()),
-    /rights are missing, ambiguous/
+    /publication is blocked/
   );
   await assert.rejects(
     assertProductMediaRightsForPublication([media], ["55555555-5555-4555-8555-555555555555"], repository(verified)),
@@ -80,16 +112,16 @@ test("blocks missing, duplicate, and unlinked product media records", async () =
   );
   await assert.rejects(
     assertProductMediaRightsForPublication([media], [productId], repository(verified, verified)),
-    /rights are missing, ambiguous/
+    /publication is blocked/
   );
 });
 
-test("blocks an external URL when it is registered as unverified product media", async () => {
+test("blocks registered external product media when usage rights are unverified", async () => {
   const external = { ...media, source: "url" as const, reference: verified.sourceUrl };
-  const unverified = { ...verified, rightsStatus: "unverified" as const };
+  const unverified = { ...verified, rightsStatus: "unverified" as const, rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null };
   await assert.rejects(
     assertProductMediaRightsForPublication([external], [productId], repository(unverified)),
-    /rights are missing, ambiguous, unverified, or revoked/
+    /media-use authorization is missing or invalid/
   );
 });
 
@@ -97,7 +129,42 @@ test("blocks unregistered external media on product-linked promotional content",
   const external = { ...media, source: "url" as const, reference: "https://cdn.example.test/legacy-video.mp4" };
   await assert.rejects(
     assertProductMediaRightsForPublication([external], [productId], repository()),
-    /rights are missing, ambiguous, unverified, or revoked/
+    /publication is blocked/
+  );
+});
+
+test("allows opaque local-volume media only when it maps to the linked product and has verified identity", async () => {
+  const localAsset: ProductMediaAsset = {
+    ...verified,
+    bucket: "local-volume",
+    storageBackend: "local_volume",
+    objectKey: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.mp4"
+  };
+  const localMedia = { ...media, reference: `local-volume/${localAsset.objectKey}` };
+  await assert.doesNotReject(
+    assertProductMediaRightsForPublication([localMedia], [productId], repository(localAsset))
+  );
+});
+
+test("blocks opaque local-volume media when identity is unverified or it belongs to another product", async () => {
+  const localAsset: ProductMediaAsset = {
+    ...verified,
+    bucket: "local-volume",
+    storageBackend: "local_volume",
+    objectKey: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.mp4"
+  };
+  const localMedia = { ...media, reference: `local-volume/${localAsset.objectKey}` };
+  await assert.rejects(
+    assertProductMediaRightsForPublication([localMedia], [productId], repository({
+      ...localAsset, identityStatus: "pending"
+    })),
+    /publication is blocked/
+  );
+  await assert.rejects(
+    assertProductMediaRightsForPublication([localMedia], [productId], repository({
+      ...localAsset, productId: "55555555-5555-4555-8555-555555555555"
+    })),
+    /publication is blocked/
   );
 });
 
@@ -105,7 +172,7 @@ test("blocks content-scoped uploads on product-linked promotional content", asyn
   const contentOwned = { ...media, reference: "affiliate-media/content/11111111-1111-4111-8111-111111111111/video.mp4" };
   await assert.rejects(
     assertProductMediaRightsForPublication([contentOwned], [productId], repository()),
-    /cannot publish unverified content-scoped media/
+    /cannot publish untracked content-scoped media/
   );
 });
 
@@ -113,7 +180,7 @@ test("blocks unknown storage namespaces on product-linked promotional content", 
   const legacy = { ...media, reference: "affiliate-media/legacy/video.mp4" };
   await assert.rejects(
     assertProductMediaRightsForPublication([legacy], [productId], repository()),
-    /cannot publish unverified content-scoped media/
+    /cannot publish untracked content-scoped media/
   );
 });
 

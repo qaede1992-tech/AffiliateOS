@@ -70,7 +70,10 @@ const environmentSchema = z.object({
   SOCIAL_CREDENTIAL_STORE_KEY: z.string().trim().min(32).optional(),
   SUPABASE_URL: z.preprocess((value) => value === "" ? undefined : value, z.string().url().optional()),
   SUPABASE_STORAGE_SERVICE_KEY: z.preprocess((value) => value === "" ? undefined : value, z.string().min(1).optional()),
-  SUPABASE_MEDIA_BUCKET: z.preprocess((value) => value === "" ? undefined : value, z.string().trim().min(1).default("affiliate-media"))
+  SUPABASE_MEDIA_BUCKET: z.preprocess((value) => value === "" ? undefined : value, z.string().trim().min(1).default("affiliate-media")),
+  PRODUCT_MEDIA_DELIVERY_SIGNING_KEY: z.preprocess((value) => value === "" ? undefined : value, z.string().trim().min(32).optional()),
+  PRODUCT_MEDIA_STORAGE_PATH: z.preprocess((value) => value === "" ? undefined : value, z.string().trim().min(1).optional()),
+  PRODUCT_MEDIA_PUBLIC_BASE_URL: z.preprocess((value) => value === "" ? undefined : value, z.string().url().refine((value) => value.startsWith("https://"), { message: "PRODUCT_MEDIA_PUBLIC_BASE_URL must use HTTPS." }).optional())
 }).superRefine((value, context) => {
   if (value.AI_PRODUCT_IMAGE_GENERATION_ENABLED && !value.OPENAI_API_KEY) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["OPENAI_API_KEY"], message: "OPENAI_API_KEY is required when AI product image generation is enabled." });
@@ -92,6 +95,28 @@ const environmentSchema = z.object({
       path: ["SUPABASE_STORAGE_SERVICE_KEY"],
       message: "SUPABASE_URL and SUPABASE_STORAGE_SERVICE_KEY must be configured together."
     });
+  }
+  const productMediaStorageSettings = [
+    value.PRODUCT_MEDIA_STORAGE_PATH,
+    value.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY,
+    value.PRODUCT_MEDIA_PUBLIC_BASE_URL
+  ];
+  const productMediaStoragePartiallyConfigured = productMediaStorageSettings.some(Boolean)
+    && !productMediaStorageSettings.every(Boolean);
+  if (productMediaStoragePartiallyConfigured) {
+    for (const [setting, configured] of [
+      ["PRODUCT_MEDIA_STORAGE_PATH", value.PRODUCT_MEDIA_STORAGE_PATH],
+      ["PRODUCT_MEDIA_DELIVERY_SIGNING_KEY", value.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY],
+      ["PRODUCT_MEDIA_PUBLIC_BASE_URL", value.PRODUCT_MEDIA_PUBLIC_BASE_URL]
+    ] as const) {
+      if (!configured) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [setting],
+          message: "PRODUCT_MEDIA_STORAGE_PATH, PRODUCT_MEDIA_DELIVERY_SIGNING_KEY, and PRODUCT_MEDIA_PUBLIC_BASE_URL must be configured together."
+        });
+      }
+    }
   }
 });
 
