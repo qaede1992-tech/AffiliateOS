@@ -254,7 +254,7 @@ test("Instagram Login keeps a published Story pending without calling the unsupp
     }
   });
   assert.deepEqual(result, { status: "processing" });
-  assert.ok(requestedPaths.includes("/canonical-ig-id"));
+  assert.ok(requestedPaths.includes("/me"), "the account ID is resolved through the Instagram Login profile endpoint");
   assert.equal(requestedPaths.includes("/canonical-ig-id/stories"), false);
   assert.equal(requestedPaths.includes("/canonical-ig-id/media"), false);
 });
