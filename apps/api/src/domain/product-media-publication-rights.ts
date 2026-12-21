@@ -65,7 +65,7 @@ export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
 /**
  * Re-checks product-linked media immediately before provider dispatch.
  * Product-linked content must use persisted product-media assets with independently
- * reviewed product identity. Rights metadata remains recorded but is not a publication gate.
+ * reviewed product identity and current, evidenced authorization to use the media.
  */
 export async function assertProductMediaProvenanceForPublication(
   mediaAssets: MediaAsset[],
@@ -136,8 +136,8 @@ export async function assertProductMediaProvenanceForPublication(
       linkedIds.has(asset.productId) && asset.sourceUrl === reference
     );
     if (matches.length === 0 && linkedIds.size === 0) continue;
-    if (matches.length !== 1 || !hasVerifiedProductIdentity(matches[0]!)) {
-      throw new Error("Product media provenance is missing or ambiguous, or product identity is not verified; publication is blocked.");
+    if (matches.length !== 1 || !hasVerifiedProductIdentity(matches[0]!) || !hasCurrentVerifiedRights(matches[0]!)) {
+      throw new Error("Product media provenance, verified product identity, or current media-use authorization is missing or invalid; publication is blocked.");
     }
   }
 
