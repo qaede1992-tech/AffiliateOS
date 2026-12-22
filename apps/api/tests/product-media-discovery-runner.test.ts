@@ -901,6 +901,66 @@ test("Openverse 403 cooldown persists across runner recreation and suppresses fu
 });
 
 
+test("Openverse 429 cooldown persists across runner recreation and suppresses further provider requests", async () => {
+  resetOpenverseCircuitForTests();
+  const state = new Map<string, { providerKey: string; pausedUntil: string; reason: string }>();
+  const cooldowns = {
+    async findActive(providerKey: string, now: string) {
+      const value = state.get(providerKey);
+      return value && Date.parse(value.pausedUntil) > Date.parse(now) ? value : undefined;
+    },
+    async pause(input: { providerKey: string; pausedUntil: string; reason: string }) {
+      const current = state.get(input.providerKey);
+      if (!current || Date.parse(input.pausedUntil) > Date.parse(current.pausedUntil)) state.set(input.providerKey, input);
+    }
+  };
+  const product = {
+    id: "425b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Generic gadget",
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: null,
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: null
+  } as unknown as Product;
+  let openverseRequests = 0;
+  const candidates = {
+    async hasPendingByProductAndQuery() { return false; },
+    async saveMany(records: Array<Record<string, unknown>>) { return records; }
+  } as unknown as ProductMediaCandidateRepository;
+  const makeRunner = () => new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media" } as ProductMediaStorageClient,
+    { async listByProduct() { return []; } } as unknown as ProductMediaAssetRepository,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000 },
+    async (..._args: Parameters<typeof fetchPublicHttps>) => { throw new Error("Shopee page fetch must remain disabled"); },
+    candidates,
+    {
+      fetchImpl: async () => {
+        openverseRequests += 1;
+        return new Response("Rate limit exceeded", { status: 429, headers: { "content-type": "text/html", server: "cloudflare" } });
+      }
+    },
+    undefined,
+    async () => new Response(JSON.stringify({ query: { pages: [] } }), { status: 200, headers: { "content-type": "application/json" } }),
+    undefined,
+    cooldowns
+  );
+
+  try {
+    await makeRunner().discover(product, true);
+    assert.equal(openverseRequests, 1);
+    assert.equal(state.get("openverse")?.reason, "http_429");
+    resetOpenverseCircuitForTests();
+
+    await makeRunner().discover({ ...product, id: "525b1671-ee54-4bcb-ac32-e2bc0198c123" }, true);
+    assert.equal(openverseRequests, 1, "persisted cooldown must suppress Openverse after process-local state is reset");
+  } finally {
+    resetOpenverseCircuitForTests();
+  }
+});
+
+
 test("Brave Image Search provider cooldown persists across runner recreation and suppresses requests for other products", async () => {
   const state = new Map<string, { providerKey: string; pausedUntil: string; reason: string }>();
   const cooldowns = {
