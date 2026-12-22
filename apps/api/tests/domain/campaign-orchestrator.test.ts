@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { AffiliateOffer, Campaign, Content, Product, TrackingLink } from "@affiliateos/shared";
-import { CampaignOrchestrator, DeterministicCampaignContentGenerator } from "../../src/domain/campaign-orchestrator.js";
+import { buildPublicShopProductUrl, CampaignOrchestrator, DeterministicCampaignContentGenerator } from "../../src/domain/campaign-orchestrator.js";
 import { hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
 import { AutonomousRunService } from "../../src/domain/autonomous-run-service.js";
 import { InMemoryAutonomousRunRepository } from "../../src/domain/autonomous-run.js";
@@ -733,6 +733,17 @@ describe("campaign orchestrator", () => {
     assert.match(generated.script, /Sedang mencari/);
     assert.equal(generated.cta, "Lihat detail produk");
     assert.doesNotMatch(generated.caption, /Strong commission potential/);
+  });
+
+  it("builds a product-specific Public Shop URL using the numeric product reference", () => {
+    assert.equal(
+      buildPublicShopProductUrl("https://shop.example.test/shop", "12345"),
+      "https://shop.example.test/shop?query=12345"
+    );
+    assert.equal(buildPublicShopProductUrl(undefined, "12345"), undefined);
+    assert.equal(buildPublicShopProductUrl("https://shop.example.test/shop", ""), undefined);
+    assert.throws(() => buildPublicShopProductUrl("http://shop.example.test/shop", "12345"), /HTTPS/);
+    assert.throws(() => buildPublicShopProductUrl("https://shop.example.test/", "12345"), /PUBLIC_SHOP_URL/);
   });
 
 });
