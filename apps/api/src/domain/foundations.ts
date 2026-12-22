@@ -50,7 +50,7 @@ export class MockMarketplaceProvider implements MarketplaceProvider {
   constructor(private readonly products: MarketplaceProductInput[] = [], private readonly offers: Record<string, MarketplaceOfferInput[]> = {}) {}
   validateConfiguration(): void {}
   testConnection(): Promise<{ metadata: Record<string, unknown> }> { return Promise.resolve({ metadata: { adapter: "mock", note: "Deterministic test adapter; not a live marketplace connection." } }); }
-  discoverProducts(): Promise<MarketplaceProductInput[]> { return Promise.resolve(this.products.map((product) => ({ ...product }))); }
+  discoverProducts(limit?: number): Promise<MarketplaceProductInput[]> { return Promise.resolve(this.products.slice(0, limit === undefined ? undefined : Math.max(0, Math.floor(limit))).map((product) => ({ ...product }))); }
   getProduct(id: string): Promise<MarketplaceProductInput | undefined> { return Promise.resolve(this.products.find((product) => product.externalProductId === id)); }
   searchProducts(query: string): Promise<MarketplaceProductInput[]> { const term = query.trim().toLowerCase(); return Promise.resolve(this.products.filter((product) => `${product.name} ${product.category ?? ""} ${product.description ?? ""}`.toLowerCase().includes(term))); }
   getOffers(id: string): Promise<MarketplaceOfferInput[]> { return Promise.resolve((this.offers[id] ?? []).map((offer) => ({ ...offer }))); }
