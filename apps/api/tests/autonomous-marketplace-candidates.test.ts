@@ -159,3 +159,45 @@ test("does not generate affiliate links when preview disables link resolution", 
   assert.equal(generateCalls, 0);
   assert.deepEqual(candidates[0]?.offers, []);
 });
+
+
+test("enforces a global product cap across multiple active connections", async () => {
+  const calls: string[] = [];
+  const marketplace = {
+    listConnections: async () => [
+      { slug: "first", enabled: true, status: "active" },
+      { slug: "second", enabled: true, status: "active" }
+    ],
+    getAffiliateAccount: async () => ({ affiliateId: "affiliate-1", status: "active" }),
+    discoverProducts: async (slug: string) => {
+      calls.push(slug);
+      return [product(`${slug}-1`, "active"), product(`${slug}-2`, "active")];
+    },
+    getOffers: async (_slug: string, productId: string) => [offer(productId)]
+  };
+
+  const provider = new AutonomousMarketplaceCandidateProvider(marketplace as any, {
+    maxProductsPerConnection: 10,
+    maxProductsPerCycle: 3
+  });
+  const candidates = await provider.listCandidates();
+
+  assert.equal(candidates.length, 3);
+  assert.deepEqual(candidates.map((item) => item.product.id), ["first-1", "first-2", "second-1"]);
+  assert.deepEqual(calls, ["first", "second"]);
+});
+
+test("defaults the global product cap to 100 even when multiple connections are active", async () => {
+  const marketplace = {
+    listConnections: async () => [
+      { slug: "first", enabled: true, status: "active" },
+      { slug: "second", enabled: true, status: "active" }
+    ],
+    getAffiliateAccount: async () => ({ affiliateId: "affiliate-1", status: "active" }),
+    discoverProducts: async (slug: string) => Array.from({ length: 80 }, (_, index) => product(`${slug}-${index}`, "active")),
+    getOffers: async (_slug: string, productId: string) => [offer(productId)]
+  };
+
+  const candidates = await new AutonomousMarketplaceCandidateProvider(marketplace as any).listCandidates();
+  assert.equal(candidates.length, 100);
+});
