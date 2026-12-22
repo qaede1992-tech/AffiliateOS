@@ -154,12 +154,20 @@ const apiOrigin = (import.meta.env.VITE_API_URL as string | undefined)?.trim().r
 
 function ShopPage() {
   const [items, setItems] = useState<PublicShopItem[]>([]);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(() => new URLSearchParams(window.location.search).get("query")?.trim() ?? "");
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const pageSize = 24;
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const normalizedQuery = searchQuery.trim();
+    if (normalizedQuery) url.searchParams.set("query", normalizedQuery);
+    else url.searchParams.delete("query");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  }, [searchQuery]);
 
   useEffect(() => {
     const controller = new AbortController();
