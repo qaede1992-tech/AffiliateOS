@@ -162,15 +162,15 @@ test("does not generate affiliate links when preview disables link resolution", 
 
 
 test("enforces a global product cap across multiple active connections", async () => {
-  const calls: string[] = [];
+  const calls: Array<{ slug: string; limit?: number }> = [];
   const marketplace = {
     listConnections: async () => [
       { slug: "first", enabled: true, status: "active" },
       { slug: "second", enabled: true, status: "active" }
     ],
     getAffiliateAccount: async () => ({ affiliateId: "affiliate-1", status: "active" }),
-    discoverProducts: async (slug: string) => {
-      calls.push(slug);
+    discoverProducts: async (slug: string, limit?: number) => {
+      calls.push({ slug, limit });
       return [product(`${slug}-1`, "active"), product(`${slug}-2`, "active")];
     },
     getOffers: async (_slug: string, productId: string) => [offer(productId)]
@@ -184,7 +184,7 @@ test("enforces a global product cap across multiple active connections", async (
 
   assert.equal(candidates.length, 3);
   assert.deepEqual(candidates.map((item) => item.product.id), ["first-1", "first-2", "second-1"]);
-  assert.deepEqual(calls, ["first", "second"]);
+  assert.deepEqual(calls, [{ slug: "first", limit: 3 }, { slug: "second", limit: 1 }]);
 });
 
 test("defaults the global product cap to 100 even when multiple connections are active", async () => {
