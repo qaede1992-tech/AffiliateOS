@@ -39,20 +39,8 @@ export type GeneratedCampaignContent = {
 const defaultPlatforms: ContentPlatform[] = ["instagram", "tiktok"];
 const productReferenceNumber = (product: Product): string => product.referenceNumber ? String(product.referenceNumber) : "";
 
-export const buildPublicShopProductUrl = (shopUrl: string | undefined, referenceNumber: string): string | undefined => {
-  if (!shopUrl || !referenceNumber.trim()) return undefined;
-  const url = new URL(shopUrl);
-  if (url.protocol !== "https:" || url.username || url.password || url.pathname.replace(/\/+$/, "") !== "/shop" || url.search || url.hash) {
-    throw new Error("PUBLIC_SHOP_URL must be a credential-free HTTPS /shop URL without query or fragment.");
-  }
-  url.searchParams.set("query", referenceNumber.trim());
-  return url.toString();
-};
-
-const productLookupInstruction = (product: Product, shopUrl?: string): string => {
+const productLookupInstruction = (product: Product): string => {
   const referenceNumber = productReferenceNumber(product);
-  const directUrl = buildPublicShopProductUrl(shopUrl, referenceNumber);
-  if (directUrl) return `Buka produk ini di Toko AffiliateOS: ${directUrl}`;
   return referenceNumber
     ? `Nomor produk: ${referenceNumber}. Buka toko AffiliateOS melalui tautan di bio dan cari nomor ini.`
     : "Buka toko AffiliateOS melalui tautan di bio dan cari nama produk ini.";
@@ -113,8 +101,7 @@ export class CampaignOrchestrator {
     private readonly mediaAssets?: MediaAssetRepository,
     private readonly contentStory?: ContentStoryService,
     private readonly productMediaAssets?: ProductMediaAssetRepository,
-    private readonly shopeeScrapedMediaAutoPublishEnabled = false,
-    private readonly publicShopUrl?: string
+    private readonly shopeeScrapedMediaAutoPublishEnabled = false
   ) {}
 
   async execute(input: CampaignOrchestratorInput): Promise<CampaignOrchestrationResult> {
@@ -230,15 +217,11 @@ export class CampaignOrchestrator {
             .replace(/Kode produk:\s*AOS-[A-Z0-9-]+\.?/gi, "")
             .replace(/Buka toko AffiliateOS melalui tautan di bio dan cari kode ini\./gi, "Buka toko AffiliateOS melalui tautan di bio dan cari nomor produk.");
           const referenceNumber = productReferenceNumber(liveProduct);
-          const lookupInstruction = productLookupInstruction(liveProduct, platform === "instagram" ? this.publicShopUrl : undefined);
-          const fallbackInstruction = productLookupInstruction(liveProduct);
-          if (reusable.status === "draft" && platform === "instagram" && this.publicShopUrl && referenceNumber) {
-            reusableCaption = reusableCaption.replace(fallbackInstruction, lookupInstruction);
-          }
+          const lookupInstruction = productLookupInstruction(liveProduct);
           if (reusable.status === "draft" && referenceNumber && !reusableCaption.includes(lookupInstruction)) {
             reusableCaption = `${reusableCaption.trim()}\n\n${lookupInstruction}.`;
           }
-          if (platform === "instagram" && reusable.status === "draft" && !(this.publicShopUrl && referenceNumber) && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(reusableCaption)) {
+          if (platform === "instagram" && reusable.status === "draft" && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(reusableCaption)) {
             reusableCaption = `${reusableCaption.trim()}\n\nLihat tautan di bio untuk memilih produk.`;
           }
           if (reusable.status === "draft" && reusableCaption !== (typeof reusable.caption === "string" ? reusable.caption : "")) {
@@ -251,9 +234,6 @@ export class CampaignOrchestrator {
           const referenceNumber = productReferenceNumber(liveProduct);
           const lookupInstruction = productLookupInstruction(liveProduct, platform === "instagram" ? this.publicShopUrl : undefined);
           const fallbackInstruction = productLookupInstruction(liveProduct);
-          if (platform === "instagram" && this.publicShopUrl && referenceNumber) {
-            generatedCaption = generatedCaption.replace(fallbackInstruction, lookupInstruction);
-          }
           if (referenceNumber && !generatedCaption.includes(lookupInstruction)) {
             generatedCaption = `${generatedCaption.trim()}\n\n${lookupInstruction}.`;
           }
