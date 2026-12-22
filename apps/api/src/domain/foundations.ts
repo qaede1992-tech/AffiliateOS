@@ -9,7 +9,7 @@ export interface MarketplaceProvider {
   validateConfiguration(configuration: Record<string, unknown>, credentialReference?: string): void;
   testConnection?(input: { credentialReference?: string; configuration: Record<string, unknown> }): Promise<{ metadata?: Record<string, unknown> }>;
   verifyEventSignature?(input: { rawBody: string; headers: ProviderEventSignatureHeaders; credentialReference?: string; configuration: Record<string, unknown> }): Promise<{ valid: boolean; version?: string }>;
-  discoverProducts?(): Promise<MarketplaceProductInput[]>;
+  discoverProducts?(limit?: number): Promise<MarketplaceProductInput[]>;
   getProduct?(externalProductId: string): Promise<MarketplaceProductInput | undefined>;
   searchProducts?(query: string): Promise<MarketplaceProductInput[]>;
   getOffers?(externalProductId: string): Promise<MarketplaceOfferInput[]>;
