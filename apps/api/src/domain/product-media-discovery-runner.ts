@@ -878,6 +878,11 @@ export class ProductMediaDiscoveryRunner {
                 recordOpenverseFailure(openverseFailureDetails);
                 if (openverseFailureDetails?.status === 403) {
                   await this.pauseProvider("openverse", "http_403", 6 * 60 * 60_000);
+                } else if (openverseFailureDetails?.status === 429) {
+                  await this.pauseProvider("openverse", "http_429", 15 * 60_000);
+                } else if (openverseFailureDetails?.status !== undefined &&
+                  openverseFailureDetails.status >= 500 && openverseFailureDetails.status <= 599) {
+                  await this.pauseProvider("openverse", "http_5xx", 2 * 60_000);
                 }
                 discoveryProvider = "wikimedia_commons";
                 console.warn(JSON.stringify({
