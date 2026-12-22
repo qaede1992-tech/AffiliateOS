@@ -34,7 +34,7 @@ export class ShopeeAffiliateGraphqlClient {
     if(!options.credentials.appId.trim()||!options.credentials.secret) throw new Error("Shopee Affiliate App ID and secret are required at runtime.");
   }
   async testConnection():Promise<Record<string,unknown>>{ await this.request<{productOfferV2:ProductConnection}>("query { productOfferV2(page: 1, limit: 1) { nodes { itemId } pageInfo { page limit hasNextPage } } }"); return {endpoint:this.endpoint,market:this.options.market.toUpperCase(),authenticated:true}; }
-  productOfferV2():Promise<MarketplaceProductInput[]>{return this.fetchProducts({});}
+  productOfferV2(limit?:number):Promise<MarketplaceProductInput[]>{return this.fetchProducts({},limit);}
   searchProductOffers(query:string):Promise<MarketplaceProductInput[]>{return this.fetchProducts({keyword:query.trim()});}
   async getProduct(externalProductId:string):Promise<MarketplaceProductInput|undefined>{const itemId=normalizeItemId(externalProductId); return (await this.fetchProducts({itemId}))[0];}
   shopOfferV2():Promise<MarketplaceProductInput[]>{throw new Error("Shopee shopOfferV2 is not a product catalogue operation.");}
@@ -62,11 +62,11 @@ export class ShopeeAffiliateGraphqlClient {
     }
     return results;
   }
-  private async fetchProducts(filters:{keyword?:string;itemId?:string}):Promise<MarketplaceProductInput[]>{return (await this.fetchProductNodes(filters)).map(n=>this.toProduct(n));}
-  private async fetchProductNodes(filters:{keyword?:string;itemId?:string}):Promise<ProductNode[]>{
+  private async fetchProducts(filters:{keyword?:string;itemId?:string},maxResults?:number):Promise<MarketplaceProductInput[]>{return (await this.fetchProductNodes(filters,maxResults)).map(n=>this.toProduct(n));}
+  private async fetchProductNodes(filters:{keyword?:string;itemId?:string},maxResults?:number):Promise<ProductNode[]>{
     const query="query ProductOffers($keyword: String, $itemId: Int64, $page: Int!, $limit: Int!) { productOfferV2(keyword: $keyword, itemId: $itemId, sortType: 2, page: $page, limit: $limit) { nodes { "+PRODUCT_FIELDS+" } pageInfo { page limit hasNextPage } } }";
-    const nodes:ProductNode[]=[]; let page=1;
-    while(true){const r=await this.request<{productOfferV2:ProductConnection}>(query,{keyword:filters.keyword||undefined,itemId:filters.itemId?Number(filters.itemId):undefined,page,limit:this.pageSize}); nodes.push(...r.productOfferV2.nodes); if(!r.productOfferV2.pageInfo.hasNextPage) return nodes; page++;}
+    const nodes:ProductNode[]=[]; let page=1; const cap=maxResults===undefined?Number.POSITIVE_INFINITY:Math.max(0,Math.floor(maxResults));
+    while(nodes.length<cap){const limit=Math.min(this.pageSize,cap-nodes.length); if(limit<=0)break; const r=await this.request<{productOfferV2:ProductConnection}>(query,{keyword:filters.keyword||undefined,itemId:filters.itemId?Number(filters.itemId):undefined,page,limit}); nodes.push(...r.productOfferV2.nodes.slice(0,limit)); if(!r.productOfferV2.pageInfo.hasNextPage||r.productOfferV2.nodes.length===0) break; page++;} return nodes;
   }
   private toProduct(n:ProductNode):MarketplaceProductInput{
     const price=parseDecimal(n.priceMin),rate=parseDecimal(n.commissionRate),commission=parseDecimal(n.commission),rating=parseDecimal(n.ratingStar);
