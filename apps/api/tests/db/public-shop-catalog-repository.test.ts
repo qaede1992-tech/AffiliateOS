@@ -44,6 +44,8 @@ test("Public Shop SQL filters eligible offers, deduplicates products and fetches
   assert.match(compiled.sql, /t\.status = 'active'/);
   assert.match(compiled.sql, /ORDER BY p\.id, ao\.created_at DESC, ao\.id DESC/);
   assert.doesNotMatch(compiled.sql, /count\(\*\)/i);
+  assert.match(compiled.sql, /LEFT JOIN LATERAL/);
+  assert.match(compiled.sql, /publication\.latest_published_at IS NOT NULL AS has_published_content/);
   assert.match(compiled.sql, /published_content\.status = 'published'/);
   assert.match(compiled.sql, /published_content\.published_at IS NOT NULL/);
   assert.match(compiled.sql, /published_content\.product_id = p\.id OR published_content_product\.product_id = p\.id/);
