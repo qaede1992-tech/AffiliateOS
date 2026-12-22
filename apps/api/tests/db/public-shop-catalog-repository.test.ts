@@ -49,7 +49,7 @@ test("Public Shop SQL filters eligible offers, deduplicates products and fetches
   assert.match(compiled.sql, /published_content\.status = 'published'/);
   assert.match(compiled.sql, /published_content\.published_at IS NOT NULL/);
   assert.match(compiled.sql, /published_content\.product_id = p\.id OR published_content_product\.product_id = p\.id/);
-  assert.match(compiled.sql, /ORDER BY has_published_content DESC, latest_published_at DESC NULLS LAST, reference_number ASC NULLS LAST, id ASC LIMIT \$\d+ OFFSET \$\d+/);
+  assert.match(compiled.sql, /ORDER BY\s+has_published_content DESC,\s*latest_published_at DESC NULLS LAST,\s*reference_number ASC NULLS LAST,\s*id ASC\s+LIMIT \$\d+ OFFSET \$\d+/);
   assert.ok(compiled.params.includes("%lampu%"));
   assert.ok(compiled.params.includes(25));
   assert.deepEqual(page, {
