@@ -1,3 +1,4 @@
+import { readBoundedJsonResponse } from "./bounded-json-response.js";
 import {
   evaluateProductMediaIdentity,
   type ProductMediaCatalogCandidate,
@@ -352,7 +353,7 @@ export async function searchWikimediaCommonsProductMedia(
           await recordWikimediaFailure(fetchImpl, response.status, options.providerCooldowns);
           throw new Error(`Wikimedia Commons search failed with HTTP ${response.status}.`);
         }
-        const payload = await response.json() as WikimediaSearchResponse;
+        const payload = await readBoundedJsonResponse<WikimediaSearchResponse>(response, 1_000_000);
         const pages = Array.isArray(payload.query?.pages) ? payload.query.pages : [];
 
         for (const page of pages) {
