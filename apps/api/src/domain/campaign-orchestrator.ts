@@ -238,7 +238,7 @@ export class CampaignOrchestrator {
           if (reusable.status === "draft" && referenceNumber && !reusableCaption.includes(lookupInstruction)) {
             reusableCaption = `${reusableCaption.trim()}\n\n${lookupInstruction}.`;
           }
-          if (platform === "instagram" && reusable.status === "draft" && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(reusableCaption)) {
+          if (platform === "instagram" && reusable.status === "draft" && !(this.publicShopUrl && referenceNumber) && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(reusableCaption)) {
             reusableCaption = `${reusableCaption.trim()}\n\nLihat tautan di bio untuk memilih produk.`;
           }
           if (reusable.status === "draft" && reusableCaption !== (typeof reusable.caption === "string" ? reusable.caption : "")) {
@@ -257,7 +257,7 @@ export class CampaignOrchestrator {
           if (referenceNumber && !generatedCaption.includes(lookupInstruction)) {
             generatedCaption = `${generatedCaption.trim()}\n\n${lookupInstruction}.`;
           }
-          const caption = platform === "instagram" && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(generatedCaption)
+          const caption = platform === "instagram" && !(this.publicShopUrl && referenceNumber) && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(generatedCaption)
             ? `${generatedCaption.trim()}\n\nLihat tautan di bio untuk memilih produk.`
             : generatedCaption;
           let created = await this.content.create({ productId: input.product.id, campaignId: campaign.id, platform, contentType: "affiliate-promotion", title: generated.title, caption, script: generated.script, cta: generated.cta, status: "draft" });
