@@ -253,7 +253,24 @@ class DrizzlePublicShopCatalogRepository implements PublicShopCatalogRepository 
       WITH eligible AS (
         SELECT DISTINCT ON (p.id) p.id, p.reference_number, p.name, p.category, p.image_url, p.video_url,
           COALESCE(ao.price_cents, p.price_cents) AS price_cents,
-          COALESCE(ao.currency, p.currency) AS currency, p.rating_milli, p.review_count, tl.code AS tracking_code
+          COALESCE(ao.currency, p.currency) AS currency, p.rating_milli, p.review_count, tl.code AS tracking_code,
+          EXISTS (
+            SELECT 1 FROM content published_content
+            LEFT JOIN content_products published_content_product
+              ON published_content_product.content_id = published_content.id
+            WHERE published_content.status = 'published'
+              AND published_content.published_at IS NOT NULL
+              AND (published_content.product_id = p.id OR published_content_product.product_id = p.id)
+          ) AS has_published_content,
+          (
+            SELECT MAX(published_content.published_at)
+            FROM content published_content
+            LEFT JOIN content_products published_content_product
+              ON published_content_product.content_id = published_content.id
+            WHERE published_content.status = 'published'
+              AND published_content.published_at IS NOT NULL
+              AND (published_content.product_id = p.id OR published_content_product.product_id = p.id)
+          ) AS latest_published_at
         FROM products p
         JOIN affiliate_offers ao ON ao.product_id = p.id
         JOIN LATERAL (
@@ -268,7 +285,12 @@ class DrizzlePublicShopCatalogRepository implements PublicShopCatalogRepository 
             OR (NOT ${numericQuery} AND p.name ILIKE ${pattern} ESCAPE E'\\\\'))
         ORDER BY p.id, ao.created_at DESC, ao.id DESC
       ),
-      page_rows AS (SELECT * FROM eligible ORDER BY reference_number ASC NULLS LAST, id ASC LIMIT ${input.pageSize + 1} OFFSET ${offset})
+      page_rows AS (
+        SELECT * FROM eligible
+        ORDER BY has_published_content DESC, latest_published_at DESC NULLS LAST,
+          reference_number ASC NULLS LAST, id ASC
+        LIMIT ${input.pageSize + 1} OFFSET ${offset}
+      )
       SELECT * FROM page_rows
     `);
     const rows = Array.isArray(result) ? result : (result as { rows?: Record<string, unknown>[] }).rows ?? [];
