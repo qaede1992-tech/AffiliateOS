@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { AffiliateOffer, Campaign, Content, Product, TrackingLink } from "@affiliateos/shared";
-import { CampaignOrchestrator, DeterministicCampaignContentGenerator } from "../../src/domain/campaign-orchestrator.js";
+import { buildPublicShopProductUrl, CampaignOrchestrator, DeterministicCampaignContentGenerator } from "../../src/domain/campaign-orchestrator.js";
 import { hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
 import { AutonomousRunService } from "../../src/domain/autonomous-run-service.js";
 import { InMemoryAutonomousRunRepository } from "../../src/domain/autonomous-run.js";
@@ -84,6 +84,12 @@ class StubDistribution {
 }
 
 describe("campaign orchestrator", () => {
+  it("builds a direct HTTPS Public Shop URL for a product reference", () => {
+    assert.equal(buildPublicShopProductUrl("https://affiliateos.example/shop", "SKU 123"), "https://affiliateos.example/shop?query=SKU+123");
+    assert.equal(buildPublicShopProductUrl(undefined, "SKU 123"), undefined);
+    assert.equal(buildPublicShopProductUrl("https://affiliateos.example/shop", undefined), undefined);
+  });
+
   it("revalidates the live product before creating campaign artifacts", async () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent() as StubContent & { validateProductForPublication: () => Promise<never> };
