@@ -90,6 +90,55 @@ describe("campaign orchestrator", () => {
     assert.equal(buildPublicShopProductUrl("https://affiliateos.example/shop", undefined), undefined);
   });
 
+  it("adds a direct Public Shop product link to Instagram only when configured", async () => {
+    const productWithReference = { ...product, referenceNumber: "SKU 123" };
+    const opportunityWithReference = { ...opportunity, product: productWithReference };
+    const instagramContent = new StubContent();
+    await new CampaignOrchestrator(
+      new StubCampaigns() as never,
+      new StubTracking() as never,
+      instagramContent as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      "https://affiliateos.example/shop"
+    ).execute({
+      opportunity: opportunityWithReference,
+      offer,
+      product: productWithReference,
+      platforms: ["instagram"],
+      draftOnly: true
+    });
+    assert.match(instagramContent.created[0]?.caption ?? "", /https:\/\/affiliateos\.example\/shop\?query=SKU\+123/);
+
+    const tiktokContent = new StubContent();
+    await new CampaignOrchestrator(
+      new StubCampaigns() as never,
+      new StubTracking() as never,
+      tiktokContent as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      "https://affiliateos.example/shop"
+    ).execute({
+      opportunity: opportunityWithReference,
+      offer,
+      product: productWithReference,
+      platforms: ["tiktok"],
+      draftOnly: true
+    });
+    assert.doesNotMatch(tiktokContent.created[0]?.caption ?? "", /https:\/\/affiliateos\.example\/shop\?query=/);
+    assert.match(tiktokContent.created[0]?.caption ?? "", /tautan di bio/);
+  });
+
   it("revalidates the live product before creating campaign artifacts", async () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent() as StubContent & { validateProductForPublication: () => Promise<never> };
