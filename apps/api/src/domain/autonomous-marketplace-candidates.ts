@@ -50,7 +50,7 @@ export class AutonomousMarketplaceCandidateProvider implements AutonomousCandida
         if (!affiliateAccount.affiliateId || affiliateAccount.status !== "active") continue;
         const products = connection.connectionMode === "affiliate_feed"
         ? await this.marketplace.listActiveProductsByMarketplace(connection.id, connectionLimit)
-        : (await this.marketplace.discoverProducts(connection.slug))
+        : (await this.marketplace.discoverProducts(connection.slug, connectionLimit))
           .filter((product) => product.status === "active")
           .slice(0, connectionLimit);
       // Affiliate-feed offers are already persisted locally. Load the catalog once
