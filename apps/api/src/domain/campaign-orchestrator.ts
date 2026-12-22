@@ -227,11 +227,7 @@ export class CampaignOrchestrator {
             .replace(/Buka toko AffiliateOS melalui tautan di bio dan cari kode ini\./gi, "Buka toko AffiliateOS melalui tautan di bio dan cari nomor produk.");
           const referenceNumber = productReferenceNumber(liveProduct);
           const fallbackLookupInstruction = productLookupInstruction(liveProduct);
-          const fallbackLookupInstruction = productLookupInstruction(liveProduct);
           const lookupInstruction = productLookupInstruction(liveProduct, platform === "instagram" ? this.publicShopUrl : undefined);
-          if (lookupInstruction !== fallbackLookupInstruction) {
-            generatedCaption = generatedCaption.replace(fallbackLookupInstruction, lookupInstruction);
-          }
           if (reusable.status === "draft" && lookupInstruction !== fallbackLookupInstruction) {
             reusableCaption = reusableCaption.replace(fallbackLookupInstruction, lookupInstruction);
           }
@@ -249,7 +245,11 @@ export class CampaignOrchestrator {
           const generated = this.contentGenerator.generate({ product: liveProduct, offer: executionOffer, opportunity: input.opportunity, platform });
           let generatedCaption = typeof generated.caption === "string" ? generated.caption : "";
           const referenceNumber = productReferenceNumber(liveProduct);
+          const fallbackLookupInstruction = productLookupInstruction(liveProduct);
           const lookupInstruction = productLookupInstruction(liveProduct, platform === "instagram" ? this.publicShopUrl : undefined);
+          if (lookupInstruction !== fallbackLookupInstruction) {
+            generatedCaption = generatedCaption.replace(fallbackLookupInstruction, lookupInstruction);
+          }
           if (referenceNumber && !generatedCaption.includes(lookupInstruction)) {
             generatedCaption = `${generatedCaption.trim()}\n\n${lookupInstruction}`;
           }
@@ -261,7 +261,6 @@ export class CampaignOrchestrator {
           created = await this.attachProductMediaIfAvailable(created, liveProduct, !input.draftOnly);
           content.push(created);
         }
-      }
 
       const distribution: DistributionPlan[] = [];
       if (input.scheduledAt) {
