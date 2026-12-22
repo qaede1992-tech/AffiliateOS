@@ -219,7 +219,7 @@ export class CampaignOrchestrator {
           const referenceNumber = productReferenceNumber(liveProduct);
           const lookupInstruction = productLookupInstruction(liveProduct);
           if (reusable.status === "draft" && referenceNumber && !reusableCaption.includes(lookupInstruction)) {
-            reusableCaption = `${reusableCaption.trim()}\n\n${lookupInstruction}.`;
+            reusableCaption = `${reusableCaption.trim()}\n\n${lookupInstruction}`;
           }
           if (platform === "instagram" && reusable.status === "draft" && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(reusableCaption)) {
             reusableCaption = `${reusableCaption.trim()}\n\nLihat tautan di bio untuk memilih produk.`;
@@ -234,7 +234,7 @@ export class CampaignOrchestrator {
           const referenceNumber = productReferenceNumber(liveProduct);
           const lookupInstruction = productLookupInstruction(liveProduct);
           if (referenceNumber && !generatedCaption.includes(lookupInstruction)) {
-            generatedCaption = `${generatedCaption.trim()}\n\n${lookupInstruction}.`;
+            generatedCaption = `${generatedCaption.trim()}\n\n${lookupInstruction}`;
           }
           const caption = platform === "instagram" && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(generatedCaption)
             ? `${generatedCaption.trim()}\n\nLihat tautan di bio untuk memilih produk.`
