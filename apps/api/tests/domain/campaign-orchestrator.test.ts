@@ -94,6 +94,7 @@ describe("campaign orchestrator", () => {
     const productWithReference = { ...product, referenceNumber: "SKU 123" };
     const opportunityWithReference = { ...opportunity, product: productWithReference };
     const instagramContent = new StubContent();
+    instagramContent.validateProductForPublication = async () => productWithReference;
     await new CampaignOrchestrator(
       new StubCampaigns() as never,
       new StubTracking() as never,
@@ -116,6 +117,7 @@ describe("campaign orchestrator", () => {
     assert.match(instagramContent.created[0]?.caption ?? "", /https:\/\/affiliateos\.example\/shop\?query=SKU\+123/);
 
     const tiktokContent = new StubContent();
+    tiktokContent.validateProductForPublication = async () => productWithReference;
     await new CampaignOrchestrator(
       new StubCampaigns() as never,
       new StubTracking() as never,
