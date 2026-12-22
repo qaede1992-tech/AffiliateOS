@@ -42,6 +42,7 @@ const productReferenceNumber = (product: Product): string => product.referenceNu
 export const buildPublicShopProductUrl = (shopUrl: string | undefined, referenceNumber: string | undefined): string | undefined => {
   if (!shopUrl || !referenceNumber?.trim()) return undefined;
   const url = new URL(shopUrl);
+  url.pathname = "/shop";
   url.searchParams.set("query", referenceNumber.trim());
   return url.toString();
 };
