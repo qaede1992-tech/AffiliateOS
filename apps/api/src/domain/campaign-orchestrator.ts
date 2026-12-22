@@ -77,7 +77,6 @@ export class DeterministicCampaignContentGenerator implements CampaignContentGen
     const currency = input.offer.currency ?? input.product.currency;
     const price = new Intl.NumberFormat("id-ID", { style: "currency", currency }).format((input.offer.priceCents ?? input.product.priceCents) / 100);
     const title = productName;
-    const referenceNumber = productReferenceNumber(input.product);
     const productLookup = productLookupInstruction(input.product, this.publicShopUrl);
     const caption = `${productName}. Harga pada katalog saat ini ${price}. ${productLookup} Periksa kembali harga, spesifikasi, dan ketersediaan pada halaman produk sebelum membeli.`;
     const script = `Pembuka: Sedang mencari ${productName}?\nDetail: ${input.product.description?.trim() || "Lihat detail produk dan penawaran yang tersedia."}\nHarga: Harga pada katalog saat ini ${price}; cek kembali harga terbaru pada halaman produk.\nAjakan: Buka tautan untuk melihat detail penawaran.`;
