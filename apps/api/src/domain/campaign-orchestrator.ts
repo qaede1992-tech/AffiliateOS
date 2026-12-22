@@ -261,6 +261,7 @@ export class CampaignOrchestrator {
           created = await this.attachProductMediaIfAvailable(created, liveProduct, !input.draftOnly);
           content.push(created);
         }
+      }
 
       const distribution: DistributionPlan[] = [];
       if (input.scheduledAt) {
