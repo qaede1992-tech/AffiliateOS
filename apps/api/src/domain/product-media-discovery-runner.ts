@@ -174,6 +174,7 @@ export class ProductMediaDiscoveryRunner {
   private readonly bucketName: string;
   private readonly promoVideoRenderer: ProductPromoVideoRenderer;
   private shopeePublicPageChallengeCooldownUntil = 0;
+  private braveImageSearchCooldownUntil = 0;
 
   constructor(
     storage: ProductMediaStorageClient,
@@ -877,6 +878,11 @@ export class ProductMediaDiscoveryRunner {
                 recordOpenverseFailure(openverseFailureDetails);
                 if (openverseFailureDetails?.status === 403) {
                   await this.pauseProvider("openverse", "http_403", 6 * 60 * 60_000);
+                } else if (openverseFailureDetails?.status === 429) {
+                  await this.pauseProvider("openverse", "http_429", 15 * 60_000);
+                } else if (openverseFailureDetails?.status !== undefined &&
+                  openverseFailureDetails.status >= 500 && openverseFailureDetails.status <= 599) {
+                  await this.pauseProvider("openverse", "http_5xx", 2 * 60_000);
                 }
                 discoveryProvider = "wikimedia_commons";
                 console.warn(JSON.stringify({
@@ -923,6 +929,9 @@ export class ProductMediaDiscoveryRunner {
           let braveSearchHandled = false;
           if (!discoveryFailed && discovered.length === 0 && this.catalogSearchOptions.braveApiKey?.trim() && this.externalCandidateIntake) {
             try {
+              const bravePaused = this.braveImageSearchCooldownUntil > Date.now() ||
+                await this.isProviderCooldownActive("brave_image_search", "https://api.search.brave.com/res/v1/images/search", skipped);
+              if (bravePaused) throw new Error("Brave Image Search provider cooldown is active.");
               const shopeeCandidates = await searchShopeeImageCandidates(product.name, {
                 apiKey: this.catalogSearchOptions.braveApiKey,
                 endpoint: this.catalogSearchOptions.braveEndpoint,
@@ -957,6 +966,10 @@ export class ProductMediaDiscoveryRunner {
             } catch (error) {
               catalogOutcome = "provider_error";
               discoveryFailed = true;
+              if (!(error instanceof Error && error.message.includes("provider cooldown is active"))) {
+                this.braveImageSearchCooldownUntil = Date.now() + 30 * 60_000;
+                await this.pauseProvider("brave_image_search", "provider_error", 30 * 60_000);
+              }
               console.warn(JSON.stringify({
                 event: "product_media_shopee_image_search_failed",
                 provider: "brave_image_search",
