@@ -39,10 +39,18 @@ export type GeneratedCampaignContent = {
 const defaultPlatforms: ContentPlatform[] = ["instagram", "tiktok"];
 const productReferenceNumber = (product: Product): string => product.referenceNumber ? String(product.referenceNumber) : "";
 
-const productLookupInstruction = (product: Product): string => {
+export const buildPublicShopProductUrl = (shopUrl: string | undefined, referenceNumber: string | undefined): string | undefined => {
+  if (!shopUrl || !referenceNumber?.trim()) return undefined;
+  const url = new URL(shopUrl);
+  url.searchParams.set("query", referenceNumber.trim());
+  return url.toString();
+};
+
+const productLookupInstruction = (product: Product, publicShopUrl?: string): string => {
   const referenceNumber = productReferenceNumber(product);
+  const directUrl = buildPublicShopProductUrl(publicShopUrl, referenceNumber);
   return referenceNumber
-    ? `Nomor produk: ${referenceNumber}. Buka toko AffiliateOS melalui tautan di bio dan cari nomor ini.`
+    ? directUrl ? `Buka produk ini di Toko AffiliateOS: ${directUrl}` : `Nomor produk: ${referenceNumber}. Buka toko AffiliateOS melalui tautan di bio dan cari nomor ini.`
     : "Buka toko AffiliateOS melalui tautan di bio dan cari nama produk ini.";
 };
 const orchestrationKey = (campaign: Awaited<ReturnType<CampaignService["create"]>>) => campaign.audience.autonomousOrchestrationKey;
@@ -101,7 +109,8 @@ export class CampaignOrchestrator {
     private readonly mediaAssets?: MediaAssetRepository,
     private readonly contentStory?: ContentStoryService,
     private readonly productMediaAssets?: ProductMediaAssetRepository,
-    private readonly shopeeScrapedMediaAutoPublishEnabled = false
+    private readonly shopeeScrapedMediaAutoPublishEnabled = false,
+    private readonly publicShopUrl?: string
   ) {}
 
   async execute(input: CampaignOrchestratorInput): Promise<CampaignOrchestrationResult> {
@@ -217,7 +226,7 @@ export class CampaignOrchestrator {
             .replace(/Kode produk:\s*AOS-[A-Z0-9-]+\.?/gi, "")
             .replace(/Buka toko AffiliateOS melalui tautan di bio dan cari kode ini\./gi, "Buka toko AffiliateOS melalui tautan di bio dan cari nomor produk.");
           const referenceNumber = productReferenceNumber(liveProduct);
-          const lookupInstruction = productLookupInstruction(liveProduct);
+          const lookupInstruction = productLookupInstruction(liveProduct, platform === "instagram" ? this.publicShopUrl : undefined);
           if (reusable.status === "draft" && referenceNumber && !reusableCaption.includes(lookupInstruction)) {
             reusableCaption = `${reusableCaption.trim()}\n\n${lookupInstruction}`;
           }
@@ -232,7 +241,7 @@ export class CampaignOrchestrator {
           const generated = this.contentGenerator.generate({ product: liveProduct, offer: executionOffer, opportunity: input.opportunity, platform });
           let generatedCaption = typeof generated.caption === "string" ? generated.caption : "";
           const referenceNumber = productReferenceNumber(liveProduct);
-          const lookupInstruction = productLookupInstruction(liveProduct);
+          const lookupInstruction = productLookupInstruction(liveProduct, platform === "instagram" ? this.publicShopUrl : undefined);
           if (referenceNumber && !generatedCaption.includes(lookupInstruction)) {
             generatedCaption = `${generatedCaption.trim()}\n\n${lookupInstruction}`;
           }
