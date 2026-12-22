@@ -899,3 +899,64 @@ test("Openverse 403 cooldown persists across runner recreation and suppresses fu
     resetOpenverseCircuitForTests();
   }
 });
+
+
+test("Brave Image Search provider cooldown persists across runner recreation and suppresses requests for other products", async () => {
+  const state = new Map<string, { providerKey: string; pausedUntil: string; reason: string }>();
+  const cooldowns = {
+    async findActive(providerKey: string, now: string) {
+      const value = state.get(providerKey);
+      return value && Date.parse(value.pausedUntil) > Date.parse(now) ? value : undefined;
+    },
+    async pause(input: { providerKey: string; pausedUntil: string; reason: string }) {
+      const current = state.get(input.providerKey);
+      if (!current || Date.parse(input.pausedUntil) > Date.parse(current.pausedUntil)) state.set(input.providerKey, input);
+    }
+  };
+  const product = {
+    id: "625b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Generic gadget",
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: null,
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: null
+  } as unknown as Product;
+  let braveRequests = 0;
+  const candidates = {
+    async hasPendingByProductAndQuery() { return false; },
+    async saveMany(records: Array<Record<string, unknown>>) { return records; }
+  } as unknown as ProductMediaCandidateRepository;
+  const externalIntake = {
+    async register() { return undefined; }
+  } as unknown as ExternalProductMediaCandidateService;
+  const makeRunner = () => new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media" } as ProductMediaStorageClient,
+    { async listByProduct() { return []; } } as unknown as ProductMediaAssetRepository,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000 },
+    async (..._args: Parameters<typeof fetchPublicHttps>) => { throw new Error("Shopee page fetch must remain disabled"); },
+    candidates,
+    {
+      braveApiKey: "test-brave-key",
+      fetchImpl: async (input) => {
+        if (String(input).includes("api.search.brave.com")) {
+          braveRequests += 1;
+          return new Response("provider unavailable", { status: 503 });
+        }
+        throw new Error("Unexpected catalog request without Openverse credentials.");
+      }
+    },
+    undefined,
+    async () => new Response(JSON.stringify({ query: { pages: [] } }), { status: 200, headers: { "content-type": "application/json" } }),
+    externalIntake,
+    cooldowns
+  );
+
+  await makeRunner().discover(product, true);
+  assert.equal(braveRequests, 1);
+  assert.ok(state.has("brave_image_search"));
+
+  await makeRunner().discover({ ...product, id: "725b1671-ee54-4bcb-ac32-e2bc0198c123" }, true);
+  assert.equal(braveRequests, 1, "persisted provider cooldown must suppress Brave after runner recreation");
+});
