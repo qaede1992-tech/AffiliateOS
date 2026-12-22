@@ -6,6 +6,7 @@ on:
       - main
       - deploy/blitz-api-mainline
       - deploy/web-staging-mainline
+      - integration/story-plus-verified-media-rights
   pull_request:
 
 permissions:

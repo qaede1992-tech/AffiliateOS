@@ -14,9 +14,10 @@ import {
   findCompensatedHistoricalMigrationGaps
 } from "./migration-ledger-preflight.mjs";
 
-const connectionString = process.env.DATABASE_URL;
+// Match drizzle.config.ts: inspect the same target and role that will apply migrations.
+const connectionString = process.env.MIGRATION_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!connectionString) {
-  throw new Error("DATABASE_URL is required for the read-only migration preflight.");
+  throw new Error("MIGRATION_DATABASE_URL or DATABASE_URL is required for the read-only migration preflight.");
 }
 
 const journal = JSON.parse(await readFile(new URL("../drizzle/meta/_journal.json", import.meta.url), "utf8"));

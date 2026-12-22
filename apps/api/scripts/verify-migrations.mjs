@@ -5,9 +5,10 @@ import { Client } from "pg";
 import { findDuplicateSupabaseMigrationNames } from "./supabase-migration-ledger-audit.mjs";
 import { classifyMigrationLedger, getPendingMigrationSchemaExemptions } from "./migration-ledger-preflight.mjs";
 
-const connectionString = process.env.DATABASE_URL;
+// Match drizzle.config.ts so schema/ledger verification targets the migration connection when configured.
+const connectionString = process.env.MIGRATION_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!connectionString) {
-  throw new Error("DATABASE_URL is required. Copy .env.example to .env and start PostgreSQL first.");
+  throw new Error("MIGRATION_DATABASE_URL or DATABASE_URL is required. Copy .env.example to .env and start PostgreSQL first.");
 }
 
 const journal = JSON.parse(await readFile(new URL("../drizzle/meta/_journal.json", import.meta.url), "utf8"));
