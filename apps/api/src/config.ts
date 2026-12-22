@@ -33,7 +33,7 @@ const environmentSchema = z.object({
   API_PORT: z.coerce.number().int().positive().default(3001),
   DATABASE_URL: z.string().url().refine((value) => /^postgres(?:ql)?:\/\//.test(value), { message: "DATABASE_URL must use the postgres:// or postgresql:// protocol." }),
   API_AUTH_TOKEN: z.string().trim().min(32).optional(),
-  PUBLIC_SHOP_URL: z.preprocess((value) => value === "" ? undefined : value, z.string().url().refine((value) => { const url = new URL(value); return url.protocol === "https:" && url.pathname.replace(//+$/, "") === "/shop" && !url.username && !url.password && !url.search && !url.hash; }, { message: "PUBLIC_SHOP_URL must be an HTTPS /shop URL without credentials, query, or fragment." }).optional()),
+  PUBLIC_SHOP_URL: z.preprocess((value) => value === "" ? undefined : value, z.string().url().refine((value) => { const url = new URL(value); return url.protocol === "https:" && url.pathname.replace(/\\/+$/, "") === "/shop" && !url.username && !url.password && !url.search && !url.hash; }, { message: "PUBLIC_SHOP_URL must be an HTTPS /shop URL without credentials, query, or fragment." }).optional()),
   API_AUTH_OPERATOR_ID: z.string().trim().min(1).default("development-operator"),
   API_AUTH_OPERATOR_ROLE: z.enum(["admin", "operator", "viewer"]).default("admin"),
   AUTONOMOUS_CYCLE_ENABLED: booleanEnvironment,
