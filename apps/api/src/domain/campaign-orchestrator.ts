@@ -226,11 +226,19 @@ export class CampaignOrchestrator {
             .replace(/Kode produk:\s*AOS-[A-Z0-9-]+\.?/gi, "")
             .replace(/Buka toko AffiliateOS melalui tautan di bio dan cari kode ini\./gi, "Buka toko AffiliateOS melalui tautan di bio dan cari nomor produk.");
           const referenceNumber = productReferenceNumber(liveProduct);
+          const fallbackLookupInstruction = productLookupInstruction(liveProduct);
+          const fallbackLookupInstruction = productLookupInstruction(liveProduct);
           const lookupInstruction = productLookupInstruction(liveProduct, platform === "instagram" ? this.publicShopUrl : undefined);
+          if (lookupInstruction !== fallbackLookupInstruction) {
+            generatedCaption = generatedCaption.replace(fallbackLookupInstruction, lookupInstruction);
+          }
+          if (reusable.status === "draft" && lookupInstruction !== fallbackLookupInstruction) {
+            reusableCaption = reusableCaption.replace(fallbackLookupInstruction, lookupInstruction);
+          }
           if (reusable.status === "draft" && referenceNumber && !reusableCaption.includes(lookupInstruction)) {
             reusableCaption = `${reusableCaption.trim()}\n\n${lookupInstruction}`;
           }
-          if (platform === "instagram" && reusable.status === "draft" && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(reusableCaption)) {
+          if (platform === "instagram" && reusable.status === "draft" && !buildPublicShopProductUrl(this.publicShopUrl, referenceNumber) && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(reusableCaption)) {
             reusableCaption = `${reusableCaption.trim()}\n\nLihat tautan di bio untuk memilih produk.`;
           }
           if (reusable.status === "draft" && reusableCaption !== (typeof reusable.caption === "string" ? reusable.caption : "")) {
@@ -245,7 +253,8 @@ export class CampaignOrchestrator {
           if (referenceNumber && !generatedCaption.includes(lookupInstruction)) {
             generatedCaption = `${generatedCaption.trim()}\n\n${lookupInstruction}`;
           }
-          const caption = platform === "instagram" && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(generatedCaption)
+          const hasDirectShopLink = platform === "instagram" && Boolean(buildPublicShopProductUrl(this.publicShopUrl, referenceNumber));
+          const caption = platform === "instagram" && !hasDirectShopLink && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(generatedCaption)
             ? `${generatedCaption.trim()}\n\nLihat tautan di bio untuk memilih produk.`
             : generatedCaption;
           let created = await this.content.create({ productId: input.product.id, campaignId: campaign.id, platform, contentType: "affiliate-promotion", title: generated.title, caption, script: generated.script, cta: generated.cta, status: "draft" });
