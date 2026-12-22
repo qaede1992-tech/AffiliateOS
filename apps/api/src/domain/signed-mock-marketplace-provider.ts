@@ -18,8 +18,8 @@ export class SignedMockMarketplaceProvider implements MarketplaceProvider {
   testConnection(): Promise<{ metadata: Record<string, unknown> }> {
     return Promise.resolve({ metadata: { adapter: "mock-signed", note: "Deterministic signed test adapter; not a live marketplace connection." } });
   }
-  discoverProducts(): Promise<MarketplaceProductInput[]> {
-    return Promise.resolve(this.products.map((product) => ({ ...product })));
+  discoverProducts(limit?: number): Promise<MarketplaceProductInput[]> {
+    return Promise.resolve(this.products.slice(0, limit === undefined ? undefined : Math.max(0, Math.floor(limit))).map((product) => ({ ...product })));
   }
   getProduct(externalProductId: string): Promise<MarketplaceProductInput | undefined> {
     return Promise.resolve(this.products.find((product) => product.externalProductId === externalProductId));
