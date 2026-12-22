@@ -214,7 +214,7 @@ function ShopPage() {
       <div className="public-section-heading">
         <p className="public-eyebrow">Pilihan produk</p>
         <h1>Temukan produk yang sedang kami rekomendasikan.</h1>
-        <p className="public-lead">Masukkan nomor produk atau nama yang tercantum di postingan untuk menemukan produk yang tepat. Pilih produk untuk membuka marketplace melalui tautan afiliasi yang terlacak.</p>
+        <p className="public-lead">Produk dari postingan terbaru ditampilkan lebih dahulu. Masukkan nomor produk atau nama yang tercantum di postingan untuk menemukan produk yang tepat, lalu pilih produk untuk membuka marketplace melalui tautan afiliasi yang terlacak.</p>
       </div>
       <label className="public-shop-search-label" htmlFor="public-shop-search">Cari nomor atau nama produk</label>
       <input
