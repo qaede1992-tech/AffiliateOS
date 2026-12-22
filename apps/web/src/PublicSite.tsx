@@ -154,7 +154,7 @@ const apiOrigin = (import.meta.env.VITE_API_URL as string | undefined)?.trim().r
 
 function ShopPage() {
   const [items, setItems] = useState<PublicShopItem[]>([]);
-  const [searchQuery, setSearchQuery] = useState(() => new URLSearchParams(window.location.search).get("query") ?? "");
+  const [searchQuery, setSearchQuery] = useState(() => new URLSearchParams(window.location.search).get("query")?.trim() ?? "");
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -166,10 +166,7 @@ function ShopPage() {
     const normalizedQuery = searchQuery.trim();
     if (normalizedQuery) url.searchParams.set("query", normalizedQuery);
     else url.searchParams.delete("query");
-    const nextLocation = `${url.pathname}${url.search}${url.hash}`;
-    if (nextLocation !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
-      window.history.replaceState({}, "", nextLocation);
-    }
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   }, [searchQuery]);
 
   useEffect(() => {
