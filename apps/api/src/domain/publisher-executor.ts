@@ -36,7 +36,7 @@ export class PublisherExecutor {
     private readonly productMediaAssets?: ProductMediaAssetRepository,
     private readonly dispatchReservations?: PublicationDispatchReservationRepository,
     private readonly productMediaDeliveryUrl?: (asset: ProductMediaAsset, context: { contentId: string; reservationId: string }) => Promise<string>,
-    private readonly shopeeScrapedMediaAutoPublishEnabled = false
+    _shopeeScrapedMediaAutoPublishEnabled = false
   ) {}
 
   async execute(contentId: string, now = new Date(), idempotencyKey = `content:${contentId}`, tiktokApproval?: TikTokPublicationApproval, jobId?: string): Promise<PublishExecutionResult> {
@@ -198,10 +198,7 @@ export class PublisherExecutor {
     if (requireProductMediaRights) {
       // Apply the provenance gate to product-scoped assets while preserving
       // legacy URL/content-scoped publisher paths during this rollout.
-      await assertProductMediaProvenanceForPublication(resolved, linkedProductIds, this.productMediaAssets, {
-        allowShopeePublicPageMediaWithUnverifiedRights:
-          content.platform === "instagram" && this.shopeeScrapedMediaAutoPublishEnabled
-      });
+      await assertProductMediaProvenanceForPublication(resolved, linkedProductIds, this.productMediaAssets);
     }
     return resolved;
   }
