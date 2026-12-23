@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { readBoundedJsonResponse } from "./bounded-json-response.js";
 
 export interface ShopeeImageSearchCandidate {
   mediaUrl: string;
@@ -98,7 +99,9 @@ export const searchShopeeImageCandidates = async (
     if (!response.ok) {
       throw new ShopeeImageSearchError("HTTP_ERROR", `Brave Image Search returned HTTP ${response.status}.`);
     }
-    const payload = await response.json() as BraveImageSearchResponse;
+    // Brave is an external provider too; cap its response before parsing so an
+    // unexpectedly large payload cannot consume unbounded memory or bandwidth.
+    const payload = await readBoundedJsonResponse<BraveImageSearchResponse>(response, 1_000_000);
     if (!payload || !Array.isArray(payload.results)) {
       throw new ShopeeImageSearchError("INVALID_RESPONSE", "Brave Image Search response did not contain a results array.");
     }
@@ -109,7 +112,7 @@ export const searchShopeeImageCandidates = async (
       if (!isShopeeListingUrl(result.url) || !isShopeeCdnImageUrl(result.properties?.url)) continue;
       const mediaUrl = new URL(result.properties.url).toString();
       const landingPageUrl = new URL(result.url).toString();
-      const key = `${landingPageUrl}| ${mediaUrl}`;
+      const key = `${landingPageUrl}|${mediaUrl}`;
       if (seen.has(key)) continue;
       seen.add(key);
       candidates.push({

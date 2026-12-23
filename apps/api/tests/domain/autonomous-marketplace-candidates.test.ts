@@ -158,4 +158,53 @@ describe("autonomous marketplace candidate provider", () => {
     assert.equal(result.length, 1);
     assert.equal(result[0].product.id, "product-healthy");
   });
+
+  it("enforces one global product cap across multiple active connections", async () => {
+    const calls: string[] = [];
+    const offerFor = (p: ReturnType<typeof product>, accountId: string) => ({
+      id: `offer-${p.id}`,
+      productId: p.id,
+      affiliateAccountId: accountId,
+      externalOfferId: `external-offer-${p.id}`,
+      affiliateUrl: "https://example.invalid/affiliate",
+      affiliateLinkStatus: "active" as const,
+      status: "active" as const,
+      availability: "in_stock" as const,
+      availabilityMetadata: {},
+      createdAt: p.createdAt,
+      updatedAt: p.updatedAt
+    });
+    const productsByConnection = new Map([
+      ["connection-a", [product("a-1"), product("a-2"), product("a-3")]],
+      ["connection-b", [product("b-1"), product("b-2"), product("b-3")]]
+    ]);
+    const marketplace = {
+      listConnections: async () => [
+        { id: "connection-a", slug: "connection-a", connectionMode: "affiliate_feed", enabled: true, status: "active" },
+        { id: "connection-b", slug: "connection-b", connectionMode: "affiliate_feed", enabled: true, status: "active" }
+      ],
+      getAffiliateAccount: async (slug: string) => ({ id: `account-${slug}`, affiliateId: `affiliate-${slug}`, status: "active" }),
+      listActiveProductsByMarketplace: async (id: string, limit: number) => {
+        calls.push(`products:${id}:${limit}`);
+        return (productsByConnection.get(id) ?? []).slice(0, limit);
+      },
+      listActiveAffiliateOffersForProducts: async (accountId: string, productIds: string[]) => {
+        calls.push(`offers:${accountId}:${productIds.join(",")}`);
+        return productIds.map((id) => offerFor(product(id), accountId));
+      }
+    } as any;
+
+    const result = await new AutonomousMarketplaceCandidateProvider(marketplace, {
+      maxProductsPerConnection: 10,
+      maxProductsPerCycle: 3
+    }).listCandidates({ resolveAffiliateLinks: false });
+
+    assert.equal(result.length, 3);
+    assert.deepEqual(result.map((candidate) => candidate.product.id), ["a-1", "a-2", "a-3"]);
+    assert.deepEqual(calls, [
+      "products:connection-a:3",
+      "offers:account-connection-a:a-1,a-2,a-3"
+    ]);
+  });
+
 });

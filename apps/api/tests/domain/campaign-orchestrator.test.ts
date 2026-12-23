@@ -284,7 +284,7 @@ describe("campaign orchestrator", () => {
     assert.equal(mediaAssets.assets[0]?.reference, `affiliate-media/products/${product.id}/verified-hash.mp4`);
   });
 
-  it("attaches a current Shopee public-listing image to an Instagram-only autonomous draft when explicitly enabled", async () => {
+  it("blocks autonomous Instagram campaign creation when the only stored Shopee image has unverified rights", async () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent();
     const mediaAssets = new StubMediaAssets();
@@ -309,16 +309,15 @@ describe("campaign orchestrator", () => {
       async listByProduct() { return [imageAsset]; },
       async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }; }
     };
-    const result = await new CampaignOrchestrator(
-      campaigns as never, new StubTracking() as never, content as never, undefined, undefined, undefined,
-      mediaAssets as never, undefined, productMediaAssets as never, true
-    ).execute({ opportunity, offer, product, idempotencyKey: "instagram-shopee-image-run", platforms: ["instagram"] });
+    await assert.rejects(
+      () => new CampaignOrchestrator(
+        campaigns as never, new StubTracking() as never, content as never, undefined, undefined, undefined,
+        mediaAssets as never, undefined, productMediaAssets as never, true
+      ).execute({ opportunity, offer, product, idempotencyKey: "instagram-shopee-image-run", platforms: ["instagram"] }),
+      /A stored, validated product image or video is required before autonomous Instagram campaign creation/
+    );
 
-    assert.equal(result.content.length, 1);
-    assert.deepEqual(result.content[0]?.mediaAssetIds, [mediaAssets.assets[0]?.id]);
-    assert.equal(mediaAssets.assets[0]?.kind, "image");
-    assert.equal(mediaAssets.assets[0]?.source, "object-storage");
-    assert.equal(mediaAssets.assets[0]?.reference, "local-volume/shopee-image-object");
+    assert.equal(mediaAssets.assets.length, 0);
   });
 
   it("generates new campaign copy from the revalidated live product snapshot", async () => {

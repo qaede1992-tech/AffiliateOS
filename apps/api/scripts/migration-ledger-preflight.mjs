@@ -87,28 +87,42 @@ export function findCompensatedHistoricalMigrationGaps({
 
 
 export function getPendingMigrationSchemaExemptions(pendingMigrationTags) {
+  const tables = new Set();
+  const rlsTables = new Set();
   const columns = new Set();
   const indexes = new Set();
   const exemptions = {
-    // Migration 0060 is intentionally pending in the production-like CI
-    // preflight simulation. Only its own schema objects may be absent before
-    // the migrator runs; every other existing schema contract remains checked.
+    // Only schema objects owned by an exact pending migration may be absent
+    // during the read-only pre-migration check.
     "0060_test_data_retention_markers": {
+      tables: [], rlsTables: [],
       columns: ["campaigns.is_test", "autonomous_runs.is_test"],
       indexes: ["campaigns_test_created_idx", "autonomous_runs_test_created_idx"]
     },
     "0088_affiliate_offers_verification_cursor_index": {
-      columns: [],
+      tables: [], rlsTables: [], columns: [],
       indexes: ["affiliate_offers_verification_cursor_idx"]
+    },
+    "0100_instagram_story_manual_confirmations": {
+      tables: ["story_publication_confirmations"], rlsTables: [], columns: [], indexes: []
+    },
+    "0101_story_publication_confirmations_runtime_rls": {
+      tables: [], rlsTables: ["story_publication_confirmations"], columns: [], indexes: []
+    },
+    "0102_public_shop_published_content_index": {
+      tables: [], rlsTables: [], columns: [],
+      indexes: ["content_published_product_published_at_idx"]
     }
   };
 
   for (const tag of pendingMigrationTags ?? []) {
     const exemption = exemptions[tag];
     if (!exemption) continue;
+    for (const table of exemption.tables) tables.add(table);
+    for (const table of exemption.rlsTables) rlsTables.add(table);
     for (const column of exemption.columns) columns.add(column);
     for (const index of exemption.indexes) indexes.add(index);
   }
 
-  return { columns, indexes };
+  return { tables, rlsTables, columns, indexes };
 }

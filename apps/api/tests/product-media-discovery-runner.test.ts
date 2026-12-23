@@ -270,7 +270,7 @@ test("Shopee CDN media without matching CSV provenance is never fetched", async 
 });
 
 
-test("Shopee unverified media readiness exception is Instagram-only and requires a current identity snapshot", async () => {
+test("Shopee unverified media stays blocked on every platform even with the deprecated auto-publish flag", async () => {
   const productId = "225b1671-ee54-4bcb-ac32-e2bc0198c123";
   const identitySnapshot = {
     version: 1 as const,
@@ -320,8 +320,9 @@ test("Shopee unverified media readiness exception is Instagram-only and requires
   );
 
   const instagram = await runner.getPublicationReadinessSnapshot([productId], ["instagram"]);
-  assert.deepEqual(instagram.publishableVideoProductIds, [productId]);
-  assert.deepEqual(instagram.publishableMediaProductIds, [productId]);
+  assert.deepEqual(instagram.publishableVideoProductIds, []);
+  assert.deepEqual(instagram.publishableMediaProductIds, []);
+  assert.equal(instagram.mediaReadinessScores[productId], 0);
 
   const tiktok = await runner.getPublicationReadinessSnapshot([productId], ["tiktok"]);
   assert.deepEqual(tiktok.publishableVideoProductIds, []);
@@ -898,4 +899,180 @@ test("Openverse 403 cooldown persists across runner recreation and suppresses fu
   } finally {
     resetOpenverseCircuitForTests();
   }
+});
+
+
+test("Openverse 429 cooldown persists across runner recreation and suppresses further provider requests", async () => {
+  resetOpenverseCircuitForTests();
+  const state = new Map<string, { providerKey: string; pausedUntil: string; reason: string }>();
+  const cooldowns = {
+    async findActive(providerKey: string, now: string) {
+      const value = state.get(providerKey);
+      return value && Date.parse(value.pausedUntil) > Date.parse(now) ? value : undefined;
+    },
+    async pause(input: { providerKey: string; pausedUntil: string; reason: string }) {
+      const current = state.get(input.providerKey);
+      if (!current || Date.parse(input.pausedUntil) > Date.parse(current.pausedUntil)) state.set(input.providerKey, input);
+    }
+  };
+  const product = {
+    id: "425b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Generic gadget",
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: null,
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: null
+  } as unknown as Product;
+  let openverseRequests = 0;
+  const candidates = {
+    async hasPendingByProductAndQuery() { return false; },
+    async saveMany(records: Array<Record<string, unknown>>) { return records; }
+  } as unknown as ProductMediaCandidateRepository;
+  const makeRunner = () => new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media" } as ProductMediaStorageClient,
+    { async listByProduct() { return []; } } as unknown as ProductMediaAssetRepository,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000 },
+    async (..._args: Parameters<typeof fetchPublicHttps>) => { throw new Error("Shopee page fetch must remain disabled"); },
+    candidates,
+    {
+      fetchImpl: async () => {
+        openverseRequests += 1;
+        return new Response("Rate limit exceeded", { status: 429, headers: { "content-type": "text/html", server: "cloudflare" } });
+      }
+    },
+    undefined,
+    async () => new Response(JSON.stringify({ query: { pages: [] } }), { status: 200, headers: { "content-type": "application/json" } }),
+    undefined,
+    cooldowns
+  );
+
+  try {
+    await makeRunner().discover(product, true);
+    assert.equal(openverseRequests, 1);
+    assert.equal(state.get("openverse")?.reason, "http_429");
+    resetOpenverseCircuitForTests();
+
+    await makeRunner().discover({ ...product, id: "525b1671-ee54-4bcb-ac32-e2bc0198c123" }, true);
+    assert.equal(openverseRequests, 1, "persisted cooldown must suppress Openverse after process-local state is reset");
+  } finally {
+    resetOpenverseCircuitForTests();
+  }
+});
+
+
+test("Brave Image Search provider cooldown persists across runner recreation and suppresses requests for other products", async () => {
+  const state = new Map<string, { providerKey: string; pausedUntil: string; reason: string }>();
+  const cooldowns = {
+    async findActive(providerKey: string, now: string) {
+      const value = state.get(providerKey);
+      return value && Date.parse(value.pausedUntil) > Date.parse(now) ? value : undefined;
+    },
+    async pause(input: { providerKey: string; pausedUntil: string; reason: string }) {
+      const current = state.get(input.providerKey);
+      if (!current || Date.parse(input.pausedUntil) > Date.parse(current.pausedUntil)) state.set(input.providerKey, input);
+    }
+  };
+  const product = {
+    id: "625b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Generic gadget",
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: null,
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: null
+  } as unknown as Product;
+  let braveRequests = 0;
+  const candidates = {
+    async hasPendingByProductAndQuery() { return false; },
+    async saveMany(records: Array<Record<string, unknown>>) { return records; }
+  } as unknown as ProductMediaCandidateRepository;
+  const externalIntake = {
+    async register() { return undefined; }
+  } as unknown as ExternalProductMediaCandidateService;
+  const makeRunner = () => new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media" } as ProductMediaStorageClient,
+    { async listByProduct() { return []; } } as unknown as ProductMediaAssetRepository,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000 },
+    async (..._args: Parameters<typeof fetchPublicHttps>) => { throw new Error("Shopee page fetch must remain disabled"); },
+    candidates,
+    {
+      braveApiKey: "test-brave-key",
+      fetchImpl: async (input) => {
+        if (String(input).includes("api.search.brave.com")) {
+          braveRequests += 1;
+          return new Response("provider unavailable", { status: 503 });
+        }
+        throw new Error("Unexpected catalog request without Openverse credentials.");
+      }
+    },
+    undefined,
+    async () => new Response(JSON.stringify({ query: { pages: [] } }), { status: 200, headers: { "content-type": "application/json" } }),
+    externalIntake,
+    cooldowns
+  );
+
+  await makeRunner().discover(product, true);
+  assert.equal(braveRequests, 1);
+  assert.ok(state.has("brave_image_search"));
+
+  await makeRunner().discover({ ...product, id: "725b1671-ee54-4bcb-ac32-e2bc0198c123" }, true);
+  assert.equal(braveRequests, 1, "persisted provider cooldown must suppress Brave after runner recreation");
+});
+
+
+test("does not apply Brave provider cooldown when candidate persistence fails after a successful search", async () => {
+  const state = new Map<string, { providerKey: string; pausedUntil: string; reason: string }>();
+  const cooldowns = {
+    async findActive(providerKey: string, now: string) {
+      const value = state.get(providerKey);
+      return value && Date.parse(value.pausedUntil) > Date.parse(now) ? value : undefined;
+    },
+    async pause(input: { providerKey: string; pausedUntil: string; reason: string }) {
+      state.set(input.providerKey, input);
+    }
+  };
+  const product = {
+    id: "825b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Generic gadget",
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: null,
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: null
+  } as unknown as Product;
+  const candidates = {
+    async hasPendingByProductAndQuery() { return false; },
+    async saveMany(records: Array<Record<string, unknown>>) { return records; }
+  } as unknown as ProductMediaCandidateRepository;
+  const externalIntake = {
+    async register() { throw new Error("local persistence unavailable"); }
+  } as unknown as ExternalProductMediaCandidateService;
+  const runner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media" } as ProductMediaStorageClient,
+    { async listByProduct() { return []; } } as unknown as ProductMediaAssetRepository,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000 },
+    async (..._args: Parameters<typeof fetchPublicHttps>) => { throw new Error("Shopee page fetch must remain disabled"); },
+    candidates,
+    {
+      braveApiKey: "test-brave-key",
+      fetchImpl: async () => new Response(JSON.stringify({
+        results: [{
+          title: "Generic gadget",
+          url: "https://shopee.co.id/product/123/456",
+          properties: { url: "https://images.susercontent.com/file/test-image" }
+        }]
+      }), { status: 200, headers: { "content-type": "application/json" } })
+    },
+    undefined,
+    async () => new Response(JSON.stringify({ query: { pages: [] } }), { status: 200, headers: { "content-type": "application/json" } }),
+    externalIntake,
+    cooldowns
+  );
+
+  await runner.discover(product, true);
+  assert.equal(state.has("brave_image_search"), false);
 });

@@ -6,7 +6,7 @@ import { ProductMediaIngestionService } from "./product-media-ingestion.js";
 import type { ProductMediaAssetRepository } from "./product-media-ingestion.js";
 import type { ProductMediaStorageClient } from "./supabase-storage.js";
 import { ProductPromoVideoRenderer, type ProductPromoVideoRenderResult } from "./product-promo-video-renderer.js";
-import { hasCurrentVerifiedRights, hasShopeePublicListingAutoPublishEligibility, hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
+import { hasCurrentVerifiedRights, hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
 import { evaluateProductMediaAssetReadiness } from "./media-readiness-evaluator.js";
 import { createHash, randomUUID } from "node:crypto";
 import { buildProductMediaSearchQuery, getOpenverseHttpFailureDetails, searchOpenverseProductMedia, type ProductMediaCatalogCandidate, type ProductMediaCatalogSearchOptions } from "./product-media-catalog-search.js";
@@ -23,7 +23,7 @@ export interface ProductMediaDiscoveryPolicy extends ProductMediaIngestionPolicy
   maxCandidates?: number;
   /** Explicit opt-in for bounded extraction from public Shopee product pages. */
   shopeePublicPageDiscoveryEnabled?: boolean;
-  /** Allow only explicitly tagged Shopee page media through the rights gate after identity review. */
+  /** Deprecated compatibility flag; never bypasses verified media-use rights. */
   shopeeScrapedMediaAutoPublishEnabled?: boolean;
 }
 
@@ -174,6 +174,7 @@ export class ProductMediaDiscoveryRunner {
   private readonly bucketName: string;
   private readonly promoVideoRenderer: ProductPromoVideoRenderer;
   private shopeePublicPageChallengeCooldownUntil = 0;
+  private braveImageSearchCooldownUntil = 0;
 
   constructor(
     storage: ProductMediaStorageClient,
@@ -207,13 +208,10 @@ export class ProductMediaDiscoveryRunner {
 
   private hasCurrentVerifiedIdentity(
     asset: ProductMediaAsset,
-    hashes: Map<string, string>,
-    allowShopeePublicPageMedia = false
+    hashes: Map<string, string>
   ): boolean {
     const currentHash = hashes.get(asset.productId);
-    const rightsEligible = hasCurrentVerifiedRights(asset) ||
-      (allowShopeePublicPageMedia && hasShopeePublicListingAutoPublishEligibility(asset));
-    return rightsEligible && hasSnapshotBoundProductIdentity(asset) &&
+    return hasCurrentVerifiedRights(asset) && hasSnapshotBoundProductIdentity(asset) &&
       Boolean(currentHash) && currentHash === asset.productIdentitySnapshotHash;
   }
 
@@ -250,17 +248,15 @@ export class ProductMediaDiscoveryRunner {
       : (await Promise.all(uniqueProductIds.map((productId) => this.assets.listByProduct(productId)))).flat();
     const currentIdentityHashes = await this.getCurrentIdentityHashes(uniqueProductIds);
     const uniquePlatforms = [...new Set(platforms.filter((platform) => platform === "instagram" || platform === "tiktok"))];
-    // The unverified-rights exception is deliberately Instagram-only. If a
-    // cycle targets TikTok or multiple platforms, keep the existing verified-rights gate.
-    const allowShopeePublicPageMedia = this.policy.shopeeScrapedMediaAutoPublishEnabled === true &&
-      uniquePlatforms.length === 1 && uniquePlatforms[0] === "instagram";
+    // Media discovery readiness must use the same verified-rights gate for every
+    // platform. The deprecated Shopee compatibility flag cannot authorize use.
     const publishableMedia = new Set<string>();
     const publishableVideos = new Set<string>();
     const storedVideos = new Set<string>();
 
     for (const asset of assets) {
       if (!uniqueProductIds.includes(asset.productId) || asset.bucket !== this.bucketName) continue;
-      const verified = this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes, allowShopeePublicPageMedia);
+      const verified = this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes);
       if ((asset.kind === "image" || asset.kind === "video") && verified) {
         publishableMedia.add(asset.productId);
       }
@@ -275,7 +271,7 @@ export class ProductMediaDiscoveryRunner {
         asset.productId === productId &&
         asset.bucket === this.bucketName &&
         (asset.kind === "image" || asset.kind === "video") &&
-        this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes, allowShopeePublicPageMedia)
+        this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes)
       );
       if (verifiedAssets.length === 0 || uniquePlatforms.length === 0) {
         mediaReadinessScores[productId] = 0;
@@ -877,6 +873,11 @@ export class ProductMediaDiscoveryRunner {
                 recordOpenverseFailure(openverseFailureDetails);
                 if (openverseFailureDetails?.status === 403) {
                   await this.pauseProvider("openverse", "http_403", 6 * 60 * 60_000);
+                } else if (openverseFailureDetails?.status === 429) {
+                  await this.pauseProvider("openverse", "http_429", 15 * 60_000);
+                } else if (openverseFailureDetails?.status !== undefined &&
+                  openverseFailureDetails.status >= 500 && openverseFailureDetails.status <= 599) {
+                  await this.pauseProvider("openverse", "http_5xx", 2 * 60_000);
                 }
                 discoveryProvider = "wikimedia_commons";
                 console.warn(JSON.stringify({
@@ -922,14 +923,24 @@ export class ProductMediaDiscoveryRunner {
           }
           let braveSearchHandled = false;
           if (!discoveryFailed && discovered.length === 0 && this.catalogSearchOptions.braveApiKey?.trim() && this.externalCandidateIntake) {
+            let braveProviderRequestFailed = false;
             try {
-              const shopeeCandidates = await searchShopeeImageCandidates(product.name, {
-                apiKey: this.catalogSearchOptions.braveApiKey,
-                endpoint: this.catalogSearchOptions.braveEndpoint,
-                fetchImpl: this.catalogSearchOptions.fetchImpl,
-                maxResults: 10,
-                timeoutMs: 6000
-              });
+              const bravePaused = this.braveImageSearchCooldownUntil > Date.now() ||
+                await this.isProviderCooldownActive("brave_image_search", "https://api.search.brave.com/res/v1/images/search", skipped);
+              if (bravePaused) throw new Error("Brave Image Search provider cooldown is active.");
+              let shopeeCandidates: Awaited<ReturnType<typeof searchShopeeImageCandidates>>;
+              try {
+                shopeeCandidates = await searchShopeeImageCandidates(product.name, {
+                  apiKey: this.catalogSearchOptions.braveApiKey,
+                  endpoint: this.catalogSearchOptions.braveEndpoint,
+                  fetchImpl: this.catalogSearchOptions.fetchImpl,
+                  maxResults: 10,
+                  timeoutMs: 6000
+                });
+              } catch (error) {
+                braveProviderRequestFailed = true;
+                throw error;
+              }
               let registered = 0;
               for (const [galleryIndex, candidate] of shopeeCandidates.entries()) {
                 await this.externalCandidateIntake.register(product.id, {
@@ -957,6 +968,10 @@ export class ProductMediaDiscoveryRunner {
             } catch (error) {
               catalogOutcome = "provider_error";
               discoveryFailed = true;
+              if (braveProviderRequestFailed) {
+                this.braveImageSearchCooldownUntil = Date.now() + 30 * 60_000;
+                await this.pauseProvider("brave_image_search", "provider_error", 30 * 60_000);
+              }
               console.warn(JSON.stringify({
                 event: "product_media_shopee_image_search_failed",
                 provider: "brave_image_search",

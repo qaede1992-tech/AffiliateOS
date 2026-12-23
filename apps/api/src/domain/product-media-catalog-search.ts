@@ -1,3 +1,4 @@
+import { readBoundedJsonResponse } from "./bounded-json-response.js";
 /**
  * Openverse catalog search adapter and conservative product-identity matcher.
  *
@@ -395,7 +396,7 @@ const requestOpenverseAccessToken = async (
       signal: controller.signal
     });
     if (!response.ok) throw new OpenverseHttpError(classifyOpenverseHttpFailure("token", response));
-    const payload = await response.json() as OpenverseTokenResponse;
+    const payload = await readBoundedJsonResponse<OpenverseTokenResponse>(response, 64 * 1024);
     if (typeof payload.access_token !== "string" || !payload.access_token.trim()) {
       throw new Error("Openverse authentication response did not contain an access token.");
     }
@@ -504,7 +505,7 @@ export async function searchOpenverseProductMedia(
       signal: controller.signal
     });
     if (!response.ok) throw new OpenverseHttpError(classifyOpenverseHttpFailure("search", response));
-    const payload = await response.json() as OpenverseResponse;
+    const payload = await readBoundedJsonResponse<OpenverseResponse>(response, 1_000_000);
     if (!Array.isArray(payload.results)) return [];
 
     return payload.results.slice(0, maxResults).flatMap((item) => {
