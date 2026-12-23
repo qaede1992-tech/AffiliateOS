@@ -922,7 +922,14 @@ export class ProductMediaDiscoveryRunner {
           }
           let braveSearchHandled = false;
           if (!discoveryFailed && discovered.length === 0 && this.catalogSearchOptions.braveApiKey?.trim() && this.externalCandidateIntake) {
-            try {
+            const braveSearchPaused = await this.isProviderCooldownActive(
+              "brave_image_search",
+              "https://api.search.brave.com/res/v1/images/search",
+              skipped
+            );
+            if (braveSearchPaused) {
+              catalogOutcome = "no_results";
+            } else try {
               const shopeeCandidates = await searchShopeeImageCandidates(product.name, {
                 apiKey: this.catalogSearchOptions.braveApiKey,
                 endpoint: this.catalogSearchOptions.braveEndpoint,
@@ -957,6 +964,7 @@ export class ProductMediaDiscoveryRunner {
             } catch (error) {
               catalogOutcome = "provider_error";
               discoveryFailed = true;
+              await this.pauseProvider("brave_image_search", "provider_error", 30 * 60_000);
               console.warn(JSON.stringify({
                 event: "product_media_shopee_image_search_failed",
                 provider: "brave_image_search",
