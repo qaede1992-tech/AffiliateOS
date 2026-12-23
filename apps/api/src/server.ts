@@ -121,8 +121,7 @@ const services = createServices(
         await assertProductMediaProvenanceForPublication(
           mediaAssets,
           linkedProductIds,
-          persistence.repositories.productMediaAssets,
-          { allowShopeePublicPageMediaWithUnverifiedRights: environment.AFFILIATEOS_SHOPEE_SCRAPED_MEDIA_AUTO_PUBLISH }
+          persistence.repositories.productMediaAssets
         );
       }
     }
