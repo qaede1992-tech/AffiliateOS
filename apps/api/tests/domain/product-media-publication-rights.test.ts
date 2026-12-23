@@ -3,7 +3,7 @@ import test from "node:test";
 import type { MediaAsset } from "../../src/domain/media-asset.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "../../src/domain/product-media-ingestion.js";
 import { assertProductMediaProvenanceForPublication } from "../../src/domain/product-media-publication-rights.js";
-import { hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
+import { buildProductMediaIdentitySnapshot, hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
 
 const productId = "33333333-3333-4333-8333-333333333333";
 const media: MediaAsset = {
@@ -84,6 +84,51 @@ test("blocks product media with invalid or incomplete identity review evidence",
       /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/i
     );
   }
+});
+
+
+test("keeps media identity stable when only commercial product signals change", () => {
+  const identity = {
+    productName: "Wireless Earbuds X",
+    externalProductId: "TOP006",
+    discoverySignals: {
+      productIdentity: { brand: "Acme", model: "X", sku: "AC-X", variant: "Black" },
+      priceCents: 125000,
+      stock: 42,
+      commissionRateBps: 850,
+      soldCount: 1200
+    }
+  };
+  const original = buildProductMediaIdentitySnapshot(identity);
+  const commercialUpdate = buildProductMediaIdentitySnapshot({
+    ...identity,
+    discoverySignals: {
+      productIdentity: { brand: "Acme", model: "X", sku: "AC-X", variant: "Black" },
+      priceCents: 99000,
+      stock: 0,
+      commissionRateBps: 1200,
+      soldCount: 1800
+    }
+  });
+
+  assert.equal(
+    hashProductMediaIdentitySnapshot(commercialUpdate),
+    hashProductMediaIdentitySnapshot(original),
+    "price, stock, commission and performance metrics must not invalidate product identity review"
+  );
+
+  const changedVariant = buildProductMediaIdentitySnapshot({
+    ...identity,
+    discoverySignals: {
+      ...identity.discoverySignals,
+      productIdentity: { brand: "Acme", model: "X", sku: "AC-X", variant: "White" }
+    }
+  });
+  assert.notEqual(
+    hashProductMediaIdentitySnapshot(changedVariant),
+    hashProductMediaIdentitySnapshot(original),
+    "a real product-identity change must invalidate the reviewed snapshot"
+  );
 });
 
 test("uses a canonical hash regardless of JSON object key order", async () => {
