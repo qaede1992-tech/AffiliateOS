@@ -236,6 +236,64 @@ try {
     }
   }
 
+  // Verify the Story confirmation table's actual column, primary-key, and
+  // foreign-key contract whenever the table exists.
+  if (actualTables.has("story_publication_confirmations")) {
+    const { rows: storyColumnRows } = await client.query(
+      `SELECT column_name, data_type, udt_name, is_nullable, character_maximum_length, column_default
+         FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'story_publication_confirmations'`
+    );
+    const storyColumns = new Map(storyColumnRows.map((row) => [row.column_name, row]));
+    const expectedStoryColumns = {
+      content_id: { data_type: "uuid", udt_name: "uuid", is_nullable: "NO" },
+      confirmed_at: { data_type: "timestamp with time zone", udt_name: "timestamptz", is_nullable: "NO" },
+      source: { data_type: "character varying", udt_name: "varchar", is_nullable: "NO", character_maximum_length: 30 },
+      external_story_id: { data_type: "character varying", udt_name: "varchar", is_nullable: "YES", character_maximum_length: 500 }
+    };
+    for (const [column, expected] of Object.entries(expectedStoryColumns)) {
+      const actual = storyColumns.get(column);
+      if (!actual) {
+        errors.push(`story_publication_confirmations is missing required column ${column}.`);
+        continue;
+      }
+      for (const [property, value] of Object.entries(expected)) {
+        if (actual[property] !== value) {
+          errors.push(`story_publication_confirmations.${column} expected ${property}=${value}, found ${actual[property]}.`);
+        }
+      }
+      if (column === "source" &&
+          !actual.column_default?.toLowerCase().includes("manual_operator")) {
+        errors.push(`story_publication_confirmations.source must default to manual_operator; found ${actual.column_default}.`);
+      }
+    }
+
+    const { rows: storyConstraintRows } = await client.query(
+      `SELECT contype, pg_get_constraintdef(oid) AS definition
+         FROM pg_constraint
+        WHERE conrelid = 'public.story_publication_confirmations'::regclass`
+    );
+    const normalizeStoryConstraint = (definition) =>
+      definition.toLowerCase().replaceAll('"', "").replace(/\\s+/g, " ").trim();
+    const hasStoryPrimaryKey = storyConstraintRows.some((row) =>
+      row.contype === "p" &&
+      normalizeStoryConstraint(row.definition).includes("primary key (content_id)")
+    );
+    const hasStoryCascadeForeignKey = storyConstraintRows.some((row) => {
+      const definition = normalizeStoryConstraint(row.definition);
+      return row.contype === "f" &&
+        definition.includes("foreign key (content_id) references content(id)") &&
+        definition.includes("on delete cascade");
+    });
+    if (!hasStoryPrimaryKey) {
+      errors.push("story_publication_confirmations must have PRIMARY KEY (content_id).");
+    }
+    if (!hasStoryCascadeForeignKey) {
+      errors.push("story_publication_confirmations.content_id must reference public.content(id) ON DELETE CASCADE.");
+    }
+  }
+
   // Migration 0103 preserves mutable evaluation fields but removes runtime
   // DELETE permission from the decision-history table.
   if (!pendingMigrationTags.has("0103_autonomous_decision_audit_no_delete")) {
@@ -256,6 +314,27 @@ try {
   const missingIndexes = expectedIndexesToCheck.filter((index) => !actualIndexes.has(index));
   if (missingIndexes.length > 0) {
     errors.push(`Missing expected indexes: ${missingIndexes.join(", ")}.`);
+  }
+
+  // Verify the partial Public Shop index's target, key order, and predicate.
+  // A missing index is allowed only while its exact creating migration is pending.
+  const { rows: publicShopIndexRows } = await client.query(
+    `SELECT indexname, indexdef FROM pg_indexes
+      WHERE schemaname = 'public'
+        AND indexname = 'content_published_product_published_at_idx'`
+  );
+  const publicShopIndex = publicShopIndexRows[0];
+  if (publicShopIndex) {
+    const definition = publicShopIndex.indexdef.toLowerCase().replaceAll('"', "").replace(/\\s+/g, " ").trim();
+    if (!definition.includes("on public.content using btree (product_id, published_at)") ||
+        !definition.includes("where") ||
+        !definition.includes("status") ||
+        !definition.includes("published") ||
+        !definition.includes("published_at is not null")) {
+      errors.push("content_published_product_published_at_idx has an incompatible target, key order, or partial predicate.");
+    }
+  } else if (!pendingSchemaIndexes.has("content_published_product_published_at_idx")) {
+    errors.push("Missing required partial index content_published_product_published_at_idx.");
   }
 
   const { rows: columnRows } = await client.query(
