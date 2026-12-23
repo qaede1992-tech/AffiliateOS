@@ -25,6 +25,53 @@ interface BraveImageSearchResponse {
   results?: BraveImageResult[];
 }
 
+const MAX_BRAVE_IMAGE_SEARCH_RESPONSE_BYTES = 512_000;
+
+const readBoundedJson = async (response: Response): Promise<unknown> => {
+  const declaredLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_BRAVE_IMAGE_SEARCH_RESPONSE_BYTES) {
+    throw new ShopeeImageSearchError("INVALID_RESPONSE", "Brave Image Search response exceeded the configured size limit.");
+  }
+  if (!response.body) {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > MAX_BRAVE_IMAGE_SEARCH_RESPONSE_BYTES) {
+      throw new ShopeeImageSearchError("INVALID_RESPONSE", "Brave Image Search response exceeded the configured size limit.");
+    }
+    try { return JSON.parse(text) as unknown; } catch {
+      throw new ShopeeImageSearchError("INVALID_RESPONSE", "Brave Image Search returned invalid JSON.");
+    }
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_BRAVE_IMAGE_SEARCH_RESPONSE_BYTES) {
+        await reader.cancel();
+        throw new ShopeeImageSearchError("INVALID_RESPONSE", "Brave Image Search response exceeded the configured size limit.");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+  } catch {
+    throw new ShopeeImageSearchError("INVALID_RESPONSE", "Brave Image Search returned invalid JSON.");
+  }
+};
+
 export class ShopeeImageSearchError extends Error {
   constructor(readonly code: "NOT_CONFIGURED" | "HTTP_ERROR" | "INVALID_RESPONSE" | "TIMEOUT", message: string) {
     super(message);
@@ -98,7 +145,7 @@ export const searchShopeeImageCandidates = async (
     if (!response.ok) {
       throw new ShopeeImageSearchError("HTTP_ERROR", `Brave Image Search returned HTTP ${response.status}.`);
     }
-    const payload = await response.json() as BraveImageSearchResponse;
+    const payload = await readBoundedJson(response) as BraveImageSearchResponse;
     if (!payload || !Array.isArray(payload.results)) {
       throw new ShopeeImageSearchError("INVALID_RESPONSE", "Brave Image Search response did not contain a results array.");
     }
