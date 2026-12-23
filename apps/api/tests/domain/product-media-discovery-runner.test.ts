@@ -1387,6 +1387,28 @@ test("ingests and system-verifies the exact Shopee product gallery without re-do
     },
     async remove() {}
   };
+  const discoveryAttempts = new Map<string, { fingerprint: string; nextRetryAt: string; outcome?: string }>();
+  const attemptRepository = {
+    async claim(input: { productId: string; fingerprint: string; now: string; leaseUntil: string }) {
+      const current = discoveryAttempts.get(input.productId);
+      if (current && current.fingerprint === input.fingerprint && Date.parse(current.nextRetryAt) > Date.parse(input.now)) {
+        return false;
+      }
+      discoveryAttempts.set(input.productId, {
+        fingerprint: input.fingerprint,
+        nextRetryAt: input.leaseUntil,
+        outcome: "in_progress"
+      });
+      return true;
+    },
+    async complete(input: { productId: string; fingerprint: string; outcome: string; now: string; nextRetryAt: string }) {
+      discoveryAttempts.set(input.productId, {
+        fingerprint: input.fingerprint,
+        nextRetryAt: input.nextRetryAt,
+        outcome: input.outcome
+      });
+    }
+  };
   const runner = new ProductMediaDiscoveryRunner(
     storage as never,
     repository as never,
@@ -1394,7 +1416,7 @@ test("ingests and system-verifies the exact Shopee product gallery without re-do
     fetcher as never,
     undefined,
     {},
-    undefined,
+    attemptRepository,
     globalThis.fetch,
     { async register() { return { id: "candidate" }; } } as never
   );
@@ -1414,7 +1436,9 @@ test("ingests and system-verifies the exact Shopee product gallery without re-do
   assert.equal(reviewCalls[0]?.actorId, "system:shopee-public-page-identity-match");
   assert.equal(second.stored.length, 1);
   assert.equal(second.stored[0]?.identityStatus, "verified");
-  assert.equal(pageFetches, 2, "without a discovery-attempt repository, only the page is fetched again");
+  assert.equal(second.pageFetched, false, "a successful public-page discovery must be suppressed during its persisted cooldown");
+  assert.equal(pageFetches, 1, "the same product snapshot must not trigger a second Shopee page request");
+  assert.equal(discoveryAttempts.get(shopeeProduct.id)?.outcome, "success");
   assert.equal(mediaFetches, 1, "stable candidate provenance must prevent repeated CDN downloads");
   assert.equal(uploads, 1, "stable candidate provenance must prevent repeated storage writes");
   assert.equal(reviewCalls.length, 1, "an unchanged identity snapshot must not append duplicate system reviews");
