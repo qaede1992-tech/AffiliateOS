@@ -494,16 +494,19 @@ test("Shopee CSV re-import without media columns preserves media URLs and per-as
     }]
   });
 
+  const connection = await connections.findBySlug("shopee-affiliate-feed");
+  assert.ok(connection);
+  const beforeNoMediaReimport = await products.findByMarketplaceProduct(connection.id, baseItem.externalProductId);
+  assert.ok(beforeNoMediaReimport);
   const noMediaReimport = await service.importShopeeAffiliateFeed({
     affiliateId,
     sourceReference: "shopee-export-2026-12-11-no-media.csv",
     items: [{ ...baseItem }]
   });
-  assert.equal(noMediaReimport.changed, false, "an export without media columns must not cause product writes");
-
-  const connection = await connections.findBySlug("shopee-affiliate-feed");
-  assert.ok(connection);
+  assert.equal(noMediaReimport.importedProducts, 1);
   const afterNoMediaReimport = await products.findByMarketplaceProduct(connection.id, baseItem.externalProductId);
+  assert.equal(afterNoMediaReimport?.updatedAt, beforeNoMediaReimport.updatedAt, "an export without media columns must not rewrite the product");
+
   assert.equal(afterNoMediaReimport?.imageUrl, "https://cf.shopee.co.id/file/first-image.jpg");
   assert.equal(afterNoMediaReimport?.videoUrl, "https://down-id.img.susercontent.com/file/first-video.mp4");
   assert.deepEqual(afterNoMediaReimport?.discoverySignals?.mediaImport, {
