@@ -85,13 +85,13 @@ class StubDistribution {
 
 describe("campaign orchestrator", () => {
   it("builds a direct HTTPS Public Shop URL for a product reference", () => {
-    assert.equal(buildPublicShopProductUrl("https://affiliateos.example/shop", "123"), "https://affiliateos.example/shop?query=SKU+123");
+    assert.equal(buildPublicShopProductUrl("https://affiliateos.example/shop", "123"), "https://affiliateos.example/shop?query=123");
     assert.equal(buildPublicShopProductUrl(undefined, "123"), undefined);
     assert.equal(buildPublicShopProductUrl("https://affiliateos.example/shop", undefined), undefined);
   });
 
   it("adds a direct Public Shop product link to Instagram only when configured", async () => {
-    const productWithReference = { ...product, referenceNumber: "123" };
+    const productWithReference = { ...product, referenceNumber: 123 };
     const opportunityWithReference = { ...opportunity, product: productWithReference };
     const instagramContent = new StubContent();
     instagramContent.validateProductForPublication = async () => productWithReference;
