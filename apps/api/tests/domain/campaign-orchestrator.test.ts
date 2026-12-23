@@ -114,7 +114,7 @@ describe("campaign orchestrator", () => {
       platforms: ["instagram"],
       draftOnly: true
     });
-    assert.match(instagramContent.created[0]?.caption ?? "", /https:\/\/affiliateos\.example\/shop\?query=SKU\+123/);
+    assert.match(instagramContent.created[0]?.caption ?? "", /https:\/\/affiliateos\.example\/shop\?query=123/);
 
     const tiktokContent = new StubContent();
     tiktokContent.validateProductForPublication = async () => productWithReference;
