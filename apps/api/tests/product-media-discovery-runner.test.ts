@@ -1020,3 +1020,58 @@ test("Brave Image Search provider cooldown persists across runner recreation and
   await makeRunner().discover({ ...product, id: "725b1671-ee54-4bcb-ac32-e2bc0198c123" }, true);
   assert.equal(braveRequests, 1, "persisted provider cooldown must suppress Brave after runner recreation");
 });
+
+
+test("does not apply Brave provider cooldown when candidate persistence fails after a successful search", async () => {
+  const state = new Map<string, { providerKey: string; pausedUntil: string; reason: string }>();
+  const cooldowns = {
+    async findActive(providerKey: string, now: string) {
+      const value = state.get(providerKey);
+      return value && Date.parse(value.pausedUntil) > Date.parse(now) ? value : undefined;
+    },
+    async pause(input: { providerKey: string; pausedUntil: string; reason: string }) {
+      state.set(input.providerKey, input);
+    }
+  };
+  const product = {
+    id: "825b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Generic gadget",
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: null,
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: null
+  } as unknown as Product;
+  const candidates = {
+    async hasPendingByProductAndQuery() { return false; },
+    async saveMany(records: Array<Record<string, unknown>>) { return records; }
+  } as unknown as ProductMediaCandidateRepository;
+  const externalIntake = {
+    async register() { throw new Error("local persistence unavailable"); }
+  } as unknown as ExternalProductMediaCandidateService;
+  const runner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media" } as ProductMediaStorageClient,
+    { async listByProduct() { return []; } } as unknown as ProductMediaAssetRepository,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000 },
+    async (..._args: Parameters<typeof fetchPublicHttps>) => { throw new Error("Shopee page fetch must remain disabled"); },
+    candidates,
+    {
+      braveApiKey: "test-brave-key",
+      fetchImpl: async () => new Response(JSON.stringify({
+        results: [{
+          title: "Generic gadget",
+          url: "https://shopee.co.id/product/123/456",
+          properties: { url: "https://images.susercontent.com/file/test-image" }
+        }]
+      }), { status: 200, headers: { "content-type": "application/json" } })
+    },
+    undefined,
+    async () => new Response(JSON.stringify({ query: { pages: [] } }), { status: 200, headers: { "content-type": "application/json" } }),
+    externalIntake,
+    cooldowns
+  );
+
+  await runner.discover(product, true);
+  assert.equal(state.has("brave_image_search"), false);
+});
