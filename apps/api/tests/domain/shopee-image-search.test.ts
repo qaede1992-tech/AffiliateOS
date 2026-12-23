@@ -68,3 +68,43 @@ test("rejects non-official endpoints and reports provider errors without exposin
     (error: unknown) => error instanceof ShopeeImageSearchError && error.code === "HTTP_ERROR" && !error.message.includes("secret")
   );
 });
+
+test("rejects oversized Brave image search responses before parsing", async () => {
+  await assert.rejects(
+    () => searchShopeeImageCandidates("rak", {
+      apiKey: "test-secret",
+      fetchImpl: (async () => new Response("{}", {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "content-length": "600000"
+        }
+      })) as typeof fetch
+    }),
+    (error: unknown) => error instanceof ShopeeImageSearchError &&
+      error.code === "INVALID_RESPONSE" &&
+      /size limit/.test(error.message)
+  );
+});
+
+test("rejects chunked Brave image search responses that exceed the byte limit", async () => {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(" ".repeat(300_000)));
+      controller.enqueue(new TextEncoder().encode(" ".repeat(300_000)));
+      controller.close();
+    }
+  });
+  await assert.rejects(
+    () => searchShopeeImageCandidates("rak", {
+      apiKey: "test-secret",
+      fetchImpl: (async () => new Response(body, {
+        status: 200,
+        headers: { "content-type": "application/json" }
+      })) as typeof fetch
+    }),
+    (error: unknown) => error instanceof ShopeeImageSearchError &&
+      error.code === "INVALID_RESPONSE" &&
+      /size limit/.test(error.message)
+  );
+});
