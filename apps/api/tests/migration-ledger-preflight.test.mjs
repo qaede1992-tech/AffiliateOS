@@ -129,12 +129,32 @@ test("pending schema exemptions are limited to objects created by the exact pend
   assert.deepEqual([...known.indexes].sort(), ["autonomous_runs_test_created_idx", "campaigns_test_created_idx"]);
 
   const unknown = getPendingMigrationSchemaExemptions(new Set(["0088_unreviewed_schema_change"]));
+  assert.equal(unknown.tables.size, 0);
+  assert.equal(unknown.rlsTables.size, 0);
   assert.equal(unknown.columns.size, 0);
   assert.equal(unknown.indexes.size, 0);
 
   const verificationIndex = getPendingMigrationSchemaExemptions(
     new Set(["0088_affiliate_offers_verification_cursor_index"])
   );
+  assert.equal(verificationIndex.tables.size, 0);
   assert.equal(verificationIndex.columns.size, 0);
   assert.deepEqual([...verificationIndex.indexes], ["affiliate_offers_verification_cursor_idx"]);
+
+  const storyFoundation = getPendingMigrationSchemaExemptions(
+    new Set(["0100_instagram_story_manual_confirmations"])
+  );
+  assert.deepEqual([...storyFoundation.tables], ["story_publication_confirmations"]);
+  assert.equal(storyFoundation.rlsTables.size, 0);
+
+  const storyRls = getPendingMigrationSchemaExemptions(
+    new Set(["0101_story_publication_confirmations_runtime_rls"])
+  );
+  assert.equal(storyRls.tables.size, 0);
+  assert.deepEqual([...storyRls.rlsTables], ["story_publication_confirmations"]);
+
+  const publicShopIndex = getPendingMigrationSchemaExemptions(
+    new Set(["0102_public_shop_published_content_index"])
+  );
+  assert.deepEqual([...publicShopIndex.indexes], ["content_published_product_published_at_idx"]);
 });

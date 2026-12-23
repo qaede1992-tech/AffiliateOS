@@ -1419,3 +1419,55 @@ test("ingests and system-verifies the exact Shopee product gallery without re-do
   assert.equal(uploads, 1, "stable candidate provenance must prevent repeated storage writes");
   assert.equal(reviewCalls.length, 1, "an unchanged identity snapshot must not append duplicate system reviews");
 });
+
+
+test("deprecated Shopee auto-publish flag never treats unverified media rights as publishable", async () => {
+  const snapshot = identitySnapshotFor(product.id);
+  const snapshotHash = hashProductMediaIdentitySnapshot(snapshot);
+  const scraped = withIdentitySnapshot({
+    id: "asset-shopee-unverified",
+    productId: product.id,
+    kind: "image",
+    bucket: "affiliate-media",
+    objectKey: `products/${product.id}/shopee-image.jpg`,
+    mimeType: "image/jpeg",
+    byteSize: 1024,
+    width: 1080,
+    height: 1080,
+    sha256: "f".repeat(64),
+    sourceUrl: "https://down-id.img.susercontent.com/file/product-media.jpg",
+    sourceProvider: "shopee-public-page",
+    sourceLandingPageUrl: "https://shopee.co.id/product/123/456",
+    sourcePublisher: "Shopee public product listing",
+    rightsStatus: "unverified",
+    rightsBasis: null,
+    rightsEvidenceUrl: null,
+    rightsVerifiedAt: null,
+    identityStatus: "verified",
+    identityReviewedBy: "test-reviewer",
+    identityReviewedAt: new Date().toISOString(),
+    identityReviewReason: "Product identity checked against the current listing and model details.",
+    createdAt: new Date().toISOString()
+  });
+  const repository = {
+    async listByProduct(id: string) { return id === product.id ? [scraped] : []; },
+    async listByProducts(ids: string[]) { return ids.includes(product.id) ? [scraped] : []; },
+    async getCurrentProductIdentitySnapshots(ids: string[]) {
+      return ids.includes(product.id) ? [{ productId: product.id, snapshot, hash: snapshotHash }] : [];
+    }
+  };
+  const runner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media", upload: async () => ({ bucket: "affiliate-media", key: "unused" }), remove: async () => {} } as never,
+    repository as never,
+    {
+      maxImageBytes: 1024,
+      maxVideoBytes: 1024,
+      shopeeScrapedMediaAutoPublishEnabled: true
+    }
+  );
+
+  const readiness = await runner.getPublicationReadinessSnapshot([product.id], ["instagram"]);
+  assert.deepEqual(readiness.publishableMediaProductIds, []);
+  assert.deepEqual(readiness.publishableVideoProductIds, []);
+  assert.equal(readiness.mediaReadinessScores[product.id], 0);
+});

@@ -154,12 +154,20 @@ const apiOrigin = (import.meta.env.VITE_API_URL as string | undefined)?.trim().r
 
 function ShopPage() {
   const [items, setItems] = useState<PublicShopItem[]>([]);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(() => new URLSearchParams(window.location.search).get("query")?.trim() ?? "");
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const pageSize = 24;
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const normalizedQuery = searchQuery.trim();
+    if (normalizedQuery) url.searchParams.set("query", normalizedQuery);
+    else url.searchParams.delete("query");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  }, [searchQuery]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -214,7 +222,7 @@ function ShopPage() {
       <div className="public-section-heading">
         <p className="public-eyebrow">Pilihan produk</p>
         <h1>Temukan produk yang sedang kami rekomendasikan.</h1>
-        <p className="public-lead">Masukkan nomor produk atau nama yang tercantum di postingan untuk menemukan produk yang tepat. Pilih produk untuk membuka marketplace melalui tautan afiliasi yang terlacak.</p>
+        <p className="public-lead">Produk dari postingan terbaru ditampilkan lebih dahulu. Masukkan nomor produk atau nama yang tercantum di postingan untuk menemukan produk yang tepat. Pilih produk untuk membuka marketplace melalui tautan afiliasi yang terlacak.</p>
       </div>
       <label className="public-shop-search-label" htmlFor="public-shop-search">Cari nomor atau nama produk</label>
       <input

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { AffiliateOffer, Campaign, Content, Product, TrackingLink } from "@affiliateos/shared";
-import { CampaignOrchestrator, DeterministicCampaignContentGenerator } from "../../src/domain/campaign-orchestrator.js";
+import { buildPublicShopProductUrl, CampaignOrchestrator, DeterministicCampaignContentGenerator } from "../../src/domain/campaign-orchestrator.js";
 import { hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
 import { AutonomousRunService } from "../../src/domain/autonomous-run-service.js";
 import { InMemoryAutonomousRunRepository } from "../../src/domain/autonomous-run.js";
@@ -84,6 +84,63 @@ class StubDistribution {
 }
 
 describe("campaign orchestrator", () => {
+  it("builds a direct HTTPS Public Shop URL for a product reference", () => {
+    assert.equal(buildPublicShopProductUrl("https://affiliateos.example/shop", "123"), "https://affiliateos.example/shop?query=123");
+    assert.equal(buildPublicShopProductUrl(undefined, "123"), undefined);
+    assert.equal(buildPublicShopProductUrl("https://affiliateos.example/shop", undefined), undefined);
+  });
+
+  it("adds a direct Public Shop product link to Instagram only when configured", async () => {
+    const productWithReference = { ...product, referenceNumber: 123 };
+    const opportunityWithReference = { ...opportunity, product: productWithReference };
+    const instagramContent = new StubContent();
+    instagramContent.validateProductForPublication = async () => productWithReference;
+    await new CampaignOrchestrator(
+      new StubCampaigns() as never,
+      new StubTracking() as never,
+      instagramContent as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      "https://affiliateos.example/shop"
+    ).execute({
+      opportunity: opportunityWithReference,
+      offer,
+      product: productWithReference,
+      platforms: ["instagram"],
+      draftOnly: true
+    });
+    assert.match(instagramContent.created[0]?.caption ?? "", /https:\/\/affiliateos\.example\/shop\?query=123/);
+
+    const tiktokContent = new StubContent();
+    tiktokContent.validateProductForPublication = async () => productWithReference;
+    await new CampaignOrchestrator(
+      new StubCampaigns() as never,
+      new StubTracking() as never,
+      tiktokContent as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      "https://affiliateos.example/shop"
+    ).execute({
+      opportunity: opportunityWithReference,
+      offer,
+      product: productWithReference,
+      platforms: ["tiktok"],
+      draftOnly: true
+    });
+    assert.doesNotMatch(tiktokContent.created[0]?.caption ?? "", /https:\/\/affiliateos\.example\/shop\?query=/);
+    assert.match(tiktokContent.created[0]?.caption ?? "", /tautan di bio/);
+  });
+
   it("revalidates the live product before creating campaign artifacts", async () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent() as StubContent & { validateProductForPublication: () => Promise<never> };
@@ -227,7 +284,7 @@ describe("campaign orchestrator", () => {
     assert.equal(mediaAssets.assets[0]?.reference, `affiliate-media/products/${product.id}/verified-hash.mp4`);
   });
 
-  it("attaches a current Shopee public-listing image to an Instagram-only autonomous draft when explicitly enabled", async () => {
+  it("blocks autonomous Instagram campaign creation when the only stored Shopee image has unverified rights", async () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent();
     const mediaAssets = new StubMediaAssets();
@@ -252,16 +309,15 @@ describe("campaign orchestrator", () => {
       async listByProduct() { return [imageAsset]; },
       async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }; }
     };
-    const result = await new CampaignOrchestrator(
-      campaigns as never, new StubTracking() as never, content as never, undefined, undefined, undefined,
-      mediaAssets as never, undefined, productMediaAssets as never, true
-    ).execute({ opportunity, offer, product, idempotencyKey: "instagram-shopee-image-run", platforms: ["instagram"] });
+    await assert.rejects(
+      () => new CampaignOrchestrator(
+        campaigns as never, new StubTracking() as never, content as never, undefined, undefined, undefined,
+        mediaAssets as never, undefined, productMediaAssets as never, true
+      ).execute({ opportunity, offer, product, idempotencyKey: "instagram-shopee-image-run", platforms: ["instagram"] }),
+      /A stored, validated product image or video is required before autonomous Instagram campaign creation/
+    );
 
-    assert.equal(result.content.length, 1);
-    assert.deepEqual(result.content[0]?.mediaAssetIds, [mediaAssets.assets[0]?.id]);
-    assert.equal(mediaAssets.assets[0]?.kind, "image");
-    assert.equal(mediaAssets.assets[0]?.source, "object-storage");
-    assert.equal(mediaAssets.assets[0]?.reference, "local-volume/shopee-image-object");
+    assert.equal(mediaAssets.assets.length, 0);
   });
 
   it("generates new campaign copy from the revalidated live product snapshot", async () => {
@@ -734,5 +790,6 @@ describe("campaign orchestrator", () => {
     assert.equal(generated.cta, "Lihat detail produk");
     assert.doesNotMatch(generated.caption, /Strong commission potential/);
   });
+
 
 });

@@ -4,16 +4,20 @@ import type { AutonomousCandidateProvider, AutonomousExecutionCandidate } from "
 
 export type AutonomousMarketplaceCandidateProviderOptions = {
   maxProductsPerConnection?: number;
+  /** Hard cap across all active connections in one autonomous cycle. */
+  maxProductsPerCycle?: number;
 };
 
 export class AutonomousMarketplaceCandidateProvider implements AutonomousCandidateProvider {
   private readonly maxProductsPerConnection: number;
+  private readonly maxProductsPerCycle: number;
 
   constructor(
     private readonly marketplace: MarketplaceService,
     options: AutonomousMarketplaceCandidateProviderOptions = {}
   ) {
     this.maxProductsPerConnection = Math.max(1, options.maxProductsPerConnection ?? 100);
+    this.maxProductsPerCycle = Math.max(1, options.maxProductsPerCycle ?? 100);
   }
 
   async getCandidateByProductId(productId: string): Promise<AutonomousExecutionCandidate | undefined> {
@@ -35,22 +39,29 @@ export class AutonomousMarketplaceCandidateProvider implements AutonomousCandida
     const connections = await this.marketplace.listConnections();
     const activeConnections = connections.filter((connection) => connection.enabled && connection.status === "active");
     const candidates: AutonomousExecutionCandidate[] = [];
+    const seenProductIds = new Set<string>();
 
     for (const connection of activeConnections) {
+      const remaining = this.maxProductsPerCycle - seenProductIds.size;
+      if (remaining <= 0) break;
+      const connectionLimit = Math.min(this.maxProductsPerConnection, remaining);
       try {
         const affiliateAccount = await this.marketplace.getAffiliateAccount(connection.slug);
         if (!affiliateAccount.affiliateId || affiliateAccount.status !== "active") continue;
         const products = connection.connectionMode === "affiliate_feed"
-        ? await this.marketplace.listActiveProductsByMarketplace(connection.id, this.maxProductsPerConnection)
-        : (await this.marketplace.discoverProducts(connection.slug))
+        ? await this.marketplace.listActiveProductsByMarketplace(connection.id, connectionLimit)
+        : (await this.marketplace.discoverProducts(connection.slug, connectionLimit))
           .filter((product) => product.status === "active")
-          .slice(0, this.maxProductsPerConnection);
+          .slice(0, connectionLimit);
       // Affiliate-feed offers are already persisted locally. Load the catalog once
       // per connection instead of re-reading every offer for every product.
       const affiliateFeedOffers = connection.connectionMode === "affiliate_feed" && products.length > 0
         ? await this.marketplace.listActiveAffiliateOffersForProducts(affiliateAccount.id, products.map((product) => product.id)).catch(() => [])
         : undefined;
       for (const product of products) {
+        if (seenProductIds.has(product.id)) continue;
+        if (seenProductIds.size >= this.maxProductsPerCycle) break;
+        seenProductIds.add(product.id);
         try {
           const offers = connection.connectionMode === "affiliate_feed"
             ? (affiliateFeedOffers ?? [])

@@ -51,6 +51,9 @@ try {
   ].join("\n"));
   assert.ok(tableResult.rows.length > 0, "Expected application tables in public schema.");
   const appendOnlyTables = new Set(["product_media_rights_audits", "product_media_candidate_review_audits", "product_media_identity_audits", "product_media_deletion_audits", "pre_media_eligibility_evidence"]);
+  // Decision outcome/evaluation fields remain mutable, but application runtime
+  // must never delete the historical decision record.
+  const deleteRestrictedTables = new Set([...appendOnlyTables, "autonomous_decision_audits"]);
   assert.ok(
     tableResult.rows.some((table) => appendOnlyTables.has(table.relname)),
     "The append-only product media rights audit table must exist."
@@ -62,7 +65,8 @@ try {
     assert.equal(table.can_insert, true, table.relname + " must be insertable by the runtime role.");
     const appendOnly = appendOnlyTables.has(table.relname);
     assert.equal(table.can_update, !appendOnly, table.relname + (appendOnly ? " must not be updatable by the runtime role." : " must be updatable by the runtime role."));
-    assert.equal(table.can_delete, !appendOnly, table.relname + (appendOnly ? " must not be deletable by the runtime role." : " must be deletable by the runtime role."));
+    const deleteRestricted = deleteRestrictedTables.has(table.relname);
+    assert.equal(table.can_delete, !deleteRestricted, table.relname + (deleteRestricted ? " must not be deletable by the runtime role." : " must be deletable by the runtime role."));
     assert.equal(table.can_truncate, false, table.relname + " must not allow runtime TRUNCATE.");
     assert.equal(table.can_trigger, false, table.relname + " must not allow runtime TRIGGER privilege.");
     assert.equal(table.has_runtime_policy, true, table.relname + " must have the explicit runtime RLS policy.");

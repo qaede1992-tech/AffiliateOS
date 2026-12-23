@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ShopeeAffiliateGraphqlClient } from "../src/domain/shopee-affiliate-graphql-client.js";
+import { BoundedJsonResponseError } from "../src/domain/bounded-json-response.js";
 
 test("ShopeeAffiliateGraphqlClient signs and maps discovery",async()=>{
 
@@ -36,4 +37,16 @@ test("ShopeeAffiliateGraphqlClient maps detailed conversion reports and paginate
  }});
  const rows=await client.conversionReportDetailed("2023-11-14T00:00:00.000Z");
  assert.equal(calls,2); assert.equal(rows.length,2); assert.equal(rows[0]?.totalCommissionCents,2500000); assert.equal(rows[0]?.clickTime,"2023-11-14T22:13:20.000Z"); assert.equal(rows[1]?.netCommissionCents,1200000); assert.equal(rows[1]?.orders[0]?.items[0]?.actualAmountCents,10000000);
+});
+
+
+test("ShopeeAffiliateGraphqlClient rejects oversized GraphQL responses before parsing", async () => {
+    const client = new ShopeeAffiliateGraphqlClient({
+      market: "ID",
+      credentials: { appId: "123", secret: "secret" },
+      fetchImpl: async () => new Response("{}", {
+        headers: { "content-length": "1000001" }
+      })
+    });
+    await assert.rejects(() => client.productOfferV2(1), BoundedJsonResponseError);
 });

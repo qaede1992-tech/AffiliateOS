@@ -121,8 +121,7 @@ const services = createServices(
         await assertProductMediaProvenanceForPublication(
           mediaAssets,
           linkedProductIds,
-          persistence.repositories.productMediaAssets,
-          { allowShopeePublicPageMediaWithUnverifiedRights: environment.AFFILIATEOS_SHOPEE_SCRAPED_MEDIA_AUTO_PUBLISH }
+          persistence.repositories.productMediaAssets
         );
       }
     }
@@ -178,7 +177,8 @@ const services = createServices(
       }
     : undefined,
   environment.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY,
-  environment.AFFILIATEOS_SHOPEE_SCRAPED_MEDIA_AUTO_PUBLISH
+  environment.AFFILIATEOS_SHOPEE_SCRAPED_MEDIA_AUTO_PUBLISH,
+  environment.PUBLIC_SHOP_URL
 );
 const deletionAssets = persistence.repositories.productMediaAssets;
 let productMediaDeletionCleanupWorker: ProductMediaDeletionCleanupWorker | undefined;
