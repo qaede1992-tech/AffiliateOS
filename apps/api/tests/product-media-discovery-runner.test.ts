@@ -270,7 +270,7 @@ test("Shopee CDN media without matching CSV provenance is never fetched", async 
 });
 
 
-test("Shopee unverified media readiness exception is Instagram-only and requires a current identity snapshot", async () => {
+test("Shopee unverified media stays blocked on every platform even with the deprecated auto-publish flag", async () => {
   const productId = "225b1671-ee54-4bcb-ac32-e2bc0198c123";
   const identitySnapshot = {
     version: 1 as const,
@@ -320,8 +320,9 @@ test("Shopee unverified media readiness exception is Instagram-only and requires
   );
 
   const instagram = await runner.getPublicationReadinessSnapshot([productId], ["instagram"]);
-  assert.deepEqual(instagram.publishableVideoProductIds, [productId]);
-  assert.deepEqual(instagram.publishableMediaProductIds, [productId]);
+  assert.deepEqual(instagram.publishableVideoProductIds, []);
+  assert.deepEqual(instagram.publishableMediaProductIds, []);
+  assert.equal(instagram.mediaReadinessScores[productId], 0);
 
   const tiktok = await runner.getPublicationReadinessSnapshot([productId], ["tiktok"]);
   assert.deepEqual(tiktok.publishableVideoProductIds, []);
