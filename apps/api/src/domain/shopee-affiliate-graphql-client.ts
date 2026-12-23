@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readBoundedJsonResponse } from "./bounded-json-response.js";
 import type { MarketplaceOfferInput, MarketplaceProductInput } from "@affiliateos/shared";
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
@@ -96,7 +97,7 @@ export class ShopeeAffiliateGraphqlClient {
     const body=JSON.stringify({query,variables}),timestamp=Math.floor(this.now()/1000).toString();
     const signature=createHash("sha256").update(this.options.credentials.appId+timestamp+body+this.options.credentials.secret,"utf8").digest("hex");
     const response=await this.fetchImpl(this.endpoint,{method:"POST",headers:{"content-type":"application/json",authorization:"SHA256 Credential="+this.options.credentials.appId+", Timestamp="+timestamp+", Signature="+signature},body});
-    const payload=(await response.json()) as GraphqlResponse<T>;
+    const payload=await readBoundedJsonResponse<GraphqlResponse<T>>(response, 1_000_000);
     if(!response.ok)throw new Error("Shopee Affiliate HTTP error: "+response.status);
     if(payload.errors&&payload.errors.length){const first=payload.errors[0]; if(!first) throw new Error("Shopee Affiliate GraphQL error: unknown error"); const code=first.extensions&&first.extensions.code?" ["+first.extensions.code+"]":"";throw new Error("Shopee Affiliate GraphQL error"+code+": "+(first.message||"unknown error"));}
     if(!payload.data)throw new Error("Shopee Affiliate returned no GraphQL data."); return payload.data;
