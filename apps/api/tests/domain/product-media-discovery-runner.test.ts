@@ -1174,6 +1174,58 @@ test("skips external catalog calls and discovery writes while a media candidate 
 });
 
 
+test("fails closed without external catalog calls when pending-review lookup is unavailable", async () => {
+  let providerCalls = 0;
+  let saveCalls = 0;
+  let claimCalls = 0;
+  const candidateRepository = {
+    async hasPendingByProductAndQuery() {
+      throw new Error("candidate store temporarily unavailable");
+    },
+    async listPendingByProduct() {
+      throw new Error("fallback pending lookup must not run after targeted lookup failure");
+    },
+    async saveMany() {
+      saveCalls++;
+      return [];
+    }
+  };
+  const attemptRepository = {
+    async claim() {
+      claimCalls++;
+      return true;
+    },
+    async complete() {}
+  };
+  const runner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media", upload: async () => ({ bucket: "affiliate-media", key: "unused" }), remove: async () => {} } as never,
+    {
+      async listByProduct() { return []; },
+      async findByProductAndHash() { return undefined; },
+      async save(asset: ProductMediaAsset) { return asset; }
+    },
+    { maxImageBytes: 1024, maxVideoBytes: 1024 },
+    undefined,
+    candidateRepository as never,
+    { fetchImpl: (async () => {
+      providerCalls++;
+      return new Response(JSON.stringify({ results: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch },
+    attemptRepository
+  );
+
+  const result = await runner.discover({
+    ...product,
+    productUrl: "https://shopee.co.id/product/123/456"
+  }, true);
+
+  assert.equal(providerCalls, 0, "uncertain pending-review state must not trigger external provider traffic");
+  assert.equal(claimCalls, 0, "a failed pending lookup must not claim a discovery lease");
+  assert.equal(saveCalls, 0, "a failed pending lookup must not create duplicate candidate rows");
+  assert.ok(result.skipped.some((item) => item.reason === "catalog_pending_candidate_check_unavailable"));
+});
+
+
 test("uses Path 2 catalog discovery when explicit Shopee CDN media cannot be ingested", async () => {
   resetOpenverseCircuitForTests();
   let providerCalls = 0;
