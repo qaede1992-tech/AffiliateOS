@@ -899,3 +899,67 @@ test("Openverse 403 cooldown persists across runner recreation and suppresses fu
     resetOpenverseCircuitForTests();
   }
 });
+
+
+test("ingests Shopee CSV image media with exact import provenance and keeps rights unverified", async () => {
+  const importedAt = "2026-12-13T10:00:00.000Z";
+  const product = {
+    id: "325b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Rak Lipstick",
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: "https://down-id.img.susercontent.com/file/product-image.png",
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: {
+      mediaImport: {
+        image: {
+          source: "shopee-affiliate-csv",
+          sourceReference: "affiliate-export.csv",
+          importedAt
+        }
+      }
+    }
+  } as unknown as Product;
+  const png = new Uint8Array(Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII=",
+    "base64"
+  ));
+  const fetchOptions: Array<Record<string, unknown>> = [];
+  const saved: Array<Record<string, unknown>> = [];
+  const storage = {
+    bucketName: "affiliate-media",
+    async upload(input: { key: string; contentType: string }) {
+      assert.equal(input.contentType, "image/png");
+      return { bucket: "affiliate-media", key: input.key };
+    },
+    async remove() {}
+  } as unknown as ProductMediaStorageClient;
+  const assets = {
+    async listByProduct() { return []; },
+    async findByProductAndHash() { return undefined; },
+    async save(asset: Record<string, unknown>) { saved.push(asset); return asset; }
+  } as unknown as ProductMediaAssetRepository;
+  const runner = new ProductMediaDiscoveryRunner(
+    storage,
+    assets,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000 },
+    async (url, options) => {
+      fetchOptions.push(options as unknown as Record<string, unknown>);
+      return { url, status: 200, headers: { "content-type": "image/png" }, bytes: png };
+    }
+  );
+
+  const result = await runner.discover(product, true);
+
+  assert.equal(fetchOptions.length, 1);
+  assert.deepEqual(fetchOptions[0]?.allowedHosts, ["susercontent.com", "shopeeusercontent.com"]);
+  assert.equal(result.stored.length, 1);
+  assert.equal(result.stored[0]?.kind, "image");
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0]?.sourceUrl, product.imageUrl);
+  assert.equal(saved[0]?.sourceImportProvider, "shopee-affiliate-csv");
+  assert.equal(saved[0]?.sourceImportReference, "affiliate-export.csv");
+  assert.equal(saved[0]?.sourceImportedAt, importedAt);
+  assert.equal(saved[0]?.rightsStatus, "unverified");
+});
