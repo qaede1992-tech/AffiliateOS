@@ -899,3 +899,80 @@ test("Openverse 403 cooldown persists across runner recreation and suppresses fu
     resetOpenverseCircuitForTests();
   }
 });
+
+
+test("Brave image-search provider cooldown survives runner recreation and blocks searches for other products", async () => {
+  const state = new Map<string, { providerKey: string; pausedUntil: string; reason: string }>();
+  const cooldowns = {
+    async findActive(providerKey: string, now: string) {
+      const value = state.get(providerKey);
+      return value && Date.parse(value.pausedUntil) > Date.parse(now) ? value : undefined;
+    },
+    async pause(input: { providerKey: string; pausedUntil: string; reason: string }) {
+      const current = state.get(input.providerKey);
+      if (!current || Date.parse(input.pausedUntil) > Date.parse(current.pausedUntil)) {
+        state.set(input.providerKey, input);
+      }
+    }
+  };
+  const product = (id: string) => ({
+    id,
+    name: "USB Hub",
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: null,
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: null
+  } as unknown as Product);
+  let braveRequests = 0;
+  const candidates = {
+    async hasPendingByProductAndQuery() { return false; },
+    async saveMany(records: Array<Record<string, unknown>>) { return records; }
+  } as unknown as ProductMediaCandidateRepository;
+  const makeRunner = () => new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media" } as ProductMediaStorageClient,
+    { async listByProduct() { return []; } } as unknown as ProductMediaAssetRepository,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000 },
+    async (..._args: Parameters<typeof fetchPublicHttps>) => {
+      throw new Error("Shopee public-page discovery is disabled");
+    },
+    candidates,
+    {
+      braveApiKey: "test-brave-key",
+      fetchImpl: (async (input: string | URL | Request) => {
+        const url = new URL(String(input));
+        if (url.hostname === "api.openverse.org") {
+          return new Response(JSON.stringify({ results: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+        if (url.hostname === "api.search.brave.com") {
+          braveRequests += 1;
+          return new Response("provider unavailable", { status: 503 });
+        }
+        throw new Error("Unexpected provider host");
+      }) as typeof fetch
+    },
+    undefined,
+    fetch,
+    { async register() { return { candidate: {}, created: true }; } } as never,
+    cooldowns
+  );
+
+  const first = await makeRunner().discover(product("625b1671-ee54-4bcb-ac32-e2bc0198c123"), true);
+  assert.equal(braveRequests, 1);
+  assert.ok(state.has("brave_image_search"));
+  const pause = state.get("brave_image_search");
+  assert.ok(pause);
+  const pauseDuration = Date.parse(pause.pausedUntil) - Date.now();
+  assert.ok(pauseDuration > 29 * 60_000 && pauseDuration <= 30 * 60_000);
+  assert.ok(first.skipped.some((item) => item.reason === "shopee_image_search_failed"));
+
+  // A new runner represents a restarted API process; persisted cooldown state
+  // must suppress another Brave request for a different product.
+  const second = await makeRunner().discover(product("725b1671-ee54-4bcb-ac32-e2bc0198c123"), true);
+  assert.equal(braveRequests, 1);
+  assert.ok(second.skipped.some((item) => item.reason.includes("brave_image_search_provider_cooldown_active")));
+});
