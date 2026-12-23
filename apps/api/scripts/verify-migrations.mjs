@@ -275,7 +275,7 @@ try {
         WHERE conrelid = 'public.story_publication_confirmations'::regclass`
     );
     const normalizeStoryConstraint = (definition) =>
-      definition.toLowerCase().replaceAll('"', "").replace(/\\s+/g, " ").trim();
+      definition.toLowerCase().replaceAll('"', "").replace(/\s+/g, " ").trim();
     const hasStoryPrimaryKey = storyConstraintRows.some((row) =>
       row.contype === "p" &&
       normalizeStoryConstraint(row.definition).includes("primary key (content_id)")
@@ -325,7 +325,7 @@ try {
   );
   const publicShopIndex = publicShopIndexRows[0];
   if (publicShopIndex) {
-    const definition = publicShopIndex.indexdef.toLowerCase().replaceAll('"', "").replace(/\\s+/g, " ").trim();
+    const definition = publicShopIndex.indexdef.toLowerCase().replaceAll('"', "").replace(/\s+/g, " ").trim();
     if (!definition.includes("on public.content using btree (product_id, published_at)") ||
         !definition.includes("where") ||
         !definition.includes("status") ||
