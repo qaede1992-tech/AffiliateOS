@@ -168,7 +168,7 @@ test("blocks unregistered external URLs on product-linked promotional content", 
   const fixture = await setup("verified", unregisteredUrl);
   await assert.rejects(
     fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
-    /product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication/i
+    /product media provenance is missing or ambiguous, or product identity is not verified/i
   );
   assert.equal(fixture.getProviderCalls(), 0);
 });
