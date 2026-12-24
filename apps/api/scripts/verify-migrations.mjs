@@ -220,6 +220,7 @@ const expectedColumns = [
   ["product_media_candidates", "reviewed_by"], ["product_media_candidates", "reviewed_at"],
   ["product_media_candidates", "review_reason"], ["product_media_candidates", "reviewed_product_identity_snapshot"],
   ["product_media_candidates", "reviewed_product_identity_snapshot_hash"], ["product_media_candidates", "source_metadata"],
+  ["product_media_candidates", "created_at"], ["product_media_candidates", "updated_at"],
   ["product_media_candidate_review_audits", "id"], ["product_media_candidate_review_audits", "candidate_id"],
   ["product_media_candidate_review_audits", "product_id"], ["product_media_candidate_review_audits", "actor_id"],
   ["product_media_candidate_review_audits", "actor_role"], ["product_media_candidate_review_audits", "action"],
@@ -469,6 +470,42 @@ try {
     const definition = testDataIndexDefs.get(name);
     if (!definition || !definition.includes(`on public.${table} using btree (is_test, created_at)`)) {
       errors.push(`Missing or incompatible index definition for ${name}; expected public.${table}(is_test, created_at).`);
+    }
+  }
+
+  // Verify media indexes by their owning table and ordered key columns, not just by name.
+  const mediaIndexContracts = [
+    ["product_media_assets_product_hash_unique", "product_media_assets", "(product_id, sha256)"],
+    ["product_media_assets_bucket_key_unique", "product_media_assets", "(bucket, object_key)"],
+    ["product_media_assets_product_kind_idx", "product_media_assets", "(product_id, kind, created_at desc)"],
+    ["product_media_assets_source_candidate_unique", "product_media_assets", "(source_candidate_id) where (source_candidate_id is not null)"],
+    ["product_media_assets_identity_status_idx", "product_media_assets", "(identity_status, product_id)"],
+    ["product_media_assets_rights_status_idx", "product_media_assets", "(rights_status, product_id)"],
+    ["product_media_assets_deletion_status_created_idx", "product_media_assets", "(deletion_status, created_at)"],
+    ["product_media_assets_cleanup_due_idx", "product_media_assets", "(deletion_status, storage_cleanup_next_attempt_at, storage_cleanup_lease_until, deleted_at)"],
+    ["product_media_candidates_product_review_idx", "product_media_candidates", "(product_id, review_status, created_at desc)"],
+    ["product_media_candidates_product_kind_review_idx", "product_media_candidates", "(product_id, media_kind, review_status)"],
+    ["product_media_candidate_review_audits_candidate_created_idx", "product_media_candidate_review_audits", "(candidate_id, created_at desc)"],
+    ["product_media_candidate_review_audits_product_created_idx", "product_media_candidate_review_audits", "(product_id, created_at desc)"],
+    ["product_media_identity_audits_asset_created_idx", "product_media_identity_audits", "(asset_id, created_at desc)"],
+    ["product_media_identity_audits_product_created_idx", "product_media_identity_audits", "(product_id, created_at desc)"],
+    ["product_media_rights_audits_asset_created_idx", "product_media_rights_audits", "(asset_id, created_at desc)"],
+    ["product_media_rights_audits_product_created_idx", "product_media_rights_audits", "(product_id, created_at desc)"],
+    ["product_media_deletion_audits_asset_created_idx", "product_media_deletion_audits", "(asset_id, created_at desc)"],
+    ["product_media_provider_cooldowns_paused_until_idx", "product_media_provider_cooldowns", "(paused_until)"]
+  ].filter(([name]) => !pendingSchemaIndexes.has(name));
+  const { rows: mediaIndexRows } = await client.query(
+    "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY($1::text[])",
+    [mediaIndexContracts.map(([name]) => name)]
+  );
+  const mediaIndexDefinitions = new Map(mediaIndexRows.map((row) => [
+    row.indexname,
+    row.indexdef.toLowerCase().replaceAll('"', "").replace(/\\s+/g, " ").trim()
+  ]));
+  for (const [name, table, requiredDefinition] of mediaIndexContracts) {
+    const definition = mediaIndexDefinitions.get(name);
+    if (!definition || !definition.includes(`on public.${table} using btree ${requiredDefinition}`)) {
+      errors.push(`Missing or incompatible media index definition for ${name}; expected public.${table} ${requiredDefinition}.`);
     }
   }
 
