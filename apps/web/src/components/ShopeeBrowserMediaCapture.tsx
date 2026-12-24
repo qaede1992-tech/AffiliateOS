@@ -37,12 +37,14 @@ const isCaptureManifest = (value: unknown): value is CaptureManifest => {
 
 export function ShopeeBrowserMediaCapture({ product }: { product: Product }) {
   const [manifest, setManifest] = useState<File | null>(null);
+  const [sourcePublisher, setSourcePublisher] = useState("");
   const [running, setRunning] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const importCapture = async () => {
     if (!manifest) { setError("Pilih file JSON hasil tangkapan halaman produk terlebih dahulu."); return; }
+    if (!sourcePublisher.trim()) { setError("Isi nama penerbit atau pemegang izin yang tercantum pada sumber/bukti."); return; }
     if (manifest.size > 2 * 1024 * 1024) { setError("Ukuran manifest maksimal 2 MiB."); return; }
     setRunning(true); setError(null); setNotice(null);
     try {
@@ -77,6 +79,7 @@ export function ShopeeBrowserMediaCapture({ product }: { product: Product }) {
             mediaUrl: candidate.url,
             landingPageUrl: parsed.pageUrl,
             title: parsed.pageTitle.trim().slice(0, 500) || product.name,
+            sourcePublisher: sourcePublisher.trim(),
             galleryIndex: candidate.index
           });
           saved += 1;
@@ -100,6 +103,10 @@ export function ShopeeBrowserMediaCapture({ product }: { product: Product }) {
         pemanggilan API privat, pengunduhan aset, atau pengubahan status hak.
       </small>
       <p><a href="/shopee-media-capture.html" target="_blank" rel="noreferrer">Petunjuk dan bookmarklet penangkap media</a></p>
+      <label htmlFor="shopee-browser-media-publisher">Penerbit atau pemegang izin yang tercantum pada sumber/bukti</label>
+      <input id="shopee-browser-media-publisher" type="text" value={sourcePublisher} maxLength={255} disabled={running}
+        onChange={(event) => setSourcePublisher(event.currentTarget.value)} placeholder="Masukkan nama pihak yang benar-benar teridentifikasi" />
+      <small>Jangan menebak atau otomatis mengisi “Shopee” jika bukan pihak yang tercantum. Metadata ini bukan persetujuan hak; bukti penggunaan tetap harus diperiksa terpisah.</small>
       <label htmlFor="shopee-browser-media-manifest">File JSON hasil tangkapan</label>
       <input id="shopee-browser-media-manifest" type="file" accept=".json,application/json" disabled={running}
         onChange={(event) => setManifest(event.currentTarget.files?.[0] ?? null)} />
