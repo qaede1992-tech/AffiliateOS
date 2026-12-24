@@ -80,11 +80,15 @@ const hasAllowedProductMediaForPublication = (asset: ProductMediaAsset): boolean
   // Publication requires reviewed product identity, not a separate rights-status approval.
   hasVerifiedProductIdentity(asset);
 
+/**
+ * Legacy metadata predicate retained for audit/reporting compatibility only.
+ * It must not be used to decide media eligibility, readiness, delivery, or
+ * publication. Product identity is enforced independently by
+ * hasVerifiedProductIdentity().
+ */
 export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
-  // Product media must independently prove both legal usage rights and that
-  // the asset depicts the linked product. A valid license cannot establish
-  // product identity; require the audited human identity decision for every
-  // product-scoped asset, not only AI-edited derivatives.
+  // This predicate describes the optional rights metadata record only.
+  // It is deliberately separate from the product-identity publication policy.
   if (!hasVerifiedProductIdentity(asset)) return false;
 
   if (
@@ -125,9 +129,10 @@ export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
 };
 
 /**
- * Re-checks product-linked media immediately before provider dispatch.
- * Product-linked content must use persisted product-media rows and a current,
- * snapshot-bound product-identity review. Usage-rights metadata is not a publication gate.
+ * Legacy-named compatibility guard that re-checks product-linked media
+ * immediately before provider dispatch. Product-linked content must use
+ * persisted product-media rows and a current, snapshot-bound product-identity
+ * review. Rights status, evidence, and review are never publication gates.
  */
 export async function assertProductMediaRightsForPublication(
   mediaAssets: MediaAsset[],
@@ -155,7 +160,7 @@ export async function assertProductMediaRightsForPublication(
     const objectKey = media.reference.slice(separator + 1);
     const segments = objectKey.split("/");
     // Product-linked promotional content must never fall back to untracked
-    // content-scoped uploads: those objects have no persisted product-rights row.
+    // content-scoped uploads: those objects have no persisted product-media row.
     // Organic content without a linked product retains the legacy upload path.
     // Local-volume product assets use opaque UUID object keys rather than the
     // legacy products/<productId>/... namespace. Resolve those references
