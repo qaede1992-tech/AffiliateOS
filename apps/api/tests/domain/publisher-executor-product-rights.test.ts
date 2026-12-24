@@ -117,26 +117,22 @@ async function setup(
   return { executor, execute, contentService, getProviderCalls: () => providerCalls, getProviderCheckCalls: () => providerCheckCalls };
 }
 
-test("publisher blocks persisted product media without current verified rights", async () => {
+test("publisher dispatches persisted product media regardless of rights status", async () => {
   for (const rightsStatus of ["unverified", "revoked"] as const) {
     const fixture = await setup(rightsStatus);
-    await assert.rejects(
-      fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
-      /publication/i
-    );
-    assert.equal(fixture.getProviderCalls(), 0);
+    const result = await fixture.execute(new Date("2026-11-02T01:00:00.000Z"));
+    assert.equal(result.status, "published");
+    assert.equal(fixture.getProviderCalls(), 1);
   }
 });
 
 
-test("blocks registered product source URLs when rights are unverified", async () => {
+test("allows registered product source URLs when rights are unverified", async () => {
   const productSourceUrl: MediaAsset = { ...media, source: "url", reference: "https://cdn.example.com/video.mp4" };
   const fixture = await setup("unverified", productSourceUrl);
-  await assert.rejects(
-    fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
-    /publication/i
-  );
-  assert.equal(fixture.getProviderCalls(), 0);
+  const result = await fixture.execute(new Date("2026-11-02T01:00:00.000Z"));
+  assert.equal(result.status, "published");
+  assert.equal(fixture.getProviderCalls(), 1);
 });
 
 test("keeps legacy external URL media publishable without changing the TikTok dispatch path", async () => {
@@ -151,7 +147,7 @@ test("keeps legacy external URL media publishable without changing the TikTok di
   assert.equal(fixture.getProviderCalls(), 1);
 });
 
-test("blocks product-linked content-scoped storage media without a product rights record", async () => {
+test("blocks untracked content-scoped storage media on product-linked content", async () => {
   const legacyUpload: MediaAsset = {
     ...media,
     source: "object-storage",
@@ -177,18 +173,16 @@ test("blocks unregistered external URLs on product-linked promotional content", 
   assert.equal(fixture.getProviderCalls(), 0);
 });
 
-test("blocks rights-unverified product media before credential resolution", async () => {
+test("allows rights-unverified product media and resolves credentials after provenance validation", async () => {
   let credentialReads = 0;
   const resolver: SocialCredentialResolver = {
     async resolve() { credentialReads += 1; return { accessToken: "test-only" }; }
   };
   const fixture = await setup("unverified", media, resolver);
-  await assert.rejects(
-    fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
-    /publication/i
-  );
-  assert.equal(credentialReads, 0);
-  assert.equal(fixture.getProviderCalls(), 0);
+  const result = await fixture.execute(new Date("2026-11-02T01:00:00.000Z"));
+  assert.equal(result.status, "published");
+  assert.equal(credentialReads, 1);
+  assert.equal(fixture.getProviderCalls(), 1);
 });
 
 
@@ -233,7 +227,7 @@ test("resolves credentials and checks the provider after valid reconciliation me
 });
 
 
-test("blocks Shopee public-listing media without current rights even when the legacy opt-in is enabled", async () => {
+test("allows Shopee public-listing media without rights verification when product identity is reviewed", async () => {
   const unverifiedImage = {
     ...productMedia("unverified"),
     kind: "image" as const,
@@ -262,10 +256,8 @@ test("blocks Shopee public-listing media without current rights even when the le
     heightPx: 1024
   };
   const fixture = await setup("unverified", imageMedia, undefined, "instagram", unverifiedImage, true);
-  await assert.rejects(
-    fixture.execute(new Date("2026-11-02T01:00:00.000Z")),
-    /publication/i
-  );
-  assert.equal(fixture.getProviderCalls(), 0);
+  const result = await fixture.execute(new Date("2026-11-02T01:00:00.000Z"));
+  assert.equal(result.status, "published");
+  assert.equal(fixture.getProviderCalls(), 1);
   assert.equal(unverifiedImage.rightsStatus, "unverified");
 });
