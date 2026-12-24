@@ -143,7 +143,7 @@ test("pending schema exemptions are limited to objects created by the exact pend
 });
 
 test("pending Shopee media migrations exempt only their exact new tables, columns, and indexes", () => {
-  const pending = getPendingMigrationSchemaExemptions(new Set(["0076_product_media_candidates", "0078_product_media_candidate_review_audit", "0084_product_media_identity_review", "0087_product_media_discovery_cooldown", "0091_product_media_video_candidates", "0094_product_media_deletion_lifecycle", "0096_product_media_identity_snapshot", "0097_product_media_candidate_source_metadata", "0098_product_media_provider_cooldowns"]));
+  const pending = getPendingMigrationSchemaExemptions(new Set(["0076_product_media_candidates", "0078_product_media_candidate_review_audit", "0084_product_media_identity_review", "0087_product_media_discovery_cooldown", "0091_product_media_video_candidates", "0094_product_media_deletion_lifecycle", "0095_product_media_deletion_reference_guards", "0096_product_media_identity_snapshot", "0097_product_media_candidate_source_metadata", "0098_product_media_provider_cooldowns"]));
   assert.deepEqual([...pending.tables].sort(), ["product_media_candidate_review_audits", "product_media_candidates", "product_media_deletion_audits", "product_media_discovery_attempts", "product_media_identity_audits", "product_media_provider_cooldowns"]);
   assert.equal(pending.columns.has("product_media_candidates.id"), true);
   assert.equal(pending.columns.has("product_media_candidate_review_audits.previous_status"), true);
@@ -155,6 +155,9 @@ test("pending Shopee media migrations exempt only their exact new tables, column
   assert.equal(pending.columns.has("product_media_candidates.source_metadata"), true);
   assert.equal(pending.columns.has("product_media_assets.product_identity_snapshot_hash"), true);
   assert.equal(pending.indexes.has("product_media_candidates_product_kind_review_idx"), true);
+  assert.equal(pending.indexes.has("product_media_candidates_product_provider_hash_unique"), true);
+  assert.equal(pending.indexes.has("media_assets_reference_source_idx"), true);
+  assert.equal(pending.indexes.has("publication_dispatch_reservations_media_assets_gin_idx"), true);
   assert.equal(pending.indexes.has("product_media_provider_cooldowns_paused_until_idx"), true);
   const unrelated = getPendingMigrationSchemaExemptions(new Set(["0097_product_media_candidate_source_metadata"]));
   assert.deepEqual([...unrelated.tables], []);
