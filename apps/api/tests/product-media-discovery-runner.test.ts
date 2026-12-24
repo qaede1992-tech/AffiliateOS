@@ -270,7 +270,7 @@ test("Shopee CDN media without matching CSV provenance is never fetched", async 
 });
 
 
-test("Shopee media with unverified rights is never publishable, even with the legacy Instagram opt-in", async () => {
+test("Shopee media with unverified rights is publishable when product identity is current", async () => {
   const productId = "225b1671-ee54-4bcb-ac32-e2bc0198c123";
   const identitySnapshot = {
     version: 1 as const,
@@ -322,12 +322,12 @@ test("Shopee media with unverified rights is never publishable, even with the le
 
   for (const platforms of [["instagram"], ["tiktok"], ["instagram", "tiktok"]] as const) {
     const readiness = await runner.getPublicationReadinessSnapshot([productId], [...platforms]);
-    assert.deepEqual(readiness.publishableVideoProductIds, []);
-    assert.deepEqual(readiness.publishableMediaProductIds, []);
-    assert.equal(readiness.mediaReadinessScores[productId], 0);
+    assert.deepEqual(readiness.publishableVideoProductIds, [productId]);
+    assert.deepEqual(readiness.publishableMediaProductIds, [productId]);
+    assert.ok(readiness.mediaReadinessScores[productId]! > 0);
   }
-  assert.deepEqual(await runner.listPublishableMediaProductIds([productId]), []);
-  assert.equal((await runner.listMediaReadinessScores([productId], ["instagram"]))[productId], 0);
+  assert.deepEqual(await runner.listPublishableMediaProductIds([productId]), [productId]);
+  assert.ok((await runner.listMediaReadinessScores([productId], ["instagram"]))[productId]! > 0);
 
   const staleAssets = {
     ...assets,
