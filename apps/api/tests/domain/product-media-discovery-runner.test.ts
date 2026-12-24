@@ -589,7 +589,7 @@ test("Shopee media with unverified rights is publishable when product identity i
   assert.ok((await runner.listMediaReadinessScores([product.id], ["instagram"]))[product.id]! > 0);
 });
 
-test("scores only current rights-verified persisted media for target platform readiness", async () => {
+test("scores only current identity-verified persisted media for target platform readiness", async () => {
   const snapshot = identitySnapshotFor(product.id);
   const asset: ProductMediaAsset = {
     id: "asset-1", productId: product.id, kind: "image", bucket: "affiliate-media",
