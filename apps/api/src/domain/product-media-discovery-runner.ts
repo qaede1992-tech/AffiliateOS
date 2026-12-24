@@ -6,7 +6,7 @@ import { ProductMediaIngestionService } from "./product-media-ingestion.js";
 import type { ProductMediaAssetRepository } from "./product-media-ingestion.js";
 import type { ProductMediaStorageClient } from "./supabase-storage.js";
 import { ProductPromoVideoRenderer, type ProductPromoVideoRenderResult } from "./product-promo-video-renderer.js";
-import { hasCurrentVerifiedRights, hasShopeePublicListingAutoPublishEligibility, hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
+import { hasCurrentVerifiedRights, hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
 import { evaluateProductMediaAssetReadiness } from "./media-readiness-evaluator.js";
 import { createHash, randomUUID } from "node:crypto";
 import { buildProductMediaSearchQuery, getOpenverseHttpFailureDetails, searchOpenverseProductMedia, type ProductMediaCatalogCandidate, type ProductMediaCatalogSearchOptions } from "./product-media-catalog-search.js";
@@ -23,7 +23,7 @@ export interface ProductMediaDiscoveryPolicy extends ProductMediaIngestionPolicy
   maxCandidates?: number;
   /** Explicit opt-in for bounded extraction from public Shopee product pages. */
   shopeePublicPageDiscoveryEnabled?: boolean;
-  /** Allow only explicitly tagged Shopee page media through the rights gate after identity review. */
+  /** @deprecated Retained for configuration compatibility; never bypasses rights verification. */
   shopeeScrapedMediaAutoPublishEnabled?: boolean;
 }
 
@@ -207,13 +207,10 @@ export class ProductMediaDiscoveryRunner {
 
   private hasCurrentVerifiedIdentity(
     asset: ProductMediaAsset,
-    hashes: Map<string, string>,
-    allowShopeePublicPageMedia = false
+    hashes: Map<string, string>
   ): boolean {
     const currentHash = hashes.get(asset.productId);
-    const rightsEligible = hasCurrentVerifiedRights(asset) ||
-      (allowShopeePublicPageMedia && hasShopeePublicListingAutoPublishEligibility(asset));
-    return rightsEligible && hasSnapshotBoundProductIdentity(asset) &&
+    return hasCurrentVerifiedRights(asset) && hasSnapshotBoundProductIdentity(asset) &&
       Boolean(currentHash) && currentHash === asset.productIdentitySnapshotHash;
   }
 
@@ -250,17 +247,13 @@ export class ProductMediaDiscoveryRunner {
       : (await Promise.all(uniqueProductIds.map((productId) => this.assets.listByProduct(productId)))).flat();
     const currentIdentityHashes = await this.getCurrentIdentityHashes(uniqueProductIds);
     const uniquePlatforms = [...new Set(platforms.filter((platform) => platform === "instagram" || platform === "tiktok"))];
-    // The unverified-rights exception is deliberately Instagram-only. If a
-    // cycle targets TikTok or multiple platforms, keep the existing verified-rights gate.
-    const allowShopeePublicPageMedia = this.policy.shopeeScrapedMediaAutoPublishEnabled === true &&
-      uniquePlatforms.length === 1 && uniquePlatforms[0] === "instagram";
     const publishableMedia = new Set<string>();
     const publishableVideos = new Set<string>();
     const storedVideos = new Set<string>();
 
     for (const asset of assets) {
       if (!uniqueProductIds.includes(asset.productId) || asset.bucket !== this.bucketName) continue;
-      const verified = this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes, allowShopeePublicPageMedia);
+      const verified = this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes);
       if ((asset.kind === "image" || asset.kind === "video") && verified) {
         publishableMedia.add(asset.productId);
       }
@@ -275,7 +268,7 @@ export class ProductMediaDiscoveryRunner {
         asset.productId === productId &&
         asset.bucket === this.bucketName &&
         (asset.kind === "image" || asset.kind === "video") &&
-        this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes, allowShopeePublicPageMedia)
+        this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes)
       );
       if (verifiedAssets.length === 0 || uniquePlatforms.length === 0) {
         mediaReadinessScores[productId] = 0;
