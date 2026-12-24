@@ -143,8 +143,14 @@ test("pending schema exemptions are limited to objects created by the exact pend
 });
 
 test("pending Shopee media migrations exempt only their exact new tables, columns, and indexes", () => {
-  const pending = getPendingMigrationSchemaExemptions(new Set(["0076_product_media_candidates", "0078_product_media_candidate_review_audit", "0084_product_media_identity_review", "0091_product_media_video_candidates", "0096_product_media_identity_snapshot", "0097_product_media_candidate_source_metadata", "0098_product_media_provider_cooldowns"]));
+  const pending = getPendingMigrationSchemaExemptions(new Set(["0076_product_media_candidates", "0078_product_media_candidate_review_audit", "0084_product_media_identity_review", "0087_product_media_discovery_cooldown", "0091_product_media_video_candidates", "0094_product_media_deletion_lifecycle", "0096_product_media_identity_snapshot", "0097_product_media_candidate_source_metadata", "0098_product_media_provider_cooldowns"]));
   assert.deepEqual([...pending.tables].sort(), ["product_media_candidate_review_audits", "product_media_candidates", "product_media_identity_audits", "product_media_provider_cooldowns"]);
+  assert.equal(pending.columns.has("product_media_candidates.id"), true);
+  assert.equal(pending.columns.has("product_media_candidate_review_audits.previous_status"), true);
+  assert.equal(pending.columns.has("product_media_identity_audits.previous_identity_status"), true);
+  assert.equal(pending.columns.has("product_media_discovery_attempts.next_retry_at"), true);
+  assert.equal(pending.columns.has("product_media_deletion_audits.storage_backend"), true);
+  assert.equal(pending.columns.has("product_media_provider_cooldowns.provider_key"), true);
   assert.equal(pending.columns.has("product_media_candidates.video_url"), true);
   assert.equal(pending.columns.has("product_media_candidates.source_metadata"), true);
   assert.equal(pending.columns.has("product_media_assets.product_identity_snapshot_hash"), true);
