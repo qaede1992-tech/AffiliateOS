@@ -52,15 +52,15 @@ const isShopeePublicMediaCdnHost = (hostname: string): boolean => {
 };
 
 /**
- * Narrow, opt-in exception for product media discovered on a public Shopee
- * listing. This is a publication policy, not a legal-rights verification:
- * rightsStatus remains "unverified" and identity must be human-reviewed and
- * bound to the current product snapshot at both selection and dispatch.
+ * Identifies media discovered on a public Shopee listing using its source and
+ * host metadata. Publisher attribution is optional provenance, not an
+ * eligibility requirement. Product identity must still be human-reviewed and
+ * bound to the current product snapshot at selection and dispatch. Rights
+ * status and rights evidence are deliberately not consulted here.
  */
 export const hasShopeePublicListingAutoPublishEligibility = (asset: ProductMediaAsset): boolean => {
   if (
     (asset.sourceProvider !== "shopee-public-page" && asset.sourceProvider !== "external_public_listing") ||
-    !asset.sourcePublisher?.trim() ||
     !hasSnapshotBoundProductIdentity(asset)
   ) return false;
 
