@@ -500,7 +500,7 @@ try {
   );
   const mediaIndexDefinitions = new Map(mediaIndexRows.map((row) => [
     row.indexname,
-    row.indexdef.toLowerCase().replaceAll('"', "").replace(/\\s+/g, " ").trim()
+    row.indexdef.toLowerCase().replaceAll('"', "").replace(/\s+/g, " ").trim()
   ]));
   for (const [name, table, requiredDefinition] of mediaIndexContracts) {
     const definition = mediaIndexDefinitions.get(name);
