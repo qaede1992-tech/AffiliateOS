@@ -77,3 +77,38 @@ test("encrypted social credential store rejects short secrets and malformed enve
     await assert.rejects(() => store.resolve("vault://social/instagram/account-1"), /Unable to read social credential store/);
   });
 });
+
+
+test("encrypted social credential store requires a mounted persistent volume when configured", async () => {
+  const rootOnly = "1 0 0:1 / / rw - overlay overlay rw";
+  assert.throws(
+    () => EncryptedFileSocialCredentialStore.fromSecret(
+      "/var/lib/affiliateos/secrets/social-credentials.enc",
+      secret,
+      { requirePersistentMount: true, mountInfo: rootOnly }
+    ),
+    /Social credential store directory is not inside a mounted persistent volume/
+  );
+
+  const mountedSecrets = [
+    "36 25 0:32 / / rw - ext4 /dev/root rw",
+    "41 25 0:38 / /var/lib/affiliateos/secrets rw - ext4 /dev/volume rw"
+  ].join("\\n");
+  assert.doesNotThrow(() => EncryptedFileSocialCredentialStore.fromSecret(
+    "/var/lib/affiliateos/secrets/social-credentials.enc",
+    secret,
+    { requirePersistentMount: true, mountInfo: mountedSecrets }
+  ));
+});
+
+test("encrypted social credential store rejects ephemeral mounts as durable storage", async () => {
+  const ephemeralMount = "41 25 0:38 / /var/lib/affiliateos/secrets rw - tmpfs tmpfs rw";
+  assert.throws(
+    () => EncryptedFileSocialCredentialStore.fromSecret(
+      "/var/lib/affiliateos/secrets/social-credentials.enc",
+      secret,
+      { requirePersistentMount: true, mountInfo: ephemeralMount }
+    ),
+    /Social credential store directory is not inside a mounted persistent volume/
+  );
+});
