@@ -98,14 +98,15 @@ describe("reservation-bound product media delivery authorization", () => {
     }), /not authorized/);
   });
 
-  it("allows delivery when rights metadata is revoked but product identity remains verified", async () => {
+  it("rejects delivery when rights are revoked even if product identity remains verified", async () => {
     const revoked = { ...asset(), rightsStatus: "revoked" as const };
     const deps = dependencies(revoked);
-    const result = await authorizeProductMediaDelivery({
+    let fileRead = false;
+    await assert.rejects(() => authorizeProductMediaDelivery({
       token: token(), tokenConfig: config, ...deps, maximumBytes: 1024,
-      readLocal: async () => bytes
-    });
-    assert.deepEqual(result.bytes, bytes);
+      readLocal: async () => { fileRead = true; return bytes; }
+    }), /not authorized/);
+    assert.equal(fileRead, false);
   });
 
   it("rejects delivery when the current product identity changed after dispatch", async () => {
