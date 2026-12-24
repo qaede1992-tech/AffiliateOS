@@ -165,7 +165,7 @@ describe("campaign orchestrator", () => {
     assert.equal(content.created.length, 0);
   });
 
-  it("fails closed before creating artifacts when autonomous social media rights storage is missing", async () => {
+  it("fails closed before creating artifacts when autonomous social media identity storage is missing", async () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent();
     await assert.rejects(
@@ -211,26 +211,32 @@ describe("campaign orchestrator", () => {
     assert.equal(mediaAssets.assets[0]?.kind, "image");
   });
 
-  it("blocks autonomous campaign creation when the only stored video has unverified rights", async () => {
+  it("allows autonomous TikTok campaign creation when the stored video has unverified rights but current product identity is verified", async () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent();
+    const identitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
     const unverifiedVideo = {
       id: "video-unverified-only", productId: product.id, kind: "video", bucket: "affiliate-media",
       objectKey: `products/${product.id}/unverified.mp4`, mimeType: "video/mp4", byteSize: 1234,
       sha256: "unverified", sourceUrl: "https://cdn.example.test/video.mp4",
       sourcePublisher: null, rightsStatus: "unverified", rightsBasis: null,
-      rightsEvidenceUrl: null, rightsVerifiedAt: null, createdAt: "2026-10-01T00:00:00.000Z"
+      rightsEvidenceUrl: null, rightsVerifiedAt: null, identityStatus: "verified",
+      identityReviewedBy: "test-reviewer", identityReviewedAt: "2026-11-03T00:00:00.000Z",
+      identityReviewReason: "Fixture product identity checked against the linked listing.",
+      productIdentitySnapshot: identitySnapshot, productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot),
+      createdAt: "2026-10-01T00:00:00.000Z"
     };
-    const productMediaAssets = { async listByProduct() { return [unverifiedVideo]; } };
-    await assert.rejects(
-      () => new CampaignOrchestrator(
-        campaigns as never, new StubTracking() as never, content as never,
-        undefined, undefined, undefined, undefined, undefined, productMediaAssets as never
-      ).execute({ opportunity, offer, product, idempotencyKey: "unverified-video-run", platforms: ["tiktok"] }),
-      /stored, validated product video is required before autonomous social campaign creation/
-    );
-    assert.equal(campaigns.created, 0);
-    assert.equal(content.created.length, 0);
+    const productMediaAssets = {
+      async listByProduct() { return [unverifiedVideo]; },
+      async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }; }
+    };
+    const result = await new CampaignOrchestrator(
+      campaigns as never, new StubTracking() as never, content as never,
+      undefined, undefined, undefined, undefined, undefined, productMediaAssets as never
+    ).execute({ opportunity, offer, product, idempotencyKey: "unverified-video-run", platforms: ["tiktok"] });
+    assert.equal(result.content.length, 1);
+    assert.equal(campaigns.created, 1);
+    assert.equal(content.created.length, 1);
   });
 
   it("still requires a stored product video for autonomous TikTok campaigns", async () => {
