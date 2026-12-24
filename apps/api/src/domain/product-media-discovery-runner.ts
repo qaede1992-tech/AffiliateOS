@@ -426,7 +426,7 @@ export class ProductMediaDiscoveryRunner {
     }
     const existing = await this.assets.listByProduct(product.id);
     const hasVerifiedExistingVideo = existing.some((asset) =>
-      asset.bucket === this.bucketName && asset.kind === "video" && hasCurrentVerifiedRights(asset)
+      asset.bucket === this.bucketName && asset.kind === "video" && hasSnapshotBoundProductIdentity(asset)
     );
     let currentIdentityHash: string | undefined;
     if (hasVerifiedExistingVideo && this.assets.getCurrentProductIdentitySnapshot) {
@@ -439,7 +439,6 @@ export class ProductMediaDiscoveryRunner {
     if (currentIdentityHash && existing.some((asset) =>
       asset.bucket === this.bucketName &&
       asset.kind === "video" &&
-      hasCurrentVerifiedRights(asset) &&
       hasSnapshotBoundProductIdentity(asset) &&
       asset.productIdentitySnapshotHash === currentIdentityHash
     )) {
