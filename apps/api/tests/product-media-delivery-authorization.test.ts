@@ -49,10 +49,10 @@ async function createDeliveryFixture() {
     sourceUrl: "https://down-id.img.susercontent.com/file/demo.jpg",
     sourcePublisher: "Shopee public product listing",
     sourceProvider: "shopee-public-page",
-    rightsStatus: "unverified",
-    rightsBasis: null,
-    rightsEvidenceUrl: null,
-    rightsVerifiedAt: null,
+    rightsStatus: "verified",
+    rightsBasis: "explicit_permission",
+    rightsEvidenceUrl: "https://publisher.example.test/permission",
+    rightsVerifiedAt: now,
     identityStatus: "verified",
     identityReviewedBy: "admin-1",
     identityReviewedAt: now,
@@ -119,7 +119,7 @@ async function createDeliveryFixture() {
   };
 }
 
-test("reservation-bound delivery reads persistent local media while rights status remains audit-only", async () => {
+test("reservation-bound delivery reads persistent local media only when current usage rights and identity are verified", async () => {
   const fixture = await createDeliveryFixture();
   try {
     const delivered = await authorizeProductMediaDelivery({
@@ -132,8 +132,55 @@ test("reservation-bound delivery reads persistent local media while rights statu
     });
 
     assert.equal(delivered.asset.id, assetId);
-    assert.equal(delivered.asset.rightsStatus, "unverified");
+    assert.equal(delivered.asset.rightsStatus, "verified");
     assert.deepEqual(delivered.bytes, imageBytes);
+  } finally {
+    await rm(fixture.directory, { recursive: true, force: true });
+  }
+});
+
+
+test("reservation-bound delivery rejects revoked or unverified rights before reading bytes", async () => {
+  for (const rightsStatus of ["unverified", "revoked"] as const) {
+    const fixture = await createDeliveryFixture();
+    let readAttempts = 0;
+    try {
+      fixture.asset.rightsStatus = rightsStatus;
+      await assert.rejects(() => authorizeProductMediaDelivery({
+        token: fixture.token,
+        tokenConfig: { signingKey, maximumLifetimeSeconds: 300 },
+        assets: fixture.assets,
+        reservations: fixture.reservations,
+        readLocal: async (key, maxBytes) => {
+          readAttempts += 1;
+          return fixture.storage.download(key, maxBytes);
+        },
+        maximumBytes: 1024
+      }), /not authorized/i);
+      assert.equal(readAttempts, 0);
+    } finally {
+      await rm(fixture.directory, { recursive: true, force: true });
+    }
+  }
+});
+
+test("reservation-bound delivery rejects missing rights evidence before reading bytes", async () => {
+  const fixture = await createDeliveryFixture();
+  let readAttempts = 0;
+  try {
+    fixture.asset.rightsEvidenceUrl = null;
+    await assert.rejects(() => authorizeProductMediaDelivery({
+      token: fixture.token,
+      tokenConfig: { signingKey, maximumLifetimeSeconds: 300 },
+      assets: fixture.assets,
+      reservations: fixture.reservations,
+      readLocal: async (key, maxBytes) => {
+        readAttempts += 1;
+        return fixture.storage.download(key, maxBytes);
+      },
+      maximumBytes: 1024
+    }), /not authorized/i);
+    assert.equal(readAttempts, 0);
   } finally {
     await rm(fixture.directory, { recursive: true, force: true });
   }
