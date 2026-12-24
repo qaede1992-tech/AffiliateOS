@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { MediaAsset } from "../../src/domain/media-asset.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "../../src/domain/product-media-ingestion.js";
-import { assertProductMediaProvenanceForPublication } from "../../src/domain/product-media-publication-rights.js";
+import { assertProductMediaProvenanceForPublication, hasShopeePublicListingAutoPublishEligibility } from "../../src/domain/product-media-publication-rights.js";
 import { hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
 
 const productId = "33333333-3333-4333-8333-333333333333";
@@ -173,6 +173,21 @@ test("Shopee public-page media with unverified rights is publishable after produ
     })
   );
   assert.equal(scraped.rightsStatus, "unverified");
+});
+
+test("Shopee public-listing eligibility does not require optional publisher attribution", () => {
+  const scraped: ProductMediaAsset = {
+    ...verified,
+    sourceUrl: "https://down-id.img.susercontent.com/file/product-media.jpg",
+    sourceProvider: "shopee-public-page",
+    sourceLandingPageUrl: "https://shopee.co.id/product/123/456",
+    sourcePublisher: null,
+    rightsStatus: "unverified",
+    rightsBasis: null,
+    rightsEvidenceUrl: null,
+    rightsVerifiedAt: null
+  };
+  assert.equal(hasShopeePublicListingAutoPublishEligibility(scraped), true);
 });
 
 test("blocks missing, duplicate, and unlinked product media records", async () => {
