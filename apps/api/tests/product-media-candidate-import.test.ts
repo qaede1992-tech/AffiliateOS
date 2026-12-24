@@ -203,6 +203,26 @@ test("returns an existing source-linked asset without downloading it again and r
   assert.equal(ingestionCalls(), 0);
 });
 
+test("re-reviews an already verified asset when its identity snapshot differs from the candidate approval", async () => {
+  const priorSnapshot = { ...productIdentitySnapshot, productName: "A different product identity" };
+  const mismatchedVerifiedAsset: ProductMediaAsset = {
+    ...asset,
+    identityStatus: "verified",
+    identityReviewedBy: "admin-2",
+    identityReviewedAt: now.toISOString(),
+    identityReviewReason: "Previously reviewed against another product identity.",
+    productIdentitySnapshot: priorSnapshot,
+    productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(priorSnapshot)
+  };
+  const { service, ingestionCalls, identityReviewCalls } = makeService({ existingAsset: mismatchedVerifiedAsset });
+  const result = await service.importApprovedCandidate(productId, candidateId);
+  assert.equal(result.alreadyImported, true);
+  assert.equal(ingestionCalls(), 0, "an existing asset should be reused without downloading it again");
+  assert.equal(identityReviewCalls(), 1, "a verified identity bound to another snapshot must be reviewed again");
+  assert.equal(result.asset.identityStatus, "verified");
+  assert.equal(result.asset.productIdentitySnapshotHash, candidate.reviewedProductIdentitySnapshotHash);
+});
+
 test("does not overwrite an explicit product identity rejection when importing an approved candidate", async () => {
   const rejectedAsset = { ...asset, identityStatus: "rejected" as const };
   const { service, ingestionCalls, identityReviewCalls } = makeService({ existingAsset: rejectedAsset });
