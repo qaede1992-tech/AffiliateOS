@@ -532,6 +532,13 @@ test("ignores rights evidence timestamps and URLs during product identity media 
   const repository = {
     async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
     async listByProducts(ids: string[]) { return assets.filter((asset) => ids.includes(asset.productId)); },
+    async getCurrentProductIdentitySnapshots(ids: string[]) {
+      return assets.filter((asset) => ids.includes(asset.productId)).map((asset) => ({
+        productId: asset.productId,
+        snapshot: asset.productIdentitySnapshot!,
+        hash: asset.productIdentitySnapshotHash!
+      }));
+    },
     async findByProductAndHash() { return undefined; },
     async save(asset: ProductMediaAsset) { return asset; }
   };
