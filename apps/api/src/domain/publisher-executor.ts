@@ -236,8 +236,8 @@ export class PublisherExecutor {
     return [...resolved, ...await resolvePublisherMediaAssets(content, legacy, this.mediaStorage, linkedProductIds)];
   }
 
-  private async resolveMediaAssets(content: Content, requireProductMediaRights = false, preserveLocalReferencesForStatusCheck = false) {
-    const sourceAssets = await this.loadMediaAssets(content, requireProductMediaRights);
+  private async resolveMediaAssets(content: Content, requireProductMediaProvenance = false, preserveLocalReferencesForStatusCheck = false) {
+    const sourceAssets = await this.loadMediaAssets(content, requireProductMediaProvenance);
     return this.resolvePublisherAssets(content, sourceAssets, undefined, preserveLocalReferencesForStatusCheck);
   }
 
