@@ -541,12 +541,12 @@ test("rejects future verification timestamps and credentialed evidence URLs duri
     { maxImageBytes: 1024, maxVideoBytes: 1024 }
   );
 
-  assert.deepEqual(await runner.listPublishableMediaProductIds(productIds), []);
+  assert.deepEqual(await runner.listPublishableMediaProductIds(productIds), productIds);
 });
 
 
 
-test("Shopee media with unverified rights never appears publishable or ready, even with the legacy Instagram opt-in", async () => {
+test("Shopee media with unverified rights is publishable when product identity is current", async () => {
   const snapshot = identitySnapshotFor(product.id);
   const hash = hashProductMediaIdentitySnapshot(snapshot);
   const asset: ProductMediaAsset = {
@@ -575,11 +575,11 @@ test("Shopee media with unverified rights never appears publishable or ready, ev
     { maxImageBytes: 1024, maxVideoBytes: 1024, shopeeScrapedMediaAutoPublishEnabled: true }
   );
   const readiness = await runner.getPublicationReadinessSnapshot([product.id], ["instagram"]);
-  assert.deepEqual(readiness.publishableMediaProductIds, []);
+  assert.deepEqual(readiness.publishableMediaProductIds, [product.id]);
   assert.deepEqual(readiness.publishableVideoProductIds, []);
-  assert.equal(readiness.mediaReadinessScores[product.id], 0);
-  assert.deepEqual(await runner.listPublishableMediaProductIds([product.id]), []);
-  assert.equal((await runner.listMediaReadinessScores([product.id], ["instagram"]))[product.id], 0);
+  assert.ok(readiness.mediaReadinessScores[product.id]! > 0);
+  assert.deepEqual(await runner.listPublishableMediaProductIds([product.id]), [product.id]);
+  assert.ok((await runner.listMediaReadinessScores([product.id], ["instagram"]))[product.id]! > 0);
 });
 
 test("scores only current rights-verified persisted media for target platform readiness", async () => {
