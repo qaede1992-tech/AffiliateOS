@@ -283,11 +283,14 @@ test("does not let an existing import bypass the recent successful selection req
   assert.equal(ingestionCalls(), 0);
 });
 
-test("does not return an existing asset as reusable when its rights have been revoked", async () => {
+test("returns an existing asset as reusable when rights metadata is revoked and identity is current", async () => {
   const revokedAsset = { ...asset, rightsStatus: "revoked" as const };
-  const { service, ingestionCalls } = makeService({ existingAsset: revokedAsset });
-  await assert.rejects(() => service.importApprovedCandidate(productId, candidateId),
-    (error: unknown) => error instanceof ProductMediaCandidateImportError && error.code === "MEDIA_ASSET_RIGHTS_REVOKED" && error.statusCode === 409);
+  const { service, ingestionCalls, identityReviewCalls } = makeService({ existingAsset: revokedAsset });
+  const result = await service.importApprovedCandidate(productId, candidateId);
+  assert.equal(result.alreadyImported, true);
+  assert.equal(result.asset.rightsStatus, "revoked");
+  assert.equal(result.asset.identityStatus, "verified");
+  assert.equal(identityReviewCalls(), 1);
   assert.equal(ingestionCalls(), 0);
 });
 
