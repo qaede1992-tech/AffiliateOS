@@ -93,7 +93,7 @@ test("encrypted social credential store requires a mounted persistent volume whe
   const mountedSecrets = [
     "36 25 0:32 / / rw - ext4 /dev/root rw",
     "41 25 0:38 / /var/lib/affiliateos/secrets rw - ext4 /dev/volume rw"
-  ].join("\\n");
+  ].join("\n");
   assert.doesNotThrow(() => EncryptedFileSocialCredentialStore.fromSecret(
     "/var/lib/affiliateos/secrets/social-credentials.enc",
     secret,
