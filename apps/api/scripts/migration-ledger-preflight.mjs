@@ -87,6 +87,7 @@ export function findCompensatedHistoricalMigrationGaps({
 
 
 export function getPendingMigrationSchemaExemptions(pendingMigrationTags) {
+  const tables = new Set();
   const columns = new Set();
   const indexes = new Set();
   const exemptions = {
@@ -98,17 +99,33 @@ export function getPendingMigrationSchemaExemptions(pendingMigrationTags) {
       indexes: ["campaigns_test_created_idx", "autonomous_runs_test_created_idx"]
     },
     "0088_affiliate_offers_verification_cursor_index": {
-      columns: [],
-      indexes: ["affiliate_offers_verification_cursor_idx"]
-    }
+      tables: [], columns: [], indexes: ["affiliate_offers_verification_cursor_idx"]
+    },
+    "0071_product_media_rights_provenance": { tables: [], columns: ["product_media_assets.source_publisher", "product_media_assets.rights_status", "product_media_assets.rights_basis", "product_media_assets.rights_evidence_url", "product_media_assets.rights_verified_at"], indexes: ["product_media_assets_rights_status_idx"] },
+    "0072_product_media_rights_audit": { tables: ["product_media_rights_audits"], columns: ["product_media_rights_audits.id", "product_media_rights_audits.asset_id", "product_media_rights_audits.product_id", "product_media_rights_audits.actor_id", "product_media_rights_audits.actor_role", "product_media_rights_audits.action", "product_media_rights_audits.reason", "product_media_rights_audits.previous_rights_status", "product_media_rights_audits.new_rights_status", "product_media_rights_audits.rights_basis", "product_media_rights_audits.rights_evidence_url", "product_media_rights_audits.source_publisher", "product_media_rights_audits.created_at"], indexes: ["product_media_rights_audits_asset_created_idx", "product_media_rights_audits_product_created_idx"] },
+    "0073_product_media_technical_metadata": { tables: [], columns: ["product_media_assets.width_px", "product_media_assets.height_px", "product_media_assets.duration_ms", "product_media_assets.has_audio"], indexes: [] },
+    "0076_product_media_candidates": { tables: ["product_media_candidates"], columns: ["product_media_candidates.id", "product_media_candidates.product_id", "product_media_candidates.provider", "product_media_candidates.candidate_hash", "product_media_candidates.query", "product_media_candidates.title", "product_media_candidates.image_url", "product_media_candidates.landing_page_url", "product_media_candidates.creator", "product_media_candidates.creator_url", "product_media_candidates.license", "product_media_candidates.license_version", "product_media_candidates.license_url", "product_media_candidates.source_publisher", "product_media_candidates.identity_score", "product_media_candidates.identity_status", "product_media_candidates.identity_reasons", "product_media_candidates.review_status", "product_media_candidates.rights_status", "product_media_candidates.created_at", "product_media_candidates.updated_at"], indexes: ["product_media_candidates_product_review_idx", "product_media_candidates_product_provider_hash_unique"] },
+    "0077_product_media_source_provenance": { tables: [], columns: ["product_media_assets.source_provider", "product_media_assets.source_candidate_id", "product_media_assets.source_landing_page_url", "product_media_assets.source_title", "product_media_assets.source_query", "product_media_assets.source_creator", "product_media_assets.source_creator_url", "product_media_assets.source_license", "product_media_assets.source_license_version", "product_media_assets.source_license_url"], indexes: [] },
+    "0078_product_media_candidate_review_audit": { tables: ["product_media_candidate_review_audits"], columns: ["product_media_candidates.reviewed_by", "product_media_candidates.reviewed_at", "product_media_candidates.review_reason", "product_media_candidate_review_audits.id", "product_media_candidate_review_audits.candidate_id", "product_media_candidate_review_audits.product_id", "product_media_candidate_review_audits.actor_id", "product_media_candidate_review_audits.actor_role", "product_media_candidate_review_audits.action", "product_media_candidate_review_audits.reason", "product_media_candidate_review_audits.previous_status", "product_media_candidate_review_audits.new_status", "product_media_candidate_review_audits.created_at"], indexes: ["product_media_candidate_review_audits_candidate_created_idx", "product_media_candidate_review_audits_product_created_idx"] },
+    "0079_product_media_candidate_asset_idempotency": { tables: [], columns: [], indexes: ["product_media_assets_source_candidate_unique"] },
+    "0084_product_media_identity_review": { tables: ["product_media_identity_audits"], columns: ["product_media_assets.identity_status", "product_media_assets.identity_reviewed_by", "product_media_assets.identity_reviewed_at", "product_media_assets.identity_review_reason", "product_media_identity_audits.id", "product_media_identity_audits.asset_id", "product_media_identity_audits.product_id", "product_media_identity_audits.actor_id", "product_media_identity_audits.actor_role", "product_media_identity_audits.action", "product_media_identity_audits.reason", "product_media_identity_audits.previous_identity_status", "product_media_identity_audits.new_identity_status", "product_media_identity_audits.created_at"], indexes: ["product_media_assets_identity_status_idx", "product_media_identity_audits_asset_created_idx", "product_media_identity_audits_product_created_idx"] },
+    "0087_product_media_discovery_cooldown": { tables: ["product_media_discovery_attempts"], columns: ["product_media_discovery_attempts.product_id", "product_media_discovery_attempts.fingerprint", "product_media_discovery_attempts.status", "product_media_discovery_attempts.next_retry_at", "product_media_discovery_attempts.updated_at"], indexes: [] },
+    "0092_product_media_import_provenance": { tables: [], columns: ["product_media_assets.source_import_provider", "product_media_assets.source_import_reference", "product_media_assets.source_imported_at"], indexes: [] },
+    "0091_product_media_video_candidates": { tables: [], columns: ["product_media_candidates.media_kind", "product_media_candidates.video_url"], indexes: ["product_media_candidates_product_kind_review_idx"] },
+    "0096_product_media_identity_snapshot": { tables: [], columns: ["product_media_assets.product_identity_snapshot", "product_media_assets.product_identity_snapshot_hash", "product_media_identity_audits.product_identity_snapshot", "product_media_identity_audits.product_identity_snapshot_hash", "product_media_candidates.reviewed_product_identity_snapshot", "product_media_candidates.reviewed_product_identity_snapshot_hash", "product_media_candidate_review_audits.product_identity_snapshot", "product_media_candidate_review_audits.product_identity_snapshot_hash"], indexes: [] },
+    "0097_product_media_candidate_source_metadata": { tables: [], columns: ["product_media_candidates.source_metadata"], indexes: [] },
+    "0094_product_media_deletion_lifecycle": { tables: ["product_media_deletion_audits"], columns: ["product_media_assets.deletion_status", "product_media_assets.deleted_at", "product_media_assets.deleted_by", "product_media_assets.deletion_reason", "product_media_assets.storage_cleanup_completed_at", "product_media_deletion_audits.id", "product_media_deletion_audits.asset_id", "product_media_deletion_audits.product_id", "product_media_deletion_audits.actor_id", "product_media_deletion_audits.actor_role", "product_media_deletion_audits.reason", "product_media_deletion_audits.storage_backend", "product_media_deletion_audits.bucket", "product_media_deletion_audits.object_key", "product_media_deletion_audits.created_at"], indexes: ["product_media_assets_deletion_status_created_idx", "product_media_deletion_audits_asset_created_idx"] },
+    "0095_product_media_deletion_reference_guards": { tables: [], columns: ["product_media_assets.storage_cleanup_attempts", "product_media_assets.storage_cleanup_next_attempt_at", "product_media_assets.storage_cleanup_lease_until", "product_media_assets.storage_cleanup_last_error"], indexes: ["product_media_assets_cleanup_due_idx", "media_assets_reference_source_idx", "publication_dispatch_reservations_media_assets_gin_idx"] },
+    "0098_product_media_provider_cooldowns": { tables: ["product_media_provider_cooldowns"], columns: ["product_media_provider_cooldowns.provider_key", "product_media_provider_cooldowns.paused_until", "product_media_provider_cooldowns.reason", "product_media_provider_cooldowns.updated_at"], indexes: ["product_media_provider_cooldowns_paused_until_idx"] }
   };
 
   for (const tag of pendingMigrationTags ?? []) {
     const exemption = exemptions[tag];
     if (!exemption) continue;
+    for (const table of exemption.tables ?? []) tables.add(table);
     for (const column of exemption.columns) columns.add(column);
     for (const index of exemption.indexes) indexes.add(index);
   }
 
-  return { columns, indexes };
+  return { tables, columns, indexes };
 }
