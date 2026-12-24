@@ -313,9 +313,9 @@ export class ProductMediaDiscoveryRunner {
   }
 
   /**
-   * Produces a conservative 0-100 technical-readiness score from currently
-   * rights-verified, persisted assets. Unknown checks receive partial credit,
-   * never a pass; no verified asset yields zero.
+   * Produces a conservative 0-100 technical-readiness score from persisted assets
+   * with current product-identity review. Unknown technical checks receive partial
+   * credit, never a pass; no identity-verified asset yields zero.
    */
   async listMediaReadinessScores(
     productIds: string[],
@@ -363,7 +363,7 @@ export class ProductMediaDiscoveryRunner {
     return this.listProductIdsWithVideo(productIds, true);
   }
 
-  private async listProductIdsWithVideo(productIds: string[], requireVerifiedRights: boolean): Promise<string[]> {
+  private async listProductIdsWithVideo(productIds: string[], requireCurrentIdentity: boolean): Promise<string[]> {
     const uniqueProductIds = [...new Set(productIds)];
     if (uniqueProductIds.length === 0) return [];
 
@@ -374,7 +374,7 @@ export class ProductMediaDiscoveryRunner {
     const productIdsWithVideo = new Set(assets.filter((asset) =>
       asset.bucket === this.bucketName &&
       asset.kind === "video" &&
-      (!requireVerifiedRights || this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes))
+      (!requireCurrentIdentity || this.hasCurrentVerifiedIdentity(asset, currentIdentityHashes))
     ).map((asset) => asset.productId));
     return uniqueProductIds.filter((productId) => productIdsWithVideo.has(productId));
   }
