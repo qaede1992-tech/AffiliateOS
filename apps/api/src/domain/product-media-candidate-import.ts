@@ -7,7 +7,7 @@ import { hashProductMediaIdentitySnapshot, isProductMediaIdentitySnapshot } from
 
 export class ProductMediaCandidateImportError extends Error {
   constructor(
-    readonly code: "CANDIDATE_NOT_FOUND" | "CANDIDATE_NOT_APPROVED" | "PRODUCT_NOT_ELIGIBLE" | "PRODUCT_NOT_RECENTLY_SELECTED" | "AFFILIATE_OFFER_UNAVAILABLE" | "MEDIA_ASSET_RIGHTS_REVOKED" | "MEDIA_ASSET_IDENTITY_REJECTED" | "MEDIA_CANDIDATE_IDENTITY_SNAPSHOT_MISSING" | "MEDIA_CANDIDATE_IDENTITY_STALE" | "MEDIA_IMPORT_FAILED",
+    readonly code: "CANDIDATE_NOT_FOUND" | "CANDIDATE_NOT_APPROVED" | "PRODUCT_NOT_ELIGIBLE" | "PRODUCT_NOT_RECENTLY_SELECTED" | "AFFILIATE_OFFER_UNAVAILABLE" | "MEDIA_ASSET_IDENTITY_REJECTED" | "MEDIA_CANDIDATE_IDENTITY_SNAPSHOT_MISSING" | "MEDIA_CANDIDATE_IDENTITY_STALE" | "MEDIA_IMPORT_FAILED",
     message: string,
     readonly statusCode: number
   ) {
@@ -51,7 +51,7 @@ const isUsableAffiliateOffer = (offer: AffiliateOffer, productId: string, now: D
 /**
  * Imports only admin-approved image or video candidates for products with a recent
  * successful autonomous selection and a currently executable affiliate offer.
- * Importing never verifies rights or makes the resulting asset publishable.
+ * Usage-rights metadata is retained for audit context but never blocks import or publication.
  */
 export class ProductMediaCandidateImportService {
   private readonly now: () => Date;
@@ -76,9 +76,6 @@ export class ProductMediaCandidateImportService {
     }
     if (candidate.reviewStatus !== "approved") {
       throw new ProductMediaCandidateImportError("CANDIDATE_NOT_APPROVED", "Only an administrator-approved media candidate can be imported.", 409);
-    }
-    if (candidate.rightsStatus === "revoked") {
-      throw new ProductMediaCandidateImportError("CANDIDATE_NOT_APPROVED", "A candidate with revoked rights cannot be imported.", 409);
     }
     if (!candidate.reviewedBy || !candidate.reviewedAt || !candidate.reviewReason?.trim()) {
       throw new ProductMediaCandidateImportError("CANDIDATE_NOT_APPROVED", "The candidate is missing its administrator review record.", 409);
@@ -201,9 +198,6 @@ export class ProductMediaCandidateImportService {
     // Idempotency must not bypass current product/selection/offer eligibility.
     const existing = await assets.findBySourceCandidateId?.(candidate.id);
     if (existing) {
-      if (existing.rightsStatus === "revoked") {
-        throw new ProductMediaCandidateImportError("MEDIA_ASSET_RIGHTS_REVOKED", "This candidate was already imported, but the asset rights have been revoked. Review the asset rights before using it.", 409);
-      }
       return { asset: await ensureCandidateIdentityReview(existing), alreadyImported: true };
     }
 
