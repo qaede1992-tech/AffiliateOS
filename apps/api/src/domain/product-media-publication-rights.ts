@@ -250,7 +250,7 @@ export async function assertProductMediaRightsForPublication(
       asset.objectKey === candidate.objectKey
     );
     if (matches.length !== 1 || !hasAllowedProductMediaForPublication(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!)) {
-      throw new Error("Product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication.");
+      throw new Error("Product media provenance is missing or ambiguous, or product identity is not verified.");
     }
   }
 }
