@@ -87,6 +87,7 @@ export function findCompensatedHistoricalMigrationGaps({
 
 
 export function getPendingMigrationSchemaExemptions(pendingMigrationTags) {
+  const tables = new Set();
   const columns = new Set();
   const indexes = new Set();
   const exemptions = {
@@ -98,17 +99,74 @@ export function getPendingMigrationSchemaExemptions(pendingMigrationTags) {
       indexes: ["campaigns_test_created_idx", "autonomous_runs_test_created_idx"]
     },
     "0088_affiliate_offers_verification_cursor_index": {
-      columns: [],
-      indexes: ["affiliate_offers_verification_cursor_idx"]
+      tables: [], columns: [], indexes: ["affiliate_offers_verification_cursor_idx"]
+    },
+    "0076_product_media_candidates": {
+      tables: ["product_media_candidates"], columns: [],
+      indexes: ["product_media_candidates_product_review_idx"]
+    },
+    "0077_product_media_source_provenance": {
+      tables: [], columns: [
+        "product_media_assets.source_provider", "product_media_assets.source_candidate_id",
+        "product_media_assets.source_landing_page_url", "product_media_assets.source_title",
+        "product_media_assets.source_query", "product_media_assets.source_creator",
+        "product_media_assets.source_creator_url", "product_media_assets.source_license",
+        "product_media_assets.source_license_version", "product_media_assets.source_license_url"
+      ], indexes: []
+    },
+    "0078_product_media_candidate_review_audit": {
+      tables: ["product_media_candidate_review_audits"], columns: [
+        "product_media_candidates.reviewed_by", "product_media_candidates.reviewed_at",
+        "product_media_candidates.review_reason"
+      ], indexes: [
+        "product_media_candidate_review_audits_candidate_created_idx",
+        "product_media_candidate_review_audits_product_created_idx"
+      ]
+    },
+    "0079_product_media_candidate_asset_idempotency": {
+      tables: [], columns: [], indexes: ["product_media_assets_source_candidate_unique"]
+    },
+    "0084_product_media_identity_review": {
+      tables: ["product_media_identity_audits"], columns: [
+        "product_media_assets.identity_status", "product_media_assets.identity_reviewed_by",
+        "product_media_assets.identity_reviewed_at", "product_media_assets.identity_review_reason"
+      ], indexes: [
+        "product_media_assets_identity_status_idx",
+        "product_media_identity_audits_asset_created_idx",
+        "product_media_identity_audits_product_created_idx"
+      ]
+    },
+    "0087_product_media_discovery_cooldown": {
+      tables: ["product_media_discovery_attempts"], columns: [], indexes: []
+    },
+    "0091_product_media_video_candidates": {
+      tables: [], columns: ["product_media_candidates.media_kind", "product_media_candidates.video_url"],
+      indexes: ["product_media_candidates_product_kind_review_idx"]
+    },
+    "0096_product_media_identity_snapshot": {
+      tables: [], columns: [
+        "product_media_assets.product_identity_snapshot", "product_media_assets.product_identity_snapshot_hash",
+        "product_media_identity_audits.product_identity_snapshot", "product_media_identity_audits.product_identity_snapshot_hash",
+        "product_media_candidates.reviewed_product_identity_snapshot", "product_media_candidates.reviewed_product_identity_snapshot_hash",
+        "product_media_candidate_review_audits.product_identity_snapshot", "product_media_candidate_review_audits.product_identity_snapshot_hash"
+      ], indexes: []
+    },
+    "0097_product_media_candidate_source_metadata": {
+      tables: [], columns: ["product_media_candidates.source_metadata"], indexes: []
+    },
+    "0098_product_media_provider_cooldowns": {
+      tables: ["product_media_provider_cooldowns"], columns: [],
+      indexes: ["product_media_provider_cooldowns_paused_until_idx"]
     }
   };
 
   for (const tag of pendingMigrationTags ?? []) {
     const exemption = exemptions[tag];
     if (!exemption) continue;
+    for (const table of exemption.tables ?? []) tables.add(table);
     for (const column of exemption.columns) columns.add(column);
     for (const index of exemption.indexes) indexes.add(index);
   }
 
-  return { columns, indexes };
+  return { tables, columns, indexes };
 }
