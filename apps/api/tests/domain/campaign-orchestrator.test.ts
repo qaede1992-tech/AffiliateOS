@@ -287,7 +287,7 @@ describe("campaign orchestrator", () => {
     assert.deepEqual(result.content[0]?.mediaAssetIds, [mediaAssets.assets[0]?.id]);
     assert.equal(mediaAssets.assets[0]?.kind, "video");
     assert.equal(mediaAssets.assets[0]?.source, "object-storage");
-    assert.equal(mediaAssets.assets[0]?.reference, `affiliate-media/products/${product.id}/verified-hash.mp4`);
+    assert.equal(mediaAssets.assets[0]?.reference, `affiliate-media/products/${product.id}/unverified-first.mp4`);
   });
 
   it("allows autonomous Instagram campaign creation for Shopee media with unverified rights", async () => {
