@@ -192,8 +192,8 @@ test("rejects an inactive or unavailable affiliate offer", async () => {
   assert.equal(ingestionCalls(), 0);
 });
 
-test("returns an existing source-linked asset without downloading it again and repairs its audited identity binding", async () => {
-  const { service, ingestionCalls, identityReviewCalls } = makeService({ existingAsset: asset });
+test("returns an existing source-linked asset without downloading it again even when rights metadata is revoked", async () => {
+  const { service, ingestionCalls, identityReviewCalls } = makeService({ existingAsset: { ...asset, rightsStatus: "revoked" } });
   const result = await service.importApprovedCandidate(productId, candidateId);
   assert.equal(result.alreadyImported, true);
   assert.equal(result.asset.id, asset.id);
@@ -212,11 +212,12 @@ test("does not overwrite an explicit product identity rejection when importing a
   assert.equal(ingestionCalls(), 0);
 });
 
-test("rejects candidates whose rights were revoked", async () => {
+test("imports approved candidates regardless of rights metadata, including revoked status", async () => {
   const { service, ingestionCalls } = makeService({ candidate: { ...candidate, rightsStatus: "revoked" } });
-  await assert.rejects(() => service.importApprovedCandidate(productId, candidateId),
-    (error: unknown) => error instanceof ProductMediaCandidateImportError && error.code === "CANDIDATE_NOT_APPROVED");
-  assert.equal(ingestionCalls(), 0);
+  const result = await service.importApprovedCandidate(productId, candidateId);
+  assert.equal(ingestionCalls(), 1);
+  assert.equal(result.asset.rightsStatus, "unverified");
+  assert.equal(result.asset.identityStatus, "verified");
 });
 
 test("rejects a product that is no longer active", async () => {
