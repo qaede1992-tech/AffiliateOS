@@ -304,7 +304,7 @@ export class ProductMediaIngestionService {
         const sha256 = createHash("sha256").update(mediaBytes).digest("hex");
         const prior = await this.assets.findByProductAndHash(input.productId, sha256);
         if (prior) {
-          if (candidate.provenance && !prior.sourceCandidateId && prior.rightsStatus === "unverified" && this.assets.attachCandidateProvenance) {
+          if (candidate.provenance && !prior.sourceCandidateId && this.assets.attachCandidateProvenance) {
             const linked = await this.assets.attachCandidateProvenance(input.productId, sha256, candidate.url, candidate.provenance);
             if (linked) {
               stored.push(linked);
@@ -314,7 +314,7 @@ export class ProductMediaIngestionService {
             continue;
           }
           if (candidate.provenance && prior.sourceCandidateId !== candidate.provenance.candidateId) {
-            skipped.push({ url: candidate.url, reason: "existing_asset_has_conflicting_candidate_provenance_or_verified_rights" });
+            skipped.push({ url: candidate.url, reason: "existing_asset_has_conflicting_candidate_provenance" });
             continue;
           }
           stored.push(prior);
