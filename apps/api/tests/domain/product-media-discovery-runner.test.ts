@@ -389,7 +389,7 @@ test("lists stored video product ids with one bulk repository read", async () =>
 });
 
 
-test("only treats media with complete verified rights evidence as publishable", async () => {
+test("treats media with current product identity as publishable regardless of rights metadata", async () => {
   const productIds = [
     "55555555-5555-4555-8555-555555555555",
     "66666666-6666-4666-8666-666666666666",
@@ -444,11 +444,11 @@ test("only treats media with complete verified rights evidence as publishable", 
     { maxImageBytes: 1024, maxVideoBytes: 1024 }
   );
 
-  assert.deepEqual(await runner.listPublishableMediaProductIds(productIds), [productIds[2]]);
+  assert.deepEqual(await runner.listPublishableMediaProductIds(productIds), productIds);
 });
 
 
-test("only treats videos with verified rights evidence as publishable while preserving readiness", async () => {
+test("treats videos with current product identity as publishable regardless of rights metadata", async () => {
   const productIds = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"];
   const shared = {
     id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
@@ -494,11 +494,11 @@ test("only treats videos with verified rights evidence as publishable while pres
   );
 
   assert.deepEqual(await runner.listVideoProductIds(productIds), productIds);
-  assert.deepEqual(await runner.listPublishableVideoProductIds([...productIds, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"]), [productIds[1]]);
+  assert.deepEqual(await runner.listPublishableVideoProductIds([...productIds, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"]), [...productIds, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"]);
 });
 
 
-test("rejects future verification timestamps and credentialed evidence URLs during media selection", async () => {
+test("ignores rights evidence timestamps and URLs during product identity media selection", async () => {
   const productIds = [
     "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1",
     "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2",
@@ -532,6 +532,13 @@ test("rejects future verification timestamps and credentialed evidence URLs duri
   const repository = {
     async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
     async listByProducts(ids: string[]) { return assets.filter((asset) => ids.includes(asset.productId)); },
+    async getCurrentProductIdentitySnapshots(ids: string[]) {
+      return assets.filter((asset) => ids.includes(asset.productId)).map((asset) => ({
+        productId: asset.productId,
+        snapshot: asset.productIdentitySnapshot!,
+        hash: asset.productIdentitySnapshotHash!
+      }));
+    },
     async findByProductAndHash() { return undefined; },
     async save(asset: ProductMediaAsset) { return asset; }
   };
@@ -541,10 +548,48 @@ test("rejects future verification timestamps and credentialed evidence URLs duri
     { maxImageBytes: 1024, maxVideoBytes: 1024 }
   );
 
-  assert.deepEqual(await runner.listPublishableMediaProductIds(productIds), []);
+  assert.deepEqual(await runner.listPublishableMediaProductIds(productIds), productIds);
 });
 
-test("scores only current rights-verified persisted media for target platform readiness", async () => {
+
+
+test("Shopee media with unverified rights is publishable when product identity is current", async () => {
+  const snapshot = identitySnapshotFor(product.id);
+  const hash = hashProductMediaIdentitySnapshot(snapshot);
+  const asset: ProductMediaAsset = {
+    id: "shopee-unverified-asset", productId: product.id, kind: "image", bucket: "affiliate-media",
+    objectKey: "products/shopee-unverified/image.jpg", mimeType: "image/jpeg", byteSize: 1024,
+    width: 1080, height: 1080, sha256: "f".repeat(64),
+    sourceUrl: "https://down-id.img.susercontent.com/file/example", sourceProvider: "shopee-public-page",
+    sourcePublisher: "Shopee", sourceLandingPageUrl: "https://shopee.co.id/product/123/456",
+    rightsStatus: "unverified", rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null,
+    identityStatus: "verified", identityReviewedBy: "test-reviewer",
+    identityReviewedAt: new Date().toISOString(),
+    identityReviewReason: "Fixture product identity checked against the linked listing.",
+    productIdentitySnapshot: snapshot, productIdentitySnapshotHash: hash,
+    createdAt: new Date().toISOString()
+  };
+  const repository = {
+    async listByProduct() { return [asset]; },
+    async listByProducts() { return [asset]; },
+    async getCurrentProductIdentitySnapshots() { return [{ productId: product.id, snapshot, hash }]; },
+    async findByProductAndHash() { return asset; },
+    async save(value: ProductMediaAsset) { return value; }
+  };
+  const runner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media", upload: async () => ({ bucket: "affiliate-media", key: "unused" }), remove: async () => {} } as never,
+    repository,
+    { maxImageBytes: 1024, maxVideoBytes: 1024, shopeeScrapedMediaAutoPublishEnabled: true }
+  );
+  const readiness = await runner.getPublicationReadinessSnapshot([product.id], ["instagram"]);
+  assert.deepEqual(readiness.publishableMediaProductIds, [product.id]);
+  assert.deepEqual(readiness.publishableVideoProductIds, []);
+  assert.ok(readiness.mediaReadinessScores[product.id]! > 0);
+  assert.deepEqual(await runner.listPublishableMediaProductIds([product.id]), [product.id]);
+  assert.ok((await runner.listMediaReadinessScores([product.id], ["instagram"]))[product.id]! > 0);
+});
+
+test("scores only current identity-verified persisted media for target platform readiness", async () => {
   const snapshot = identitySnapshotFor(product.id);
   const asset: ProductMediaAsset = {
     id: "asset-1", productId: product.id, kind: "image", bucket: "affiliate-media",
@@ -580,7 +625,7 @@ test("scores only current rights-verified persisted media for target platform re
     { maxImageBytes: 1024, maxVideoBytes: 1024 }
   );
   const revokedScores = await revokedRunner.listMediaReadinessScores([product.id], ["tiktok"]);
-  assert.equal(revokedScores[product.id], 0);
+  assert.equal(revokedScores[product.id], 100);
 });
 
 

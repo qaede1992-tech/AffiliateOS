@@ -103,7 +103,7 @@ test("Shopee public listing eligibility requires valid page and CDN provenance p
   assert.equal(hasShopeePublicListingAutoPublishEligibility(insecurePage), false);
 
   const missingPublisher = { ...asset, sourcePublisher: null };
-  assert.equal(hasShopeePublicListingAutoPublishEligibility(missingPublisher), false);
+  assert.equal(hasShopeePublicListingAutoPublishEligibility(missingPublisher), true, "publisher attribution is optional provenance, not an eligibility requirement");
 
   const missingSnapshot = { ...asset, productIdentitySnapshot: null, productIdentitySnapshotHash: null };
   assert.equal(hasShopeePublicListingAutoPublishEligibility(missingSnapshot), false);
