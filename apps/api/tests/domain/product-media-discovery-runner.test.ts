@@ -544,6 +544,44 @@ test("rejects future verification timestamps and credentialed evidence URLs duri
   assert.deepEqual(await runner.listPublishableMediaProductIds(productIds), []);
 });
 
+
+
+test("Shopee media with unverified rights never appears publishable or ready, even with the legacy Instagram opt-in", async () => {
+  const snapshot = identitySnapshotFor(product.id);
+  const hash = hashProductMediaIdentitySnapshot(snapshot);
+  const asset: ProductMediaAsset = {
+    id: "shopee-unverified-asset", productId: product.id, kind: "image", bucket: "affiliate-media",
+    objectKey: "products/shopee-unverified/image.jpg", mimeType: "image/jpeg", byteSize: 1024,
+    width: 1080, height: 1080, sha256: "f".repeat(64),
+    sourceUrl: "https://down-id.img.susercontent.com/file/example", sourceProvider: "shopee-public-page",
+    sourcePublisher: "Shopee", sourceLandingPageUrl: "https://shopee.co.id/product/123/456",
+    rightsStatus: "unverified", rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null,
+    identityStatus: "verified", identityReviewedBy: "test-reviewer",
+    identityReviewedAt: new Date().toISOString(),
+    identityReviewReason: "Fixture product identity checked against the linked listing.",
+    productIdentitySnapshot: snapshot, productIdentitySnapshotHash: hash,
+    createdAt: new Date().toISOString()
+  };
+  const repository = {
+    async listByProduct() { return [asset]; },
+    async listByProducts() { return [asset]; },
+    async getCurrentProductIdentitySnapshots() { return [{ productId: product.id, snapshot, hash }]; },
+    async findByProductAndHash() { return asset; },
+    async save(value: ProductMediaAsset) { return value; }
+  };
+  const runner = new ProductMediaDiscoveryRunner(
+    { bucketName: "affiliate-media", upload: async () => ({ bucket: "affiliate-media", key: "unused" }), remove: async () => {} } as never,
+    repository,
+    { maxImageBytes: 1024, maxVideoBytes: 1024, shopeeScrapedMediaAutoPublishEnabled: true }
+  );
+  const readiness = await runner.getPublicationReadinessSnapshot([product.id], ["instagram"]);
+  assert.deepEqual(readiness.publishableMediaProductIds, []);
+  assert.deepEqual(readiness.publishableVideoProductIds, []);
+  assert.equal(readiness.mediaReadinessScores[product.id], 0);
+  assert.deepEqual(await runner.listPublishableMediaProductIds([product.id]), []);
+  assert.equal((await runner.listMediaReadinessScores([product.id], ["instagram"]))[product.id], 0);
+});
+
 test("scores only current rights-verified persisted media for target platform readiness", async () => {
   const snapshot = identitySnapshotFor(product.id);
   const asset: ProductMediaAsset = {
