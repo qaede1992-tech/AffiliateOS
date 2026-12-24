@@ -171,7 +171,7 @@ describe("campaign orchestrator", () => {
     await assert.rejects(
       () => new CampaignOrchestrator(campaigns as never, new StubTracking() as never, content as never)
         .execute({ opportunity, offer, product, idempotencyKey: "missing-media-repository-run", platforms: ["instagram"] }),
-      /Product media rights repository is required before autonomous social campaign creation/
+      /Product media identity repository is required before autonomous social campaign creation/
     );
     assert.equal(campaigns.created, 0);
     assert.equal(content.created.length, 0);
