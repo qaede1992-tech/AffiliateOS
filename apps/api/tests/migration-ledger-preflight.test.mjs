@@ -125,16 +125,33 @@ test("the 0067 historical gap is compensated only when 0069 is recorded", () => 
 
 test("pending schema exemptions are limited to objects created by the exact pending migration", () => {
   const known = getPendingMigrationSchemaExemptions(new Set(["0060_test_data_retention_markers"]));
+  assert.deepEqual([...known.tables], []);
   assert.deepEqual([...known.columns].sort(), ["autonomous_runs.is_test", "campaigns.is_test"]);
   assert.deepEqual([...known.indexes].sort(), ["autonomous_runs_test_created_idx", "campaigns_test_created_idx"]);
 
   const unknown = getPendingMigrationSchemaExemptions(new Set(["0088_unreviewed_schema_change"]));
+  assert.equal(unknown.tables.size, 0);
   assert.equal(unknown.columns.size, 0);
   assert.equal(unknown.indexes.size, 0);
 
   const verificationIndex = getPendingMigrationSchemaExemptions(
     new Set(["0088_affiliate_offers_verification_cursor_index"])
   );
+  assert.equal(verificationIndex.tables.size, 0);
   assert.equal(verificationIndex.columns.size, 0);
   assert.deepEqual([...verificationIndex.indexes], ["affiliate_offers_verification_cursor_idx"]);
+});
+
+test("pending Shopee media migrations exempt only their exact new tables, columns, and indexes", () => {
+  const pending = getPendingMigrationSchemaExemptions(new Set(["0076_product_media_candidates", "0078_product_media_candidate_review_audit", "0084_product_media_identity_review", "0091_product_media_video_candidates", "0096_product_media_identity_snapshot", "0097_product_media_candidate_source_metadata", "0098_product_media_provider_cooldowns"]));
+  assert.deepEqual([...pending.tables].sort(), ["product_media_candidate_review_audits", "product_media_candidates", "product_media_identity_audits", "product_media_provider_cooldowns"]);
+  assert.equal(pending.columns.has("product_media_candidates.video_url"), true);
+  assert.equal(pending.columns.has("product_media_candidates.source_metadata"), true);
+  assert.equal(pending.columns.has("product_media_assets.product_identity_snapshot_hash"), true);
+  assert.equal(pending.indexes.has("product_media_candidates_product_kind_review_idx"), true);
+  assert.equal(pending.indexes.has("product_media_provider_cooldowns_paused_until_idx"), true);
+  const unrelated = getPendingMigrationSchemaExemptions(new Set(["0097_product_media_candidate_source_metadata"]));
+  assert.deepEqual([...unrelated.tables], []);
+  assert.deepEqual([...unrelated.columns], ["product_media_candidates.source_metadata"]);
+  assert.deepEqual([...unrelated.indexes], []);
 });
