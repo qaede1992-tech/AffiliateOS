@@ -8,7 +8,7 @@ import type { ScoredOpportunity } from "./opportunity-scoring.js";
 import type { AutonomousRunService } from "./autonomous-run-service.js";
 import type { MediaAssetRepository } from "./media-asset.js";
 import type { ProductMediaAssetRepository } from "./product-media-ingestion.js";
-import { hasCurrentVerifiedRights, hasShopeePublicListingAutoPublishEligibility, hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
+import { hasCurrentVerifiedRights, hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
 
 export type CampaignOrchestratorInput = {
   opportunity: ScoredOpportunity;
@@ -110,7 +110,7 @@ export class CampaignOrchestrator {
     private readonly mediaAssets?: MediaAssetRepository,
     private readonly contentStory?: ContentStoryService,
     private readonly productMediaAssets?: ProductMediaAssetRepository,
-    private readonly shopeeScrapedMediaAutoPublishEnabled = false,
+    _shopeeScrapedMediaAutoPublishEnabled = false,
     private readonly publicShopUrl?: string
   ) {}
 
@@ -150,12 +150,9 @@ export class CampaignOrchestrator {
           throw new Error("A stored, validated product video is required before autonomous social campaign creation; TikTok identity and rights must also be current.");
         }
       } else {
-        const allowShopeeListingImage = requestedPlatforms.length === 1 &&
-          requestedPlatforms[0] === "instagram" && this.shopeeScrapedMediaAutoPublishEnabled;
         const publishableMedia = storedProductMedia.filter((asset) =>
           (asset.kind === "image" || asset.kind === "video") &&
-          (hasCurrentVerifiedRights(asset) ||
-            (allowShopeeListingImage && asset.kind === "image" && hasShopeePublicListingAutoPublishEligibility(asset))) &&
+          hasCurrentVerifiedRights(asset) &&
           hasSnapshotBoundProductIdentity(asset)
         );
         if (!currentIdentity || !publishableMedia.some((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)) {
@@ -342,12 +339,9 @@ export class CampaignOrchestrator {
 
     if (this.productMediaAssets) {
       const productAssets = await this.productMediaAssets.listByProduct(product.id);
-      // Never attach an asset whose reviewed product identity is missing or stale.
-      const allowShopeeListingImage = content.platform === "instagram" && this.shopeeScrapedMediaAutoPublishEnabled;
+      // Never attach product media unless both current usage rights and reviewed identity are verified.
       const snapshotBoundAssets = productAssets.filter((asset) =>
-        (hasCurrentVerifiedRights(asset) ||
-          (allowShopeeListingImage && hasShopeePublicListingAutoPublishEligibility(asset))) &&
-        hasSnapshotBoundProductIdentity(asset)
+        hasCurrentVerifiedRights(asset) && hasSnapshotBoundProductIdentity(asset)
       );
       const currentIdentity = snapshotBoundAssets.length > 0 && this.productMediaAssets.getCurrentProductIdentitySnapshot
         ? await this.productMediaAssets.getCurrentProductIdentitySnapshot(product.id)
