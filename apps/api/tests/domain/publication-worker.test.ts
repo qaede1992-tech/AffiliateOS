@@ -8,6 +8,7 @@ import { PublisherExecutor } from "../../src/domain/publisher-executor.js";
 import { PublicationJobService } from "../../src/domain/publication-job-service.js";
 import { InMemoryPublicationJobRepository, MAX_PUBLICATION_JOB_ATTEMPTS } from "../../src/domain/publication-job.js";
 import { PublicationWorker, publicationRetryDelayMs } from "../../src/domain/publication-worker.js";
+import { DomainError } from "../../src/domain/errors.js";
 import type { SocialPublisher } from "../../src/domain/distribution-engine.js";
 import { InMemoryProductCatalogRepository, InMemoryRepository, InMemorySocialAccountRepository } from "../../src/domain/repository.js";
 import { InMemoryPublicationOperationRepository } from "../../src/domain/publication-operation.js";
@@ -466,6 +467,48 @@ describe("PublicationWorker", () => {
     const results = await worker.runOnce(new Date("2026-09-20T13:00:00.000Z"));
     assert.deepEqual(results, []);
     assert.equal((await jobs.findById(job.id))?.attemptCount, MAX_PUBLICATION_JOB_ATTEMPTS);
+  });
+
+  it("does not retry Instagram publication after a terminal affiliate eligibility failure", async () => {
+    const { contentService, socialAccounts, jobs, jobService } = await setup();
+    const instagramAccount: SocialAccount = {
+      id: "instagram-terminal-account", platform: "instagram", accountReference: "instagram-terminal-ref", status: "active", connection: {},
+      createdAt: "2026-09-20T00:00:00.000Z", updatedAt: "2026-09-20T00:00:00.000Z"
+    };
+    await socialAccounts.save(instagramAccount);
+    const instagramContent = await contentService.create({
+      productId: product.id,
+      platform: "instagram",
+      contentType: "affiliate-promotion",
+      status: "scheduled",
+      scheduledAt: "2026-09-20T10:00:00.000Z",
+      socialAccountId: instagramAccount.id
+    });
+    const job = await jobService.enqueue(instagramContent);
+    let publishes = 0;
+    const publisher: SocialPublisher = {
+      provider: "instagram-graph",
+      supports: (platform) => platform === "instagram",
+      publish: async () => {
+        publishes += 1;
+        throw new DomainError("AFFILIATE_OFFER_NOT_AVAILABLE", "The selected affiliate offer is out of stock.");
+      }
+    };
+    const dispatchReservations = new InMemoryPublicationDispatchReservationRepository();
+    const worker = workerFor(contentService, socialAccounts, jobs, jobService, [publisher], undefined, dispatchReservations);
+    const now = new Date("2026-09-20T11:00:00.000Z");
+
+    const first = await worker.runOnce(now);
+    const stored = await jobs.findById(job.id);
+    assert.equal(first[0]?.status, "failed");
+    assert.equal(stored?.status, "failed");
+    assert.equal(stored?.attemptCount, MAX_PUBLICATION_JOB_ATTEMPTS);
+    assert.equal((await contentService.get(instagramContent.id)).status, "failed");
+
+    const retry = await worker.runOnce(new Date(now.getTime() + 60 * 60 * 1000));
+    assert.deepEqual(retry, []);
+    assert.equal((await jobs.findById(job.id))?.attemptCount, MAX_PUBLICATION_JOB_ATTEMPTS);
+    assert.equal(publishes, 1, "terminal eligibility failures must not trigger repeated provider attempts");
   });
 
   it("records adapter failures and restores failed content before retrying after backoff", async () => {
