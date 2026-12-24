@@ -152,7 +152,8 @@ export class ProductMediaCandidateImportService {
         identityReviewReason.length >= 20 &&
         isProductMediaIdentitySnapshot(asset.productIdentitySnapshot) &&
         Boolean(asset.productIdentitySnapshotHash) &&
-        hashProductMediaIdentitySnapshot(asset.productIdentitySnapshot) === asset.productIdentitySnapshotHash;
+        hashProductMediaIdentitySnapshot(asset.productIdentitySnapshot) === asset.productIdentitySnapshotHash &&
+        asset.productIdentitySnapshotHash === candidate.reviewedProductIdentitySnapshotHash;
       if (identityAlreadyVerified) return asset;
 
       const reviewIdentity = assets.reviewIdentity;
