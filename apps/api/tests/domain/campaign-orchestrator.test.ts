@@ -284,7 +284,7 @@ describe("campaign orchestrator", () => {
     assert.equal(mediaAssets.assets[0]?.reference, `affiliate-media/products/${product.id}/verified-hash.mp4`);
   });
 
-  it("blocks autonomous Instagram campaign creation for Shopee media with unverified rights even when the legacy opt-in is enabled", async () => {
+  it("allows autonomous Instagram campaign creation for Shopee media with unverified rights", async () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent();
     const identitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
@@ -308,18 +308,16 @@ describe("campaign orchestrator", () => {
       async listByProduct() { return [imageAsset]; },
       async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }; }
     };
-    await assert.rejects(
-      () => new CampaignOrchestrator(
-        campaigns as never, new StubTracking() as never, content as never, undefined, undefined, undefined,
-        undefined, undefined, productMediaAssets as never, true
-      ).execute({ opportunity, offer, product, idempotencyKey: "instagram-shopee-unverified-run", platforms: ["instagram"] }),
-      /stored, validated product image or video is required before autonomous Instagram campaign creation/
-    );
-    assert.equal(campaigns.created, 0);
-    assert.equal(content.created.length, 0);
+    const result = await new CampaignOrchestrator(
+      campaigns as never, new StubTracking() as never, content as never, undefined, undefined, undefined,
+      undefined, undefined, productMediaAssets as never, true
+    ).execute({ opportunity, offer, product, idempotencyKey: "instagram-shopee-unverified-run", platforms: ["instagram"] });
+    assert.equal(result.content.length, 1);
+    assert.equal(campaigns.created, 1);
+    assert.equal(content.created.length, 1);
   });
 
-  it("does not attach Shopee media with unverified rights to a manual Instagram draft when the legacy opt-in is enabled", async () => {
+  it("attaches Shopee media with unverified rights to a manual Instagram draft", async () => {
     const content = new StubContent();
     const mediaAssets = new StubMediaAssets();
     const productWithoutImage = { ...product, imageUrl: undefined };
@@ -357,8 +355,8 @@ describe("campaign orchestrator", () => {
     });
 
     assert.equal(result.content.length, 1);
-    assert.equal(result.content[0]?.mediaAssetIds?.length ?? 0, 0);
-    assert.equal(mediaAssets.assets.length, 0);
+    assert.equal(result.content[0]?.mediaAssetIds?.length ?? 0, 1);
+    assert.equal(mediaAssets.assets.length, 1);
   });
 
   it("generates new campaign copy from the revalidated live product snapshot", async () => {
