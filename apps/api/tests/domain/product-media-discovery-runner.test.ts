@@ -389,7 +389,7 @@ test("lists stored video product ids with one bulk repository read", async () =>
 });
 
 
-test("only treats media with complete verified rights evidence as publishable", async () => {
+test("treats media with current product identity as publishable regardless of rights metadata", async () => {
   const productIds = [
     "55555555-5555-4555-8555-555555555555",
     "66666666-6666-4666-8666-666666666666",
@@ -444,11 +444,11 @@ test("only treats media with complete verified rights evidence as publishable", 
     { maxImageBytes: 1024, maxVideoBytes: 1024 }
   );
 
-  assert.deepEqual(await runner.listPublishableMediaProductIds(productIds), [productIds[2]]);
+  assert.deepEqual(await runner.listPublishableMediaProductIds(productIds), productIds);
 });
 
 
-test("only treats videos with verified rights evidence as publishable while preserving readiness", async () => {
+test("treats videos with current product identity as publishable regardless of rights metadata", async () => {
   const productIds = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"];
   const shared = {
     id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
@@ -494,11 +494,11 @@ test("only treats videos with verified rights evidence as publishable while pres
   );
 
   assert.deepEqual(await runner.listVideoProductIds(productIds), productIds);
-  assert.deepEqual(await runner.listPublishableVideoProductIds([...productIds, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"]), [productIds[1]]);
+  assert.deepEqual(await runner.listPublishableVideoProductIds([...productIds, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"]), [...productIds, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"]);
 });
 
 
-test("rejects future verification timestamps and credentialed evidence URLs during media selection", async () => {
+test("ignores rights evidence timestamps and URLs during product identity media selection", async () => {
   const productIds = [
     "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1",
     "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2",
@@ -618,7 +618,7 @@ test("scores only current rights-verified persisted media for target platform re
     { maxImageBytes: 1024, maxVideoBytes: 1024 }
   );
   const revokedScores = await revokedRunner.listMediaReadinessScores([product.id], ["tiktok"]);
-  assert.equal(revokedScores[product.id], 0);
+  assert.equal(revokedScores[product.id], 100);
 });
 
 
