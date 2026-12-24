@@ -14,6 +14,20 @@ const RECONCILIATION_BATCH_LIMIT = 100;
 const PUBLICATION_JOB_BATCH_LIMIT = 100;
 export const PUBLICATION_JOB_LOCK_TIMEOUT_MS = 10 * 60 * 1000;
 
+const TERMINAL_PUBLICATION_ERROR_CODES = new Set([
+  "PRODUCT_NOT_ACTIVE",
+  "PRODUCT_NOT_FOUND",
+  "CONTENT_NOT_FOUND",
+  "SOCIAL_ACCOUNT_NOT_FOUND",
+  "AFFILIATE_OFFER_NOT_AVAILABLE"
+]);
+
+const isTerminalPublicationError = (error: unknown): boolean => {
+  if (!error || typeof error !== "object" || !("code" in error)) return false;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" && TERMINAL_PUBLICATION_ERROR_CODES.has(code);
+};
+
 const reconciliationEligibleAt = (operation: import("./publication-operation.js").PublicationOperation): number => {
   const updatedAt = new Date(operation.updatedAt).getTime();
   if (!Number.isFinite(updatedAt)) return 0;
@@ -178,26 +192,14 @@ export class PublicationWorker {
         results.push({ jobId: operation.jobId, contentId: operation.contentId, status: "processing" });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        const terminalPublicationErrors = new Set([
-          "PRODUCT_NOT_ACTIVE",
-          "PRODUCT_NOT_FOUND",
-          "CONTENT_NOT_FOUND",
-          "SOCIAL_ACCOUNT_NOT_FOUND",
-          "AFFILIATE_OFFER_NOT_AVAILABLE"
-        ]);
-        const isTerminal = (error: unknown): boolean => {
-          if (!error || typeof error !== "object" || !("code" in error)) return false;
-          const code = (error as { code?: unknown }).code;
-          return typeof code === "string" && terminalPublicationErrors.has(code);
-        };
-        if (message.includes("does not support publication status checks") || isTerminal(error)) {
+        if (message.includes("does not support publication status checks") || isTerminalPublicationError(error)) {
           const transitioned = await this.operations.transition(operation.id, "failed", { error: message }, now);
           if (transitioned.status !== "failed") {
             results.push({ jobId: operation.jobId, contentId: operation.contentId, status: "skipped" });
             continue;
           }
           await this.contentService?.update(operation.contentId, { status: "failed" }).catch(() => undefined);
-          await this.jobService.fail(operation.jobId, message, now);
+          await this.jobService.fail(operation.jobId, message, now, true);
           results.push({ jobId: operation.jobId, contentId: operation.contentId, status: "failed", error: message });
           continue;
         }
@@ -313,7 +315,11 @@ export class PublicationWorker {
       return { jobId: job.id, contentId: job.contentId, status: "failed", error };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      await this.jobService.fail(job.id, error, now);
+      const terminal = isTerminalPublicationError(error);
+      if (terminal) {
+        await this.contentService?.update(job.contentId, { status: "failed" }).catch(() => undefined);
+      }
+      await this.jobService.fail(job.id, error, now, terminal);
       return { jobId: job.id, contentId: job.contentId, status: "failed", error: message };
     }
   }
