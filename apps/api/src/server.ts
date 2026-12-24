@@ -58,7 +58,8 @@ if (environment.INSTAGRAM_CLIENT_ID && environment.INSTAGRAM_CLIENT_SECRET) soci
 const fileSocialCredentialStore = environment.SOCIAL_CREDENTIAL_STORE_KEY
   ? EncryptedFileSocialCredentialStore.fromSecret(
       environment.SOCIAL_CREDENTIAL_STORE_PATH,
-      environment.SOCIAL_CREDENTIAL_STORE_KEY
+      environment.SOCIAL_CREDENTIAL_STORE_KEY,
+      { requirePersistentMount: true }
     )
   : undefined;
 const socialCredentialResolver = fileSocialCredentialStore
