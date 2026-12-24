@@ -270,7 +270,7 @@ test("Shopee CDN media without matching CSV provenance is never fetched", async 
 });
 
 
-test("Shopee unverified media readiness exception is Instagram-only and requires a current identity snapshot", async () => {
+test("Shopee media with unverified rights is never publishable, even with the legacy Instagram opt-in", async () => {
   const productId = "225b1671-ee54-4bcb-ac32-e2bc0198c123";
   const identitySnapshot = {
     version: 1 as const,
@@ -281,6 +281,7 @@ test("Shopee unverified media readiness exception is Instagram-only and requires
     sku: null,
     variant: null
   };
+  const identityHash = hashProductMediaIdentitySnapshot(identitySnapshot);
   const asset: ProductMediaAsset = {
     id: "44444444-4444-4444-8444-444444444444",
     productId,
@@ -303,14 +304,14 @@ test("Shopee unverified media readiness exception is Instagram-only and requires
     identityReviewedAt: "2026-11-03T00:00:00.000Z",
     identityReviewReason: "Product identity checked against the linked Shopee listing.",
     productIdentitySnapshot: identitySnapshot,
-    productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot),
+    productIdentitySnapshotHash: identityHash,
     createdAt: "2026-11-02T00:00:00.000Z"
   };
   const assets = {
     async listByProduct() { return [asset]; },
     async listByProducts() { return [asset]; },
     async getCurrentProductIdentitySnapshots() {
-      return [{ productId, snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }];
+      return [{ productId, snapshot: identitySnapshot, hash: identityHash }];
     }
   } as unknown as ProductMediaAssetRepository;
   const runner = new ProductMediaDiscoveryRunner(
@@ -319,17 +320,14 @@ test("Shopee unverified media readiness exception is Instagram-only and requires
     { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000, shopeeScrapedMediaAutoPublishEnabled: true }
   );
 
-  const instagram = await runner.getPublicationReadinessSnapshot([productId], ["instagram"]);
-  assert.deepEqual(instagram.publishableVideoProductIds, [productId]);
-  assert.deepEqual(instagram.publishableMediaProductIds, [productId]);
-
-  const tiktok = await runner.getPublicationReadinessSnapshot([productId], ["tiktok"]);
-  assert.deepEqual(tiktok.publishableVideoProductIds, []);
-  assert.deepEqual(tiktok.publishableMediaProductIds, []);
-
-  const combined = await runner.getPublicationReadinessSnapshot([productId], ["instagram", "tiktok"]);
-  assert.deepEqual(combined.publishableVideoProductIds, []);
-  assert.deepEqual(combined.publishableMediaProductIds, []);
+  for (const platforms of [["instagram"], ["tiktok"], ["instagram", "tiktok"]] as const) {
+    const readiness = await runner.getPublicationReadinessSnapshot([productId], [...platforms]);
+    assert.deepEqual(readiness.publishableVideoProductIds, []);
+    assert.deepEqual(readiness.publishableMediaProductIds, []);
+    assert.equal(readiness.mediaReadinessScores[productId], 0);
+  }
+  assert.deepEqual(await runner.listPublishableMediaProductIds([productId]), []);
+  assert.equal((await runner.listMediaReadinessScores([productId], ["instagram"]))[productId], 0);
 
   const staleAssets = {
     ...assets,
