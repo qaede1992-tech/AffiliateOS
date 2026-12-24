@@ -494,7 +494,8 @@ describe("PublicationWorker", () => {
         throw new DomainError("AFFILIATE_OFFER_NOT_AVAILABLE", "The selected affiliate offer is out of stock.");
       }
     };
-    const worker = workerFor(contentService, socialAccounts, jobs, jobService, [publisher]);
+    const dispatchReservations = new InMemoryPublicationDispatchReservationRepository();
+    const worker = workerFor(contentService, socialAccounts, jobs, jobService, [publisher], undefined, dispatchReservations);
     const now = new Date("2026-09-20T11:00:00.000Z");
 
     const first = await worker.runOnce(now);
