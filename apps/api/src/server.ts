@@ -102,7 +102,7 @@ const services = createServices(
         if (!key) throw new Error("Instagram media asset has an invalid Storage object key.");
         return mediaStorage.createSignedUrl(key, 1800);
       },
-      assertPublicationRights: async ({ content, operation }) => {
+      assertPublicationIntegrity: async ({ content, operation }) => {
         assertContentUnchangedSincePublicationOperation(content, operation);
         const mediaAssetIds = content.mediaAssetIds ?? [];
         if (mediaAssetIds.length === 0) {
