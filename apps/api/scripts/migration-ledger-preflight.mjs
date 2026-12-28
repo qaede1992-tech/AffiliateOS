@@ -98,6 +98,14 @@ export function getPendingMigrationSchemaExemptions(pendingMigrationTags) {
       columns: ["campaigns.is_test", "autonomous_runs.is_test"],
       indexes: ["campaigns_test_created_idx", "autonomous_runs_test_created_idx"]
     },
+    "0024_provider_event_processing_lease": {
+      columns: ["provider_events.processing_started_at"],
+      indexes: ["provider_events_processing_idx"]
+    },
+    "0054_provider_event_retry_backoff": {
+      columns: ["provider_events.retry_count", "provider_events.next_attempt_at"],
+      indexes: ["provider_events_retry_idx"]
+    },
     "0088_affiliate_offers_verification_cursor_index": {
       tables: [], columns: [], indexes: ["affiliate_offers_verification_cursor_idx"]
     },
