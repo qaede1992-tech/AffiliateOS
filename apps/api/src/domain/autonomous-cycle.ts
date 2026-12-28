@@ -53,19 +53,19 @@ const classifyMediaSkipReason = (reason: string): string => {
   return "other";
 };
 
-/** A zero count means no persisted product media currently passes the publication-rights gate. */
+/** A zero count means no persisted product media has a current reviewed product identity. */
 export const requiresPublishableVideoForPlatforms = (platforms?: ContentPlatform[]): boolean =>
   platforms === undefined || platforms.includes("tiktok");
 
-/** A zero count means no persisted product media currently passes the publication-rights gate. */
+/** A zero count means no persisted product media has a current reviewed product identity. */
 export const getMediaUnavailableReasonCode = (
   publishableMediaProductCount: number,
   readinessSnapshotAvailable = true
-): "media_unavailable_rights_unverified" | undefined =>
+): "media_unavailable" | undefined =>
   readinessSnapshotAvailable &&
   Number.isSafeInteger(publishableMediaProductCount) &&
   publishableMediaProductCount === 0
-    ? "media_unavailable_rights_unverified"
+    ? "media_unavailable"
     : undefined;
 
 export class AutonomousCycleService {
@@ -102,8 +102,8 @@ export class AutonomousCycleService {
       ? allCandidates.filter((candidate) => requestedProductIds.has(candidate.product.id))
       : allCandidates;
     const productIds = candidateList.map((candidate) => candidate.product.id);
-    // Never trust caller-supplied product IDs as proof of media rights.
-    // Without the persisted media/rights repository, fail closed.
+    // Never trust caller-supplied product IDs as proof of product-media identity.
+    // Without the persisted media/identity repository, fail closed.
     const readiness = this.productMediaDiscovery
       ? await this.productMediaDiscovery.getPublicationReadinessSnapshot(productIds, input.platforms)
       : {
@@ -175,7 +175,7 @@ export class AutonomousCycleService {
           execution: { selected: [], rejected: [], audit: [], outcomes: [], recoveredRunCount: 0 }
         };
       }
-      // Caller-supplied IDs are not evidence of publication rights.
+      // Caller-supplied IDs are not evidence of reviewed product-media identity.
       // If media discovery/storage is unavailable, the final media gates stay empty.
       let videoIds: string[] = [];
       let mediaIds: string[] = [];
@@ -183,7 +183,7 @@ export class AutonomousCycleService {
       if (this.productMediaDiscovery) {
         // Pass 1: discover media for candidates that could still reach the final score
         // after the 10%-weighted media signal is known. The score baseline is 50, so
-        // verified media can lift a preliminary score by at most five points. This
+        // identity-verified media can lift a preliminary score by at most five points. This
         // discovery-only buffer never lowers the final selection threshold.
         const defaultMinimumScore = input.policy?.minimumScore ?? 60;
         const defaultMinimumDataConfidence = input.policy?.minimumDataConfidence ?? 35;
@@ -264,9 +264,9 @@ export class AutonomousCycleService {
           catalogCandidateCount: 0
         };
 
-        // Reuse already-persisted, rights-verified media instead of fetching product
+        // Reuse already-persisted media with current product identity instead of fetching product
         // pages or querying external media catalogs again on every autonomous cycle.
-        // If the persisted rights index cannot be read, do not launch external discovery:
+        // If the persisted media identity index cannot be read, do not launch external discovery:
         // the final publication gate is fail-closed and this avoids an egress-heavy retry storm.
         let existingPublishableMediaIds = new Set<string>();
         let existingMediaIndexAvailable = true;
@@ -360,7 +360,8 @@ export class AutonomousCycleService {
             publishableMediaProductCount: 0,
             publishableVideoProductCount: 0
           }));
-          // Media rights can block publication, but should not block safe text-only drafts.
+          // Missing media or unreviewed product identity can block marketplace-media publication,
+          // but should not block safe text-only drafts.
           // Draft-only mode never attaches marketplace media and never schedules distribution.
           console.info(JSON.stringify({
             event: "autonomous_cycle_draft_only",
@@ -409,12 +410,12 @@ export class AutonomousCycleService {
         }
         for (const id of storedVideoIds) {
           if (!videoIds.includes(id)) {
-            console.info(JSON.stringify({ event: "autonomous_product_video_rights_unverified", productId: id }));
+            console.info(JSON.stringify({ event: "autonomous_product_video_identity_unverified", productId: id }));
           }
         }
 
-        // Pass 2: final affiliate selection. It requires verified, persisted product media,
-        // but does not require a video yet. Only products selected here may incur video rendering.
+        // Pass 2: final affiliate selection. It requires persisted media with current reviewed
+        // product identity, but does not require a video yet. Only selected products may incur video rendering.
         const mediaReadyPolicies = Object.fromEntries(Object.entries(input.policiesByMarketplace ?? {}).map(([key, value]) => [key, { ...value, requirePublishableMedia: true, requirePublishableVideo: false, requireCommissionSignal: true }]));
         const mediaReady = await this.execution.previewSelection({
           ...input,
