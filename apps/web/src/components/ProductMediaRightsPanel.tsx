@@ -157,7 +157,7 @@ export function ProductMediaRightsPanel() {
       setUploadFile(null);
       const input = document.getElementById("product-media-manual-file") as HTMLInputElement | null;
       if (input) input.value = "";
-      setNotice("Media berhasil diunggah. Status hak tetap UNVERIFIED; periksa identitas produk dan bukti hak secara terpisah sebelum publikasi.");
+      setNotice("Media berhasil diunggah. Metadata hak tetap UNVERIFIED dan tidak memblokir publikasi; cocokkan identitas produk jika media merepresentasikan produk.");
       await loadAssets(selectedProductId);
     } catch (requestError) {
       if (selectionRequestId === productSelectionSequence.current) setError(requestError instanceof Error ? requestError.message : "Upload media produk gagal.");
@@ -175,8 +175,8 @@ export function ProductMediaRightsPanel() {
       const result = await api.generateProductAbstractIllustration(selectedProductId);
       if (selectionRequestId !== productSelectionSequence.current) return;
       setNotice(result.generated
-        ? "Ilustrasi AI abstrak berhasil dibuat dan disimpan. Ini bukan foto atau gambaran fisik produk; hak penggunaan masih UNVERIFIED."
-        : "Ilustrasi AI yang sudah ada digunakan kembali tanpa biaya generasi baru. Periksa status haknya.");
+        ? "Ilustrasi AI abstrak berhasil dibuat dan disimpan. Ini bukan foto atau gambaran fisik produk; metadata hak tetap opsional dan tidak memblokir publikasi."
+        : "Ilustrasi AI yang sudah ada digunakan kembali tanpa biaya generasi baru.");
       await loadAssets(selectedProductId);
     } catch (requestError) {
       if (selectionRequestId === productSelectionSequence.current) setError(requestError instanceof Error ? requestError.message : "Ilustrasi AI gagal dibuat.");
@@ -194,7 +194,7 @@ export function ProductMediaRightsPanel() {
       const result = await api.generateIllustrativeProductVideo(selectedProductId);
       if (selectionRequestId !== productSelectionSequence.current) return;
       setNotice(result.generated
-        ? "Video ilustratif template berhasil dibuat dan disimpan. Video ini tidak menampilkan produk fisik; hak penggunaan masih UNVERIFIED."
+        ? "Video ilustratif template berhasil dibuat dan disimpan. Video ini tidak menampilkan produk fisik; metadata hak tidak menjadi syarat publikasi."
         : "Video ilustratif yang sudah ada digunakan kembali.");
       await loadAssets(selectedProductId);
     } catch (requestError) {
@@ -306,13 +306,13 @@ export function ProductMediaRightsPanel() {
     const selectedProductId = productId;
     const selectionRequestId = productSelectionSequence.current;
     const reason = (forms[asset.id] ?? initialForm()).reason.trim();
-    if (!reason) { setError("Isi alasan pencabutan hak media terlebih dahulu."); return; }
-    if (!window.confirm("Cabut status hak media ini? Media tidak akan lolos gerbang publikasi produk.")) return;
+    if (!reason) { setError("Isi alasan perubahan metadata terlebih dahulu."); return; }
+    if (!window.confirm("Ubah status metadata hak menjadi revoked? Perubahan ini hanya untuk audit dan tidak memengaruhi kelayakan publikasi.")) return;
     setBusyAssetId(asset.id); setError(null); setNotice(null);
     try {
       await api.reviewProductMediaRights(selectedProductId, asset.id, { status: "revoked", reason });
       if (selectionRequestId !== productSelectionSequence.current) return;
-      setNotice("Status hak media dicabut dan dicatat dalam audit.");
+      setNotice("Status metadata hak diperbarui menjadi revoked dan dicatat dalam audit.");
       await loadAssets(selectedProductId);
     } catch (requestError) {
       if (selectionRequestId === productSelectionSequence.current) setError(requestError instanceof Error ? requestError.message : "Pencabutan hak media gagal.");
@@ -402,7 +402,7 @@ export function ProductMediaRightsPanel() {
                     </details>;
                   })}
                 </div>
-                <small className="analytics-note">Penilaian ini hanya preflight teknis berdasarkan metadata tersimpan. Penilaian ini hanya preflight teknis; status metadata hak tidak menjadi syarat publikasi. Codec, frame rate, dan batas akun tertentu mungkin masih perlu diperiksa.</small>
+                <small className="analytics-note">Penilaian ini hanya preflight teknis berdasarkan metadata tersimpan; status metadata hak tidak menjadi syarat publikasi. Codec, frame rate, dan batas akun tertentu mungkin masih perlu diperiksa.</small>
                 {(asset.sourceLandingPageUrl || asset.sourceTitle || asset.sourceCreator || asset.sourceLicense || asset.sourceLicenseUrl) && (
                   <details className="product-media-rights-history">
                     <summary>Asal-usul media dan metadata sumber</summary>
@@ -465,7 +465,7 @@ export function ProductMediaRightsPanel() {
                   <textarea id={`rights-reason-${asset.id}`} value={form.reason} onChange={(event) => updateForm(asset.id, "reason", event.target.value)} rows={2} disabled={busyAssetId === asset.id} />
                   <div className="product-media-rights-actions">
                     <button type="button" onClick={() => void verify(asset)} disabled={Boolean(busyAssetId) || asset.rightsStatus === "verified"}>{busyAssetId === asset.id ? "Menyimpan…" : "Catat metadata hak"}</button>
-                    {asset.rightsStatus !== "revoked" && <button type="button" className="secondary-button" onClick={() => void revoke(asset)} disabled={Boolean(busyAssetId)}>Cabut hak</button>}
+                    {asset.rightsStatus !== "revoked" && <button type="button" className="secondary-button" onClick={() => void revoke(asset)} disabled={Boolean(busyAssetId)}>Tandai metadata dicabut</button>}
                   </div>
                 </div>
               </div>
