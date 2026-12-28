@@ -187,6 +187,7 @@ test("concurrent identical renders cannot delete the video object saved by the w
   };
   const repository = {
     async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
+    async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: identitySnapshotHash }; },
     async findByProductAndHash() {
       findCount += 1;
       if (findCount === 2) releaseFinds();
@@ -260,6 +261,7 @@ test("removes only a duplicate losing upload when the repository returns the con
   };
   const repository = {
     async listByProduct() { return [imageAsset]; },
+    async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: identitySnapshotHash }; },
     async findByProductAndHash() { return undefined; },
     async save() { return winner; }
   };
@@ -347,6 +349,7 @@ test("ignores an existing video outside the configured private bucket and render
   };
   const repository = {
     async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
+    async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: identitySnapshotHash }; },
     async findByProductAndHash() { return undefined; },
     async save(asset: ProductMediaAsset) { assets.push(asset); return asset; }
   };
