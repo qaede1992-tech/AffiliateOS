@@ -22,7 +22,7 @@ import { ProductIllustrativeImageGenerationError } from "../domain/product-illus
 import { parseShopeeAffiliateCsv } from "../domain/shopee-affiliate-csv.js";
 import { Readable } from "node:stream";
 import { evaluateProductMediaAssetReadiness } from "../domain/media-readiness-evaluator.js";
-import { hasCurrentVerifiedRights, hasSnapshotBoundProductIdentity } from "../domain/product-media-publication-rights.js";
+import { hasSnapshotBoundProductIdentity } from "../domain/product-media-publication-rights.js";
 import { IllustrativeProductVideoPreviewError } from "../domain/illustrative-product-video-preview.js";
 const list = <T>(data: T[]): ListResponse<T> => ({ data });
 const toPublicHttpsMediaUrl = (value?: string): string | undefined => {
@@ -436,7 +436,7 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
       : undefined;
     const assets = mediaRepository && currentIdentity
       ? (await mediaRepository.listByProduct(input.product.id)).filter((asset) =>
-          hasCurrentVerifiedRights(asset) && hasSnapshotBoundProductIdentity(asset) && asset.productIdentitySnapshotHash === currentIdentity.hash
+          hasSnapshotBoundProductIdentity(asset) && asset.productIdentitySnapshotHash === currentIdentity.hash
         )
       : [];
     const platformScores = (["instagram", "tiktok"] as const).map((platform) => {
@@ -613,7 +613,7 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
       );
       if (matchingAssets.length !== 1) return undefined;
       const asset = matchingAssets[0];
-      if (!asset || asset.kind !== kind || !hasCurrentVerifiedRights(asset) || !hasSnapshotBoundProductIdentity(asset) ||
+      if (!asset || asset.kind !== kind || !hasSnapshotBoundProductIdentity(asset) ||
           !currentIdentityByProduct.get(product.id) ||
           currentIdentityByProduct.get(product.id) !== asset.productIdentitySnapshotHash) return undefined;
       if (asset.identityStatus !== "not_required" && asset.identityStatus !== "verified") return undefined;
@@ -924,10 +924,6 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
     });
     if (!updated) return reply.status(404).send({ error: "PRODUCT_MEDIA_ASSET_NOT_FOUND", message: "Product media asset was not found." });
     auditSecurityEvent(request.log, request, "product_media_rights_updated", { productId, assetId, status: updated.rightsStatus, rightsBasis: updated.rightsBasis ?? undefined });
-    if (input.status === "verified" && updated.rightsStatus === "verified" && hasCurrentVerifiedRights(updated) && hasSnapshotBoundProductIdentity(updated) && repository.getCurrentProductIdentitySnapshot) {
-      const currentIdentity = await repository.getCurrentProductIdentitySnapshot(productId);
-      if (currentIdentity?.hash === updated.productIdentitySnapshotHash) void services.autonomousScheduler.trigger();
-    }
     return updated;
   });
   app.get("/api/v1/products/:productId/media-assets/:assetId/identity-audits", adminGuard, async (request, reply) => {
@@ -963,7 +959,7 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
     auditSecurityEvent(request.log, request, "product_media_identity_reviewed", {
       productId, assetId, identityStatus: updated.identityStatus ?? "unknown"
     });
-    if (input.status === "verified" && updated.identityStatus === "verified" && hasCurrentVerifiedRights(updated) && hasSnapshotBoundProductIdentity(updated) && repository.getCurrentProductIdentitySnapshot) {
+    if (input.status === "verified" && updated.identityStatus === "verified" && hasSnapshotBoundProductIdentity(updated) && repository.getCurrentProductIdentitySnapshot) {
       const currentIdentity = await repository.getCurrentProductIdentitySnapshot(productId);
       if (currentIdentity?.hash === updated.productIdentitySnapshotHash) void services.autonomousScheduler.trigger();
     }

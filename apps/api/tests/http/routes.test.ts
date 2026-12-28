@@ -1213,7 +1213,7 @@ test("successful Shopee feed and CSV imports trigger one autonomous cycle each",
   await app.close();
 });
 
-test("verified product media rights trigger autonomous evaluation but revocation does not", async () => {
+test("rights metadata changes do not trigger autonomous evaluation", async () => {
   const services = createInMemoryServices();
   let triggerCalls = 0;
   services.autonomousScheduler.trigger = async () => {
@@ -1267,7 +1267,7 @@ test("verified product media rights trigger autonomous evaluation but revocation
     }
   });
   assert.equal(verified.statusCode, 200);
-  assert.equal(triggerCalls, 1);
+  assert.equal(triggerCalls, 0);
 
   const revoked = await app.inject({
     method: "PATCH",
@@ -1276,7 +1276,7 @@ test("verified product media rights trigger autonomous evaluation but revocation
     payload: { status: "revoked", reason: "The media permission has been withdrawn." }
   });
   assert.equal(revoked.statusCode, 200);
-  assert.equal(triggerCalls, 1);
+  assert.equal(triggerCalls, 0);
   await app.close();
 });
 

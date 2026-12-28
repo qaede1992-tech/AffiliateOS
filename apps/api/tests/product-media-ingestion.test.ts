@@ -384,14 +384,14 @@ test("preserves reviewed catalog provenance without verifying publication rights
   assert.equal(saved[0]?.rightsEvidenceUrl, null);
 });
 
-test("links candidate provenance to a matching existing unverified asset without duplicating storage", async () => {
+test("links candidate provenance to a matching existing asset regardless of rights status", async () => {
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l0sAAAAASUVORK5CYII=", "base64");
   const sha256 = createHash("sha256").update(png).digest("hex");
   const prior = {
     id: "7f1c4c8d-7a2f-4e61-8b0d-1dcb3b48c001", productId, kind: "image" as const,
     bucket: "affiliate-media", objectKey: `products/${productId}/existing.png`, mimeType: "image/png" as const,
     byteSize: png.byteLength, sha256, sourceUrl: "https://cdn.example.com/old-source.png", sourcePublisher: null,
-    rightsStatus: "unverified" as const, rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null,
+    rightsStatus: "revoked" as const, rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null,
     createdAt: "2026-11-03T00:00:00.000Z"
   };
   let attached: Record<string, unknown> | undefined;
@@ -426,7 +426,7 @@ test("links candidate provenance to a matching existing unverified asset without
   assert.equal(result.stored.length, 1);
   assert.equal(result.stored[0]?.id, prior.id);
   assert.equal(result.stored[0]?.sourceCandidateId, "22222222-2222-4222-8222-222222222222");
-  assert.equal(result.stored[0]?.rightsStatus, "unverified");
+  assert.equal(result.stored[0]?.rightsStatus, "revoked");
   assert.equal(attached?.sourceUrl, "https://cdn.example.com/candidate.png");
 });
 

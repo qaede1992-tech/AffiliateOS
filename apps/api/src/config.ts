@@ -57,8 +57,8 @@ const environmentSchema = z.object({
   SHOPEE_AFFILIATE_CREDENTIAL_REFERENCE: z.string().trim().optional(),
   SHOPEE_AFFILIATE_MARKET: z.string().trim().regex(/^[A-Za-z]{2}$/).default("ID"),
   AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY: booleanEnvironment,
-  // Legacy automation flag retained for compatibility. It never bypasses the
-  // current, evidenced media-use rights and product-identity publication gates.
+  // Legacy automation flag retained for compatibility. Usage-rights metadata
+  // is not a publication gate; current product identity and integrity checks remain required.
   AFFILIATEOS_SHOPEE_SCRAPED_MEDIA_AUTO_PUBLISH: booleanEnvironment,
   SHOPEE_AFFILIATE_API_VERSION: z.string().trim().regex(/^v\d+$/).default("v2"),
   TIKTOK_CLIENT_KEY: z.string().trim().optional(),

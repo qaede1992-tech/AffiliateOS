@@ -23,7 +23,7 @@ let pendingSuffixTags = [];
 const pendingMigrationTags = allowPendingSuffix
   ? new Set((process.env.MIGRATION_PREFLIGHT_PENDING_TAGS ?? "").split(",").map((tag) => tag.trim()).filter(Boolean))
   : new Set();
-const { columns: pendingSchemaColumns, indexes: pendingSchemaIndexes } =
+const { tables: pendingSchemaTables, columns: pendingSchemaColumns, indexes: pendingSchemaIndexes } =
   getPendingMigrationSchemaExemptions(pendingMigrationTags);
 const migrationByTimestamp = new Map();
 const trackedMigrationHashes = new Map();
@@ -148,18 +148,35 @@ const expectedTables = [
   "affiliates", "offers", "conversions", "commissions", "marketplaces", "affiliate_accounts",
   "products", "affiliate_offers", "campaigns", "campaign_offers", "tracking_links", "clicks",
   "social_accounts", "content", "oauth_states", "conversion_attributions", "provider_events",
-  "publication_jobs", "media_assets", "publication_operations", "content_products", "product_media_assets"
+  "publication_jobs", "media_assets", "publication_operations", "content_products", "product_media_assets",
+  "product_media_rights_audits", "product_media_candidates", "product_media_candidate_review_audits",
+  "product_media_identity_audits", "product_media_deletion_audits",
+  "product_media_discovery_attempts", "product_media_provider_cooldowns"
 ];
 const expectedIndexes = [
   "tracking_links_campaign_idx", "products_marketplace_external_unique", "commissions_conversion_unique",
   "provider_events_account_external_unique", "provider_events_status_received_idx",
+  "provider_events_processing_idx", "provider_events_retry_idx",
   "publication_jobs_idempotency_unique", "publication_jobs_due_idx",
   "publication_operations_provider_operation_unique", "media_assets_content_idx",
   "content_products_product_idx", "content_products_offer_idx", "content_products_content_position_idx",
   "campaigns_test_created_idx", "autonomous_runs_test_created_idx",
-  "product_media_assets_product_hash_unique", "product_media_assets_bucket_key_unique", "product_media_assets_product_kind_idx"
+  "product_media_assets_product_hash_unique", "product_media_assets_bucket_key_unique", "product_media_assets_product_kind_idx",
+  "product_media_assets_source_candidate_unique", "product_media_assets_identity_status_idx",
+  "product_media_candidates_product_provider_hash_unique", "media_assets_reference_source_idx",
+  "publication_dispatch_reservations_media_assets_gin_idx",
+  "product_media_assets_rights_status_idx", "product_media_rights_audits_asset_created_idx",
+  "product_media_rights_audits_product_created_idx", "product_media_assets_deletion_status_created_idx",
+  "product_media_deletion_audits_asset_created_idx", "product_media_assets_cleanup_due_idx",
+  "product_media_candidates_product_review_idx", "product_media_candidates_product_kind_review_idx",
+  "product_media_candidate_review_audits_candidate_created_idx", "product_media_candidate_review_audits_product_created_idx",
+  "product_media_identity_audits_asset_created_idx", "product_media_identity_audits_product_created_idx",
+  "product_media_provider_cooldowns_paused_until_idx"
 ];
 const expectedColumns = [
+  ["provider_events", "processing_started_at"],
+  ["provider_events", "retry_count"],
+  ["provider_events", "next_attempt_at"],
   ["publication_jobs", "confirmed_at"],
   ["publication_jobs", "tiktok_approval"],
   ["media_assets", "duration_seconds"],
@@ -175,7 +192,70 @@ const expectedColumns = [
   ["product_media_assets", "byte_size"],
   ["product_media_assets", "sha256"],
   ["product_media_assets", "source_url"],
-  ["product_media_assets", "created_at"]
+  ["product_media_assets", "created_at"],
+  ["product_media_assets", "source_publisher"], ["product_media_assets", "rights_status"],
+  ["product_media_assets", "rights_basis"], ["product_media_assets", "rights_evidence_url"],
+  ["product_media_assets", "rights_verified_at"], ["product_media_assets", "width_px"],
+  ["product_media_assets", "height_px"], ["product_media_assets", "duration_ms"],
+  ["product_media_assets", "has_audio"], ["product_media_assets", "source_import_provider"],
+  ["product_media_assets", "source_import_reference"], ["product_media_assets", "source_imported_at"],
+  ["product_media_assets", "deletion_status"], ["product_media_assets", "deleted_at"],
+  ["product_media_assets", "deleted_by"], ["product_media_assets", "deletion_reason"],
+  ["product_media_assets", "storage_cleanup_completed_at"], ["product_media_assets", "storage_cleanup_attempts"],
+  ["product_media_assets", "storage_cleanup_next_attempt_at"], ["product_media_assets", "storage_cleanup_lease_until"],
+  ["product_media_assets", "storage_cleanup_last_error"],
+  ["product_media_assets", "source_provider"], ["product_media_assets", "source_candidate_id"],
+  ["product_media_assets", "source_landing_page_url"], ["product_media_assets", "source_title"],
+  ["product_media_assets", "source_query"], ["product_media_assets", "source_creator"],
+  ["product_media_assets", "source_creator_url"], ["product_media_assets", "source_license"],
+  ["product_media_assets", "source_license_version"], ["product_media_assets", "source_license_url"],
+  ["product_media_assets", "identity_status"], ["product_media_assets", "identity_reviewed_by"],
+  ["product_media_assets", "identity_reviewed_at"], ["product_media_assets", "identity_review_reason"],
+  ["product_media_assets", "product_identity_snapshot"], ["product_media_assets", "product_identity_snapshot_hash"],
+  ["product_media_candidates", "id"], ["product_media_candidates", "product_id"],
+  ["product_media_candidates", "provider"], ["product_media_candidates", "candidate_hash"],
+  ["product_media_candidates", "query"], ["product_media_candidates", "title"],
+  ["product_media_candidates", "image_url"], ["product_media_candidates", "video_url"],
+  ["product_media_candidates", "media_kind"], ["product_media_candidates", "landing_page_url"],
+  ["product_media_candidates", "creator"], ["product_media_candidates", "creator_url"],
+  ["product_media_candidates", "license"], ["product_media_candidates", "license_version"],
+  ["product_media_candidates", "license_url"], ["product_media_candidates", "source_publisher"],
+  ["product_media_candidates", "identity_score"], ["product_media_candidates", "identity_status"],
+  ["product_media_candidates", "identity_reasons"],
+  ["product_media_candidates", "review_status"], ["product_media_candidates", "rights_status"],
+  ["product_media_candidates", "reviewed_by"], ["product_media_candidates", "reviewed_at"],
+  ["product_media_candidates", "review_reason"], ["product_media_candidates", "reviewed_product_identity_snapshot"],
+  ["product_media_candidates", "reviewed_product_identity_snapshot_hash"], ["product_media_candidates", "source_metadata"],
+  ["product_media_candidates", "created_at"], ["product_media_candidates", "updated_at"],
+  ["product_media_candidate_review_audits", "id"], ["product_media_candidate_review_audits", "candidate_id"],
+  ["product_media_candidate_review_audits", "product_id"], ["product_media_candidate_review_audits", "actor_id"],
+  ["product_media_candidate_review_audits", "actor_role"], ["product_media_candidate_review_audits", "action"],
+  ["product_media_candidate_review_audits", "reason"], ["product_media_candidate_review_audits", "previous_status"],
+  ["product_media_candidate_review_audits", "new_status"], ["product_media_candidate_review_audits", "created_at"],
+  ["product_media_candidate_review_audits", "product_identity_snapshot"],
+  ["product_media_candidate_review_audits", "product_identity_snapshot_hash"],
+  ["product_media_identity_audits", "id"], ["product_media_identity_audits", "asset_id"],
+  ["product_media_identity_audits", "product_id"], ["product_media_identity_audits", "actor_id"],
+  ["product_media_identity_audits", "actor_role"], ["product_media_identity_audits", "action"],
+  ["product_media_identity_audits", "reason"], ["product_media_identity_audits", "previous_identity_status"],
+  ["product_media_identity_audits", "new_identity_status"], ["product_media_identity_audits", "created_at"],
+  ["product_media_identity_audits", "product_identity_snapshot"], ["product_media_identity_audits", "product_identity_snapshot_hash"],
+  ["product_media_discovery_attempts", "product_id"], ["product_media_discovery_attempts", "fingerprint"],
+  ["product_media_discovery_attempts", "status"], ["product_media_discovery_attempts", "next_retry_at"],
+  ["product_media_provider_cooldowns", "provider_key"], ["product_media_provider_cooldowns", "paused_until"],
+  ["product_media_provider_cooldowns", "reason"], ["product_media_provider_cooldowns", "updated_at"],
+  ["product_media_rights_audits", "id"], ["product_media_rights_audits", "asset_id"],
+  ["product_media_rights_audits", "product_id"], ["product_media_rights_audits", "actor_id"],
+  ["product_media_rights_audits", "actor_role"], ["product_media_rights_audits", "action"],
+  ["product_media_rights_audits", "reason"], ["product_media_rights_audits", "previous_rights_status"],
+  ["product_media_rights_audits", "new_rights_status"], ["product_media_rights_audits", "rights_basis"],
+  ["product_media_rights_audits", "rights_evidence_url"], ["product_media_rights_audits", "source_publisher"],
+  ["product_media_rights_audits", "created_at"],
+  ["product_media_deletion_audits", "id"], ["product_media_deletion_audits", "asset_id"],
+  ["product_media_deletion_audits", "product_id"], ["product_media_deletion_audits", "actor_id"],
+  ["product_media_deletion_audits", "actor_role"], ["product_media_deletion_audits", "reason"],
+  ["product_media_deletion_audits", "storage_backend"], ["product_media_deletion_audits", "bucket"],
+  ["product_media_deletion_audits", "object_key"], ["product_media_deletion_audits", "created_at"]
 ];
 
 await client.connect();
@@ -185,10 +265,10 @@ try {
   await client.query("SET default_transaction_read_only = on");
   const { rows: tableRows } = await client.query(
     "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ANY($1::text[])",
-    [expectedTables]
+    [expectedTables.filter((table) => !pendingSchemaTables.has(table))]
   );
   const actualTables = new Set(tableRows.map((row) => row.table_name));
-  const missingTables = expectedTables.filter((table) => !actualTables.has(table));
+  const missingTables = expectedTables.filter((table) => !pendingSchemaTables.has(table) && !actualTables.has(table));
   if (missingTables.length > 0) {
     errors.push(`Missing expected tables: ${missingTables.join(", ")}.`);
   }
@@ -205,7 +285,7 @@ try {
   }
 
   const { rows: columnRows } = await client.query(
-    "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND (table_name, column_name) IN (('publication_jobs', 'confirmed_at'), ('publication_jobs', 'tiktok_approval'), ('media_assets', 'duration_seconds'), ('campaigns', 'is_test'), ('autonomous_runs', 'is_test'), ('autonomous_action_outcomes', 'recovery_quality_score'), ('product_media_assets', 'id'), ('product_media_assets', 'product_id'), ('product_media_assets', 'kind'), ('product_media_assets', 'bucket'), ('product_media_assets', 'object_key'), ('product_media_assets', 'mime_type'), ('product_media_assets', 'byte_size'), ('product_media_assets', 'sha256'), ('product_media_assets', 'source_url'), ('product_media_assets', 'created_at'))"
+    "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND (table_name, column_name) IN (" + expectedColumns.map(([table, column]) => "('" + table + "', '" + column + "')").join(", ") + ")"
   );
   const actualColumns = new Set(columnRows.map((row) => `${row.table_name}.${row.column_name}`));
   const missingColumns = expectedColumns
@@ -226,7 +306,10 @@ try {
           OR (table_name = 'media_assets' AND column_name = 'duration_seconds')
           OR (table_name = 'campaigns' AND column_name = 'is_test')
           OR (table_name = 'autonomous_runs' AND column_name = 'is_test')
-          OR (table_name = 'autonomous_action_outcomes' AND column_name = 'recovery_quality_score'))`
+          OR (table_name = 'autonomous_action_outcomes' AND column_name = 'recovery_quality_score')
+          OR (table_name = 'provider_events' AND column_name = 'processing_started_at')
+          OR (table_name = 'provider_events' AND column_name = 'retry_count')
+          OR (table_name = 'provider_events' AND column_name = 'next_attempt_at'))`
   );
   const repairedColumns = new Map(repairedColumnRows.map((row) => [
     `${row.table_name}.${row.column_name}`, row
@@ -237,7 +320,10 @@ try {
     ["media_assets.duration_seconds", { data_type: "integer", udt_name: "int4", is_nullable: "YES" }],
     ["campaigns.is_test", { data_type: "boolean", udt_name: "bool", is_nullable: "NO" }],
     ["autonomous_runs.is_test", { data_type: "boolean", udt_name: "bool", is_nullable: "NO" }],
-    ["autonomous_action_outcomes.recovery_quality_score", { data_type: "real", udt_name: "float4", is_nullable: "NO" }]
+    ["autonomous_action_outcomes.recovery_quality_score", { data_type: "real", udt_name: "float4", is_nullable: "NO" }],
+    ["provider_events.processing_started_at", { data_type: "timestamp with time zone", udt_name: "timestamptz", is_nullable: "YES" }],
+    ["provider_events.retry_count", { data_type: "integer", udt_name: "int4", is_nullable: "NO" }],
+    ["provider_events.next_attempt_at", { data_type: "timestamp with time zone", udt_name: "timestamptz", is_nullable: "YES" }]
   ]) {
     if (pendingSchemaColumns.has(key)) continue;
     const actual = repairedColumns.get(key);
@@ -256,6 +342,11 @@ try {
       }
     }
     if (key === "autonomous_action_outcomes.recovery_quality_score") {
+      if (!actual.column_default || !actual.column_default.includes("0")) {
+        errors.push(`${key} must have a zero default; found ${actual.column_default}.`);
+      }
+    }
+    if (key === "provider_events.retry_count") {
       if (!actual.column_default || !actual.column_default.includes("0")) {
         errors.push(`${key} must have a zero default; found ${actual.column_default}.`);
       }
@@ -396,6 +487,65 @@ try {
     const definition = testDataIndexDefs.get(name);
     if (!definition || !definition.includes(`on public.${table} using btree (is_test, created_at)`)) {
       errors.push(`Missing or incompatible index definition for ${name}; expected public.${table}(is_test, created_at).`);
+    }
+  }
+
+  // Provider-event worker indexes are part of the runtime schema contract.
+  // Missing retry/lease migrations must be reported before the worker queries these columns.
+  const providerEventIndexContracts = [
+    ["provider_events_processing_idx", "provider_events", "(status, processing_started_at)"],
+    ["provider_events_retry_idx", "provider_events", "(status, next_attempt_at, received_at)"]
+  ].filter(([name]) => !pendingSchemaIndexes.has(name));
+  const { rows: providerEventIndexRows } = await client.query(
+    "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY($1::text[])",
+    [providerEventIndexContracts.map(([name]) => name)]
+  );
+  const providerEventIndexDefinitions = new Map(providerEventIndexRows.map((row) => [
+    row.indexname,
+    row.indexdef.toLowerCase().replaceAll('"', "").replace(/\s+/g, " ").trim()
+  ]));
+  for (const [name, table, requiredDefinition] of providerEventIndexContracts) {
+    const definition = providerEventIndexDefinitions.get(name);
+    if (!definition || !definition.includes(`on public.${table} using btree ${requiredDefinition}`)) {
+      errors.push(`Missing or incompatible provider-event index definition for ${name}; expected public.${table} ${requiredDefinition}.`);
+    }
+  }
+
+  // Verify media indexes by their owning table and ordered key columns, not just by name.
+  const mediaIndexContracts = [
+    ["product_media_assets_product_hash_unique", "product_media_assets", "(product_id, sha256)"],
+    ["product_media_assets_bucket_key_unique", "product_media_assets", "(bucket, object_key)"],
+    ["product_media_assets_product_kind_idx", "product_media_assets", "(product_id, kind, created_at desc)"],
+    ["product_media_assets_source_candidate_unique", "product_media_assets", "(source_candidate_id) where (source_candidate_id is not null)"],
+    ["product_media_candidates_product_provider_hash_unique", "product_media_candidates", "(product_id, provider, candidate_hash)"],
+    ["media_assets_reference_source_idx", "media_assets", "(source, reference)"],
+    ["product_media_assets_identity_status_idx", "product_media_assets", "(identity_status, product_id)"],
+    ["product_media_assets_rights_status_idx", "product_media_assets", "(rights_status, product_id)"],
+    ["product_media_assets_deletion_status_created_idx", "product_media_assets", "(deletion_status, created_at)"],
+    ["product_media_assets_cleanup_due_idx", "product_media_assets", "(deletion_status, storage_cleanup_next_attempt_at, storage_cleanup_lease_until, deleted_at)"],
+    ["product_media_candidates_product_review_idx", "product_media_candidates", "(product_id, review_status, created_at desc)"],
+    ["product_media_candidates_product_kind_review_idx", "product_media_candidates", "(product_id, media_kind, review_status)"],
+    ["product_media_candidate_review_audits_candidate_created_idx", "product_media_candidate_review_audits", "(candidate_id, created_at desc)"],
+    ["product_media_candidate_review_audits_product_created_idx", "product_media_candidate_review_audits", "(product_id, created_at desc)"],
+    ["product_media_identity_audits_asset_created_idx", "product_media_identity_audits", "(asset_id, created_at desc)"],
+    ["product_media_identity_audits_product_created_idx", "product_media_identity_audits", "(product_id, created_at desc)"],
+    ["product_media_rights_audits_asset_created_idx", "product_media_rights_audits", "(asset_id, created_at desc)"],
+    ["product_media_rights_audits_product_created_idx", "product_media_rights_audits", "(product_id, created_at desc)"],
+    ["product_media_deletion_audits_asset_created_idx", "product_media_deletion_audits", "(asset_id, created_at desc)"],
+    ["product_media_provider_cooldowns_paused_until_idx", "product_media_provider_cooldowns", "(paused_until)"]
+  ].filter(([name]) => !pendingSchemaIndexes.has(name));
+  const { rows: mediaIndexRows } = await client.query(
+    "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY($1::text[])",
+    [mediaIndexContracts.map(([name]) => name)]
+  );
+  const mediaIndexDefinitions = new Map(mediaIndexRows.map((row) => [
+    row.indexname,
+    row.indexdef.toLowerCase().replaceAll('"', "").replace(/\s+/g, " ").trim()
+  ]));
+  for (const [name, table, requiredDefinition] of mediaIndexContracts) {
+    const definition = mediaIndexDefinitions.get(name);
+    if (!definition || !definition.includes(`on public.${table} using btree ${requiredDefinition}`)) {
+      errors.push(`Missing or incompatible media index definition for ${name}; expected public.${table} ${requiredDefinition}.`);
     }
   }
 
