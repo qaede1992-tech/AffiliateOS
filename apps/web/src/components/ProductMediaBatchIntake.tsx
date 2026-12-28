@@ -94,7 +94,7 @@ export function ProductMediaBatchIntake({ products }: ProductMediaBatchIntakePro
         const item = resolved[index]!;
         setProgress(`Mengunggah ${index + 1}/${resolved.length}: ${item.file.name} → ${item.product.name}`);
         try {
-          const asset = await api.uploadProductMedia(item.product.id, item.row.kind, item.file, { sourcePublisher: sourcePublisher.trim() || undefined, sourceLandingPageUrl: sourceLandingPageUrl.trim() || undefined, sourceLicense: sourceLicense.trim() || undefined, sourceLicenseUrl: sourceLicenseUrl.trim() || undefined });
+          await api.uploadProductMedia(item.product.id, item.row.kind, item.file, { sourcePublisher: sourcePublisher.trim() || undefined, sourceLandingPageUrl: sourceLandingPageUrl.trim() || undefined, sourceLicense: sourceLicense.trim() || undefined, sourceLicenseUrl: sourceLicenseUrl.trim() || undefined });
           uploaded += 1;
         } catch (uploadError) {
           failures.push(`Baris ${item.row.lineNumber} (${item.file.name}): ${uploadError instanceof Error ? uploadError.message : "unggah gagal"}`);
