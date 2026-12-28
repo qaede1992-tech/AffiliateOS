@@ -814,7 +814,7 @@ describe("autonomous cycle", () => {
     assert.equal(calls.filter((call) => call === "readiness-snapshot").length >= 2, true);
   });
 
-  it("does not launch external media discovery when the persisted rights index is unavailable", async () => {
+  it("does not launch external media discovery when the persisted media identity index is unavailable", async () => {
     const product = { id: "rights-index-unavailable-product" };
     const provider: AutonomousCandidateProvider = {
       async listCandidates() { return [{ product: product as never, offers: [{} as never] }]; }
@@ -849,8 +849,8 @@ describe("autonomous cycle", () => {
 
 
 describe("media unavailable reason code", () => {
-  it("reports rights-unverified only when a readiness snapshot confirms zero publishable media", () => {
-    assert.equal(getMediaUnavailableReasonCode(0, true), "media_unavailable_rights_unverified");
+  it("reports media unavailable only when a readiness snapshot confirms zero publishable media", () => {
+    assert.equal(getMediaUnavailableReasonCode(0, true), "media_unavailable");
     assert.equal(getMediaUnavailableReasonCode(1, true), undefined);
     assert.equal(getMediaUnavailableReasonCode(0, false), undefined);
     assert.equal(getMediaUnavailableReasonCode(-1, true), undefined);
