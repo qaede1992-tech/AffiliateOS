@@ -193,6 +193,12 @@ export class ProductPromoVideoRenderer {
         rightsBasis: null,
         rightsEvidenceUrl: null,
         rightsVerifiedAt: null,
+        identityStatus: "pending",
+        identityReviewedBy: null,
+        identityReviewedAt: null,
+        identityReviewReason: null,
+        productIdentitySnapshot: null,
+        productIdentitySnapshotHash: null,
         createdAt: new Date().toISOString()
       };
       try {
