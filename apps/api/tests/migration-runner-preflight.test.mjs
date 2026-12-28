@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import { assertMigrationRole } from "../scripts/migration-runner-preflight.mjs";
 
 const ownerRole = {
@@ -60,4 +61,10 @@ test("migration preflight rejects a missing ledger", () => {
     () => assertMigrationRole({ ...ownerRole, ledgerOwner: null }),
     /ledger was not found/
   );
+});
+
+test("db:migrate is wired to the guarded migration runner", async () => {
+  const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(packageJson.scripts["db:migrate"], "node scripts/run-migrations.mjs");
+  assert.match(packageJson.scripts["db:verify"], /npm run db:migrate/);
 });
