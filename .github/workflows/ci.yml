@@ -19,6 +19,9 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://affiliateos:affiliateos@localhost:5432/affiliateos
+      MIGRATION_DATABASE_URL: postgresql://affiliateos:affiliateos@localhost:5432/affiliateos
     services:
       postgres:
         image: postgres:16-alpine
@@ -48,10 +51,11 @@ jobs:
       - name: Test
         env:
           DATABASE_URL: postgresql://affiliateos:affiliateos@localhost:5432/affiliateos
+          MIGRATION_DATABASE_URL: postgresql://affiliateos:affiliateos@localhost:5432/affiliateos
         run: |
-          printf 'DATABASE_URL=postgresql://affiliateos:affiliateos@localhost:5432/affiliateos\n' > .env
+          printf 'DATABASE_URL=postgresql://affiliateos:affiliateos@localhost:5432/affiliateos\nMIGRATION_DATABASE_URL=postgresql://affiliateos:affiliateos@localhost:5432/affiliateos\n' > .env
           node --env-file=.env apps/api/scripts/prepare-public-schema-privilege-check.mjs
-          npm run db:migrate
+          npm run db:migrate:bootstrap:ci
           timeout --signal=TERM --kill-after=30s 15m npm test
       - name: Typecheck
         run: npm run typecheck
@@ -64,7 +68,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node apps/api/scripts/check-migration-timestamps.mjs
       - name: Configure CI database environment
-        run: printf 'DATABASE_URL=postgresql://affiliateos:affiliateos@localhost:5432/affiliateos\n' > .env
+        run: printf 'DATABASE_URL=postgresql://affiliateos:affiliateos@localhost:5432/affiliateos\nMIGRATION_DATABASE_URL=postgresql://affiliateos:affiliateos@localhost:5432/affiliateos\n' > .env
       - name: Apply migrations with the runtime migration runner
         env:
           DATABASE_URL: postgresql://affiliateos:affiliateos@localhost:5432/affiliateos
