@@ -156,6 +156,7 @@ const expectedTables = [
 const expectedIndexes = [
   "tracking_links_campaign_idx", "products_marketplace_external_unique", "commissions_conversion_unique",
   "provider_events_account_external_unique", "provider_events_status_received_idx",
+  "provider_events_processing_idx", "provider_events_retry_idx",
   "publication_jobs_idempotency_unique", "publication_jobs_due_idx",
   "publication_operations_provider_operation_unique", "media_assets_content_idx",
   "content_products_product_idx", "content_products_offer_idx", "content_products_content_position_idx",
@@ -173,6 +174,9 @@ const expectedIndexes = [
   "product_media_provider_cooldowns_paused_until_idx"
 ];
 const expectedColumns = [
+  ["provider_events", "processing_started_at"],
+  ["provider_events", "retry_count"],
+  ["provider_events", "next_attempt_at"],
   ["publication_jobs", "confirmed_at"],
   ["publication_jobs", "tiktok_approval"],
   ["media_assets", "duration_seconds"],
@@ -302,7 +306,10 @@ try {
           OR (table_name = 'media_assets' AND column_name = 'duration_seconds')
           OR (table_name = 'campaigns' AND column_name = 'is_test')
           OR (table_name = 'autonomous_runs' AND column_name = 'is_test')
-          OR (table_name = 'autonomous_action_outcomes' AND column_name = 'recovery_quality_score'))`
+          OR (table_name = 'autonomous_action_outcomes' AND column_name = 'recovery_quality_score')
+          OR (table_name = 'provider_events' AND column_name = 'processing_started_at')
+          OR (table_name = 'provider_events' AND column_name = 'retry_count')
+          OR (table_name = 'provider_events' AND column_name = 'next_attempt_at'))`
   );
   const repairedColumns = new Map(repairedColumnRows.map((row) => [
     `${row.table_name}.${row.column_name}`, row
@@ -313,7 +320,10 @@ try {
     ["media_assets.duration_seconds", { data_type: "integer", udt_name: "int4", is_nullable: "YES" }],
     ["campaigns.is_test", { data_type: "boolean", udt_name: "bool", is_nullable: "NO" }],
     ["autonomous_runs.is_test", { data_type: "boolean", udt_name: "bool", is_nullable: "NO" }],
-    ["autonomous_action_outcomes.recovery_quality_score", { data_type: "real", udt_name: "float4", is_nullable: "NO" }]
+    ["autonomous_action_outcomes.recovery_quality_score", { data_type: "real", udt_name: "float4", is_nullable: "NO" }],
+    ["provider_events.processing_started_at", { data_type: "timestamp with time zone", udt_name: "timestamptz", is_nullable: "YES" }],
+    ["provider_events.retry_count", { data_type: "integer", udt_name: "int4", is_nullable: "NO" }],
+    ["provider_events.next_attempt_at", { data_type: "timestamp with time zone", udt_name: "timestamptz", is_nullable: "YES" }]
   ]) {
     if (pendingSchemaColumns.has(key)) continue;
     const actual = repairedColumns.get(key);
@@ -332,6 +342,11 @@ try {
       }
     }
     if (key === "autonomous_action_outcomes.recovery_quality_score") {
+      if (!actual.column_default || !actual.column_default.includes("0")) {
+        errors.push(`${key} must have a zero default; found ${actual.column_default}.`);
+      }
+    }
+    if (key === "provider_events.retry_count") {
       if (!actual.column_default || !actual.column_default.includes("0")) {
         errors.push(`${key} must have a zero default; found ${actual.column_default}.`);
       }
@@ -472,6 +487,27 @@ try {
     const definition = testDataIndexDefs.get(name);
     if (!definition || !definition.includes(`on public.${table} using btree (is_test, created_at)`)) {
       errors.push(`Missing or incompatible index definition for ${name}; expected public.${table}(is_test, created_at).`);
+    }
+  }
+
+  // Provider-event worker indexes are part of the runtime schema contract.
+  // Missing retry/lease migrations must be reported before the worker queries these columns.
+  const providerEventIndexContracts = [
+    ["provider_events_processing_idx", "provider_events", "(status, processing_started_at)"],
+    ["provider_events_retry_idx", "provider_events", "(status, next_attempt_at, received_at)"]
+  ].filter(([name]) => !pendingSchemaIndexes.has(name));
+  const { rows: providerEventIndexRows } = await client.query(
+    "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY($1::text[])",
+    [providerEventIndexContracts.map(([name]) => name)]
+  );
+  const providerEventIndexDefinitions = new Map(providerEventIndexRows.map((row) => [
+    row.indexname,
+    row.indexdef.toLowerCase().replaceAll('"', "").replace(/\\s+/g, " ").trim()
+  ]));
+  for (const [name, table, requiredDefinition] of providerEventIndexContracts) {
+    const definition = providerEventIndexDefinitions.get(name);
+    if (!definition || !definition.includes(`on public.${table} using btree ${requiredDefinition}`)) {
+      errors.push(`Missing or incompatible provider-event index definition for ${name}; expected public.${table} ${requiredDefinition}.`);
     }
   }
 
