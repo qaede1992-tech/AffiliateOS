@@ -319,7 +319,7 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
             return reply.status(404).send({ error: error.code, message: "The product or reference image was not found." });
           }
           if (error.code === "REFERENCE_NOT_ELIGIBLE") {
-            return reply.status(409).send({ error: error.code, message: "A private, rights-verified, user-owned reference image is required." });
+            return reply.status(409).send({ error: error.code, message: "A private reference image with current, reviewed product identity is required." });
           }
           if (error.code === "AI_PROVIDER_UNAVAILABLE") {
             return reply.status(503).send({ error: error.code, message: "The AI image provider is temporarily unavailable." });
