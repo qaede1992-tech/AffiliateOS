@@ -325,10 +325,10 @@ export function ProductMediaRightsPanel() {
   return (
     <section className="analytics-section" id="product-media-rights" ref={panelRef}>
       <div className="section-heading">
-        <div><p className="eyebrow">Kontrol hak penggunaan</p><h2>Review media produk</h2></div>
+        <div><p className="eyebrow">Metadata asal-usul media</p><h2>Media produk dan audit sumber</h2></div>
         <span>Khusus admin</span>
       </div>
-      <p className="analytics-note">Periksa aset yang tersimpan di bucket privat sebelum memberi izin publikasi. Verifikasi memerlukan bukti hak yang benar-benar diperiksa; URL bukti saja tidak otomatis membuktikan kepemilikan atau lisensi.</p>
+      <p className="analytics-note">Bagian ini menyimpan metadata asal-usul dan penggunaan media untuk kebutuhan audit internal. Status metadata hak bukan syarat seleksi, kesiapan, pengiriman, atau publikasi. Pemeriksaan identitas produk dan integritas file tetap berlaku secara terpisah.</p>
       <div className="affiliate-form">
         <label htmlFor="product-media-rights-product">Produk</label>
         <select id="product-media-rights-product" value={productId} disabled={generatingIllustration || uploadingProductMedia} onChange={(event) => selectProduct(event.target.value)}>
@@ -340,7 +340,7 @@ export function ProductMediaRightsPanel() {
       </div>
       <div className="affiliate-form" aria-label="Unggah media produk secara manual">
         <h3>Unggah media produk</h3>
-        <p className="analytics-note">Gunakan file yang Anda miliki atau yang penggunaannya telah diizinkan. Upload tidak membuktikan identitas produk maupun hak publikasi; aset baru tetap UNVERIFIED sampai kedua pemeriksaan selesai.</p>
+        <p className="analytics-note">Gunakan file yang Anda miliki atau yang penggunaannya telah diizinkan. Upload tidak otomatis membuktikan identitas produk. Jika aset merepresentasikan produk, identitasnya tetap harus cocok dengan snapshot produk. Metadata hak bersifat opsional dan tidak mengunci publikasi.</p>
         <label htmlFor="product-media-manual-kind">Jenis media</label>
         <select id="product-media-manual-kind" value={uploadKind} disabled={!productId || uploadingProductMedia} onChange={(event) => { setUploadKind(event.target.value as "image" | "video"); setUploadFile(null); const input = document.getElementById("product-media-manual-file") as HTMLInputElement | null; if (input) input.value = ""; }}>
           <option value="image">Gambar</option>
@@ -362,7 +362,7 @@ export function ProductMediaRightsPanel() {
         </button>
       </div>
       <div className="affiliate-form">
-        <p className="analytics-note">Jalur 3: buat karya visual AI abstrak sebagai dekorasi promosi (bukan foto atau representasi produk), atau video teks template. Hasil baru tetap UNVERIFIED dan tidak dapat diterbitkan sebelum review hak.</p>
+        <p className="analytics-note">Jalur 3: buat karya visual AI abstrak sebagai dekorasi promosi (bukan foto atau representasi produk), atau video teks template. Metadata hak pada hasil baru dapat tetap UNVERIFIED; status tersebut tidak memblokir publikasi. Aset yang merepresentasikan produk tetap tunduk pada pemeriksaan identitas.</p>
         <button type="button" onClick={() => void generateAIIllustration()} disabled={!productId || loading || Boolean(busyAssetId) || generatingIllustration || uploadingProductMedia}>
           {generatingIllustration ? "Membuat media…" : "Buat ilustrasi AI abstrak"}
         </button>
@@ -402,22 +402,22 @@ export function ProductMediaRightsPanel() {
                     </details>;
                   })}
                 </div>
-                <small className="analytics-note">Penilaian ini hanya preflight teknis berdasarkan metadata tersimpan. Ini bukan persetujuan hak media atau izin publikasi; codec, frame rate, dan batas akun tertentu mungkin masih perlu diperiksa.</small>
+                <small className="analytics-note">Penilaian ini hanya preflight teknis berdasarkan metadata tersimpan. Penilaian ini hanya preflight teknis; status metadata hak tidak menjadi syarat publikasi. Codec, frame rate, dan batas akun tertentu mungkin masih perlu diperiksa.</small>
                 {(asset.sourceLandingPageUrl || asset.sourceTitle || asset.sourceCreator || asset.sourceLicense || asset.sourceLicenseUrl) && (
                   <details className="product-media-rights-history">
-                    <summary>Asal-usul media dan lisensi sumber</summary>
+                    <summary>Asal-usul media dan metadata sumber</summary>
                     {asset.sourceTitle && <p>{asset.sourceTitle}</p>}
                     {asset.sourceCreator && <p>Kreator: {asset.sourceCreator}{asset.sourceCreatorUrl && safeEvidenceUrl(asset.sourceCreatorUrl ?? null) ? <> · <a href={safeEvidenceUrl(asset.sourceCreatorUrl ?? null)!} target="_blank" rel="noreferrer">Profil kreator</a></> : ""}</p>}
                     {asset.sourceLicense && <p>Lisensi sumber: {asset.sourceLicense}{asset.sourceLicenseVersion ? ` ${asset.sourceLicenseVersion}` : ""}</p>}
                     {safeEvidenceUrl(asset.sourceLicenseUrl ?? null) && <p><a href={safeEvidenceUrl(asset.sourceLicenseUrl ?? null)!} target="_blank" rel="noreferrer">Buka ketentuan lisensi sumber</a></p>}
                     {safeEvidenceUrl(asset.sourceLandingPageUrl ?? null) && <p><a href={safeEvidenceUrl(asset.sourceLandingPageUrl ?? null)!} target="_blank" rel="noreferrer">Buka halaman sumber asli</a></p>}
-                    <small className="analytics-note">Informasi ini adalah jejak sumber, bukan bukti bahwa aset turunan otomatis memiliki hak publikasi. Setiap aset tetap memerlukan pemeriksaan haknya sendiri.</small>
+                    <small className="analytics-note">Informasi ini adalah jejak sumber untuk audit. Metadata hak tidak menjadi prasyarat publikasi dan tidak menggantikan pemeriksaan identitas produk.</small>
                   </details>
                 )}
                 {asset.sourceProvider !== "openai" && asset.sourceProvider !== "affiliateos-illustrative-renderer" && (
                   <section className="affiliate-form" aria-label="Pemeriksaan identitas media produk">
                     <h4>Pemeriksaan identitas produk</h4>
-                    <p className="analytics-note">Verifikasi hak tidak otomatis membuktikan identitas produk. Cocokkan media dengan produk dan variannya secara tepat: merek, model, bentuk, warna, logo, serta kemasan. Ilustrasi dekoratif atau video template yang tidak benar-benar menampilkan produk fisik tidak boleh diverifikasi sebagai identitas produk.</p>
+                    <p className="analytics-note">Status metadata hak tidak membuktikan identitas produk. Cocokkan media yang merepresentasikan produk dengan produk dan variannya: merek, model, bentuk, warna, logo, serta kemasan. Ilustrasi dekoratif atau video template yang tidak menampilkan produk fisik tidak boleh diverifikasi sebagai identitas produk.</p>
                     <p className="analytics-note">Status identitas: {asset.identityStatus ?? "belum diperiksa"}{asset.identityReviewedAt ? ` · ${new Date(asset.identityReviewedAt).toLocaleString("id-ID")}` : ""}</p>
                     {asset.identityReviewReason && <p className="analytics-note">Alasan terakhir: {asset.identityReviewReason}</p>}
                     <label htmlFor={`identity-reason-${asset.id}`}>Alasan pemeriksaan identitas</label>
@@ -464,7 +464,7 @@ export function ProductMediaRightsPanel() {
                   <label htmlFor={`rights-reason-${asset.id}`}>Alasan pemeriksaan / pencabutan</label>
                   <textarea id={`rights-reason-${asset.id}`} value={form.reason} onChange={(event) => updateForm(asset.id, "reason", event.target.value)} rows={2} disabled={busyAssetId === asset.id} />
                   <div className="product-media-rights-actions">
-                    <button type="button" onClick={() => void verify(asset)} disabled={Boolean(busyAssetId) || asset.rightsStatus === "verified"}>{busyAssetId === asset.id ? "Menyimpan…" : "Verifikasi hak"}</button>
+                    <button type="button" onClick={() => void verify(asset)} disabled={Boolean(busyAssetId) || asset.rightsStatus === "verified"}>{busyAssetId === asset.id ? "Menyimpan…" : "Catat metadata hak"}</button>
                     {asset.rightsStatus !== "revoked" && <button type="button" className="secondary-button" onClick={() => void revoke(asset)} disabled={Boolean(busyAssetId)}>Cabut hak</button>}
                   </div>
                 </div>
