@@ -95,6 +95,22 @@ test("AI product image editing does not require rights metadata verification whe
   assert.equal(harness.saved.length, 1);
 });
 
+test("AI product image editing still rejects a stale identity snapshot regardless of rights metadata", async () => {
+  const harness = makeHarness(makeReference({
+    rightsStatus: "revoked",
+    rightsBasis: null,
+    rightsEvidenceUrl: null,
+    rightsVerifiedAt: null,
+    productIdentitySnapshotHash: "f".repeat(64)
+  }));
+  await assert.rejects(
+    () => harness.service.generate({ productId, referenceAssetId: referenceId, style: "studio" }),
+    (error: unknown) => error instanceof ProductImageGenerationError && error.code === "REFERENCE_NOT_ELIGIBLE"
+  );
+  assert.equal(harness.providerCalls, 0);
+  assert.equal(harness.saved.length, 0);
+});
+
 test("AI product image editing stores output as unverified and records reference provenance", async () => {
   const harness = makeHarness();
   const result = await harness.service.generate({ productId, referenceAssetId: referenceId, style: "lifestyle" });
