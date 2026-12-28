@@ -238,7 +238,7 @@ export function ProductMediaIntakePanel() {
             <label htmlFor="product-media-source-page">Halaman sumber asli (HTTPS, opsional)</label>
             <input id="product-media-source-page" type="url" inputMode="url" value={sourceLandingPageUrl} onChange={(event) => setSourceLandingPageUrl(event.target.value)} placeholder="https://..." />
             <label htmlFor="product-media-source-license">Nama lisensi / dasar izin (opsional)</label>
-            <input id="product-media-source-license" type="text" maxLength={200} value={sourceLicense} onChange={(event) => setSourceLicense(event.target.value)} placeholder="Lisensi atau izin tertulis penjual" />
+            <input id="product-media-source-license" type="text" maxLength={40} value={sourceLicense} onChange={(event) => setSourceLicense(event.target.value)} placeholder="Lisensi atau izin tertulis penjual" />
             <label htmlFor="product-media-source-license-url">URL bukti lisensi (HTTPS, opsional)</label>
             <input id="product-media-source-license-url" type="url" inputMode="url" value={sourceLicenseUrl} onChange={(event) => setSourceLicenseUrl(event.target.value)} placeholder="https://..." />
             <p className="shopee-import-note">Metadata asal-usul dan lisensi hanya informasi audit. Status UNVERIFIED atau REVOKED tidak menjadi penghalang publikasi.</p>
