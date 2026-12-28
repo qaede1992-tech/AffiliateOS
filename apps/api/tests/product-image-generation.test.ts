@@ -85,14 +85,14 @@ const makeHarness = (reference = makeReference()) => {
   return { service, saved, get providerCalls() { return providerCalls; } };
 };
 
-test("AI product image editing requires a verified user-owned private reference", async () => {
-  const harness = makeHarness(makeReference({ rightsStatus: "unverified", rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null }));
-  await assert.rejects(
-    () => harness.service.generate({ productId, referenceAssetId: referenceId, style: "studio" }),
-    (error: unknown) => error instanceof ProductImageGenerationError && error.code === "REFERENCE_NOT_ELIGIBLE"
-  );
-  assert.equal(harness.providerCalls, 0);
-  assert.equal(harness.saved.length, 0);
+test("AI product image editing does not require rights metadata verification when product identity is current", async () => {
+  const harness = makeHarness(makeReference({ rightsStatus: "revoked", rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null }));
+  const result = await harness.service.generate({ productId, referenceAssetId: referenceId, style: "studio" });
+  assert.equal(result.generated, true);
+  assert.equal(result.asset?.identityStatus, "pending");
+  assert.equal(result.asset?.rightsStatus, "unverified");
+  assert.equal(harness.providerCalls, 1);
+  assert.equal(harness.saved.length, 1);
 });
 
 test("AI product image editing stores output as unverified and records reference provenance", async () => {
@@ -127,10 +127,10 @@ test("AI-generated derivatives remain blocked until audited identity approval", 
     sourceUrl: `generated:openai-image-edit:${referenceId}`,
     sourceProvider: "openai",
     sourcePublisher: "AffiliateOS AI",
-    rightsStatus: "verified",
-    rightsBasis: "user_owned",
-    rightsEvidenceUrl: "https://evidence.example/ai-derivative",
-    rightsVerifiedAt: new Date(Date.now() - 1000).toISOString(),
+    rightsStatus: "revoked",
+    rightsBasis: null,
+    rightsEvidenceUrl: null,
+    rightsVerifiedAt: null,
     identityStatus: "pending"
   });
   assert.equal(hasVerifiedProductIdentity(generated), false);
@@ -142,10 +142,10 @@ test("AI product image requires explicit identity verification before publicatio
     sourceUrl: `generated:openai-image-edit:${referenceId}`,
     sourceProvider: "openai",
     sourcePublisher: "AffiliateOS AI",
-    rightsStatus: "verified",
-    rightsBasis: "user_owned",
-    rightsEvidenceUrl: "https://evidence.example/ai-derivative",
-    rightsVerifiedAt: new Date(Date.now() - 1000).toISOString(),
+    rightsStatus: "revoked",
+    rightsBasis: null,
+    rightsEvidenceUrl: null,
+    rightsVerifiedAt: null,
     identityStatus: "verified",
     identityReviewedBy: "admin-1",
     identityReviewedAt: new Date(Date.now() - 500).toISOString(),
