@@ -349,7 +349,7 @@ export function ProductMediaRightsPanel() {
         <label htmlFor="product-media-manual-file">File media</label>
         <input id="product-media-manual-file" type="file" accept={uploadKind === "image" ? "image/jpeg,image/png,image/webp" : "video/mp4"} disabled={!productId || uploadingProductMedia} onChange={(event) => setUploadFile(event.currentTarget.files?.[0] ?? null)} />
         {uploadFile && <small>{uploadFile.name} · {uploadFile.size.toLocaleString("id-ID")} byte</small>}
-        <label htmlFor="product-media-manual-publisher">Pemilik / penerbit sumber</label>
+        <label htmlFor="product-media-manual-publisher">Pemilik / penerbit sumber (opsional)</label>
         <input id="product-media-manual-publisher" value={uploadPublisher} disabled={uploadingProductMedia} onChange={(event) => setUploadPublisher(event.target.value)} />
         <label htmlFor="product-media-manual-source">Halaman sumber (opsional, HTTPS)</label>
         <input id="product-media-manual-source" type="url" value={uploadLandingPageUrl} disabled={uploadingProductMedia} onChange={(event) => setUploadLandingPageUrl(event.target.value)} placeholder="https://…" />
