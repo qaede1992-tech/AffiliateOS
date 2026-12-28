@@ -178,7 +178,7 @@ export class ExternalProductMediaCandidateService {
       sourcePublisher: input.sourcePublisher?.trim().slice(0, 255) || null,
       identityScore,
       identityStatus,
-      identityReasons: [...identityReasons, "Kandidat berasal dari pendaftaran sumber publik eksternal; kecocokan dan hak penggunaan tetap memerlukan pemeriksaan admin."],
+      identityReasons: [...identityReasons, "Kandidat berasal dari pendaftaran sumber publik eksternal; kecocokan identitas produk tetap memerlukan persetujuan admin. Metadata hak penggunaan hanya disimpan sebagai informasi dan bukan syarat publikasi."],
       reviewStatus: "pending",
       rightsStatus: "unverified",
       reviewedBy: null,
