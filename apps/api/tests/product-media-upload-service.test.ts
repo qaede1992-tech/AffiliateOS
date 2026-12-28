@@ -102,15 +102,16 @@ test("persists declared source provenance while keeping rights unverified", asyn
   assert.equal(asset.rightsEvidenceUrl, null);
 });
 
-test("rejects missing or blank source publishers and invalid provenance URLs before storage", async () => {
+test("allows missing source publisher metadata while validating supplied provenance URLs", async () => {
   const { service, calls } = makeHarness();
   const missingPublisher = { ...input() }; delete (missingPublisher as { sourcePublisher?: string }).sourcePublisher;
-  await assert.rejects(service.uploadStream(missingPublisher), (error: unknown) => error instanceof ProductMediaUploadError && error.code === "INVALID_SOURCE_METADATA");
+  const asset = await service.uploadStream(missingPublisher);
+  assert.equal(asset.sourcePublisher, "user-provided");
+  const blankPublisherAsset = await service.uploadStream({ ...input(), sourcePublisher: "   " });
+  assert.equal(blankPublisherAsset.sourcePublisher, "user-provided");
   await assert.rejects(service.uploadStream({ ...input(), sourceLandingPageUrl: "http://shopee.co.id/item" }), (error: unknown) =>
     error instanceof ProductMediaUploadError && error.code === "INVALID_SOURCE_METADATA");
-  await assert.rejects(service.uploadStream({ ...input(), sourcePublisher: "   " }), (error: unknown) =>
-    error instanceof ProductMediaUploadError && error.code === "INVALID_SOURCE_METADATA");
-  assert.equal(calls.uploads.length, 0);
+  assert.equal(calls.uploads.length, 2);
 });
 
 test("rejects unknown products before writing storage", async () => {
