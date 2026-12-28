@@ -93,6 +93,8 @@ test("passes the configured timeout while rendering and persisting a generated 9
   assert.equal(result.asset?.rightsStatus, "unverified");
   assert.equal(result.asset?.rightsBasis, null);
   assert.equal(result.asset?.rightsEvidenceUrl, null);
+  assert.equal(result.asset?.identityStatus, "pending");
+  assert.equal(result.asset?.productIdentitySnapshotHash, null);
   assert.equal(result.asset?.sourcePublisher, "Product owner");
   assert.equal(result.asset?.sourceProvider, "openverse");
   assert.equal(result.asset?.sourceLandingPageUrl, "https://publisher.example.test/product");
