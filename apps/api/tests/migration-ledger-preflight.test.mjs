@@ -123,6 +123,22 @@ test("the 0067 historical gap is compensated only when 0069 is recorded", () => 
 });
 
 
+test("pending provider-event migrations exempt only their exact retry and lease schema objects", () => {
+  const lease = getPendingMigrationSchemaExemptions(new Set(["0024_provider_event_processing_lease"]));
+  assert.deepEqual([...lease.tables], []);
+  assert.deepEqual([...lease.columns], ["provider_events.processing_started_at"]);
+  assert.deepEqual([...lease.indexes], ["provider_events_processing_idx"]);
+
+  const retry = getPendingMigrationSchemaExemptions(new Set(["0054_provider_event_retry_backoff"]));
+  assert.deepEqual([...retry.tables], []);
+  assert.deepEqual([...retry.columns].sort(), ["provider_events.next_attempt_at", "provider_events.retry_count"]);
+  assert.deepEqual([...retry.indexes], ["provider_events_retry_idx"]);
+
+  assert.equal(retry.columns.has("provider_events.processing_started_at"), false);
+  assert.equal(lease.columns.has("provider_events.retry_count"), false);
+  assert.equal(lease.indexes.has("provider_events_retry_idx"), false);
+});
+
 test("pending schema exemptions are limited to objects created by the exact pending migration", () => {
   const known = getPendingMigrationSchemaExemptions(new Set(["0060_test_data_retention_markers"]));
   assert.deepEqual([...known.tables], []);
