@@ -265,10 +265,10 @@ export function ProductMediaRightsPanel() {
         sourcePublisher: form.sourcePublisher.trim(), reason: form.reason.trim()
       });
       if (selectionRequestId !== productSelectionSequence.current) return;
-      setNotice("Hak media berhasil diverifikasi dan dicatat dalam audit.");
+      setNotice("Metadata hak berhasil dicatat dalam audit.");
       await loadAssets(selectedProductId);
     } catch (requestError) {
-      if (selectionRequestId === productSelectionSequence.current) setError(requestError instanceof Error ? requestError.message : "Verifikasi hak media gagal.");
+      if (selectionRequestId === productSelectionSequence.current) setError(requestError instanceof Error ? requestError.message : "Pencatatan metadata hak gagal.");
     } finally { if (selectionRequestId === productSelectionSequence.current) setBusyAssetId(null); }
   };
 
@@ -315,7 +315,7 @@ export function ProductMediaRightsPanel() {
       setNotice("Status metadata hak diperbarui menjadi revoked dan dicatat dalam audit.");
       await loadAssets(selectedProductId);
     } catch (requestError) {
-      if (selectionRequestId === productSelectionSequence.current) setError(requestError instanceof Error ? requestError.message : "Pencabutan hak media gagal.");
+      if (selectionRequestId === productSelectionSequence.current) setError(requestError instanceof Error ? requestError.message : "Perubahan metadata hak gagal.");
     } finally { if (selectionRequestId === productSelectionSequence.current) setBusyAssetId(null); }
   };
 
@@ -340,7 +340,7 @@ export function ProductMediaRightsPanel() {
       </div>
       <div className="affiliate-form" aria-label="Unggah media produk secara manual">
         <h3>Unggah media produk</h3>
-        <p className="analytics-note">Gunakan file yang Anda miliki atau yang penggunaannya telah diizinkan. Upload tidak otomatis membuktikan identitas produk. Jika aset merepresentasikan produk, identitasnya tetap harus cocok dengan snapshot produk. Metadata hak bersifat opsional dan tidak mengunci publikasi.</p>
+        <p className="analytics-note">Unggah media yang sesuai untuk materi promosi. Informasi sumber dan penggunaan dapat dicatat sebagai metadata audit. Upload tidak otomatis membuktikan identitas produk. Jika aset merepresentasikan produk, identitasnya tetap harus cocok dengan snapshot produk. Metadata hak bersifat opsional dan tidak mengunci publikasi.</p>
         <label htmlFor="product-media-manual-kind">Jenis media</label>
         <select id="product-media-manual-kind" value={uploadKind} disabled={!productId || uploadingProductMedia} onChange={(event) => { setUploadKind(event.target.value as "image" | "video"); setUploadFile(null); const input = document.getElementById("product-media-manual-file") as HTMLInputElement | null; if (input) input.value = ""; }}>
           <option value="image">Gambar</option>
