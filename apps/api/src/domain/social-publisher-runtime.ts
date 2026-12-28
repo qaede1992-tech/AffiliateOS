@@ -18,7 +18,7 @@ export type OfficialSocialPublisherRuntimeConfiguration = {
     fetchImpl?: typeof fetch;
     graphBaseUrl?: string;
     mediaUrlResolver?: (asset: MediaAsset) => Promise<string>;
-    assertPublicationRights?: (input: { content: Content; operation: PublicationOperation }) => Promise<void>;
+    assertPublicationIntegrity?: (input: { content: Content; operation: PublicationOperation }) => Promise<void>;
   };
 };
 
@@ -45,9 +45,9 @@ export function createOfficialSocialPublishers(
     )
   ];
 
-  // Keep TikTok independent: missing Instagram rights revalidation disables
-  // only the Instagram adapter, never the already-configured TikTok flow.
-  if (configuration.instagram?.assertPublicationRights) {
+  // Keep TikTok independent: missing Instagram publication-integrity revalidation
+  // disables only the Instagram adapter, never the already-configured TikTok flow.
+  if (configuration.instagram?.assertPublicationIntegrity) {
     publishers.push(
       new InstagramContentPublisher(
         new InstagramGraphPublishingClient({
@@ -58,7 +58,7 @@ export function createOfficialSocialPublishers(
           fetchImpl: configuration.instagram.fetchImpl,
           graphBaseUrl: configuration.instagram.graphBaseUrl,
           mediaUrlResolver: configuration.instagram.mediaUrlResolver,
-          assertPublicationRights: configuration.instagram.assertPublicationRights
+          assertPublicationIntegrity: configuration.instagram.assertPublicationIntegrity
         })
       )
     );
