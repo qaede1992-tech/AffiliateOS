@@ -9,7 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsx --test tests/*.test.ts tests/**/*.test.ts tests/*.test.mjs",
     "db:generate": "drizzle-kit generate && node scripts/normalize-migration-timestamps.mjs",
-    "db:migrate": "node --env-file=../../.env ../../node_modules/drizzle-kit/bin.cjs migrate",
+    "db:migrate": "node scripts/run-migrations.mjs",
     "start": "node --env-file=../../.env dist/server.js",
     "clean": "rm -rf dist",
     "db:check": "node scripts/check-migrations.mjs",
