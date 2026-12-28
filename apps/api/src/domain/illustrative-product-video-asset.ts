@@ -11,8 +11,8 @@ export interface IllustrativeProductVideoAssetResult {
 
 /**
  * Persists the text-led illustrative preview as a product-scoped media asset.
- * It is intentionally marked rights-unverified and is never publication-ready
- * until the existing rights review workflow approves it.
+ * Rights metadata remains informational; publication readiness is evaluated
+ * independently from content, product identity where applicable, and technical checks.
  */
 export class IllustrativeProductVideoAssetService {
   constructor(
