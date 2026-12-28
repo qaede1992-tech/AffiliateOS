@@ -381,7 +381,7 @@ export function ProductMediaRightsPanel() {
               <div className="product-media-rights-details">
                 <div className="panel-heading">
                   <div><p className="eyebrow">{asset.kind} · {asset.mimeType}</p><h3>{asset.id.slice(0, 8)}</h3></div>
-                  <span className={`badge ${asset.rightsStatus === "verified" ? "active" : "inactive"}`}>{asset.rightsStatus}</span>
+                  <span className="badge">metadata hak: {asset.rightsStatus}</span>
                 </div>
                 <small>{(asset.byteSize / 1024).toFixed(1)} KiB · SHA-256 {asset.sha256.slice(0, 16)}…</small>
                 <p className="analytics-note">
