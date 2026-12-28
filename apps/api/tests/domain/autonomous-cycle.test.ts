@@ -352,7 +352,7 @@ describe("autonomous cycle", () => {
     } as unknown as AutonomousExecutionService;
     const service = new AutonomousCycleService(candidates, execution);
 
-    // Even forged caller-provided IDs must not bypass the persisted media/rights lookup.
+    // Even forged caller-provided IDs must not bypass the persisted media identity lookup.
     const untrustedIds = ["product-preview"];
     await service.previewSelection({
       publishableMediaProductIds: untrustedIds,
@@ -815,7 +815,7 @@ describe("autonomous cycle", () => {
   });
 
   it("does not launch external media discovery when the persisted media identity index is unavailable", async () => {
-    const product = { id: "rights-index-unavailable-product" };
+    const product = { id: "media-identity-index-unavailable-product" };
     const provider: AutonomousCandidateProvider = {
       async listCandidates() { return [{ product: product as never, offers: [{} as never] }]; }
     };
