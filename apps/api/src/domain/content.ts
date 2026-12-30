@@ -63,11 +63,11 @@ export class ContentService {
     const nowAt = now();
     for (const item of selected) {
       const { kind } = item;
-      const source = "stored" in item ? "object-storage" : "url";
-      const reference = "stored" in item ? `${item.stored.bucket}/${item.stored.objectKey}` : item.reference;
+      const stored = "stored" in item ? item.stored : undefined;
+      const source = stored ? "object-storage" : "url";
+      const reference = stored ? `${stored.bucket}/${stored.objectKey}` : item.reference;
       let asset = existing.find((candidate) => candidate.kind === kind && candidate.source === source && candidate.reference === reference);
       if (!asset) {
-        const stored = "stored" in item ? item.stored : undefined;
         asset = await this.mediaAssets.save({
           id: randomUUID(), contentId: content.id, kind, source, reference,
           ...(stored ? {
