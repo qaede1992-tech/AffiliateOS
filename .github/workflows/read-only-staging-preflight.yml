@@ -103,20 +103,25 @@ jobs:
                 assert.equal(row.bypasses_rls, false, "Runtime role must not bypass RLS.");
                 assert.equal(row.can_create_in_public, false, "Runtime role must not create objects in public schema.");
               }
-              const ledger = await client.query(`
-                SELECT count(*)::integer AS migration_count,
-                  max(created_at)::text AS latest_migration_timestamp
-                FROM drizzle.__drizzle_migrations
-              `);
-              assert.ok(ledger.rows[0].migration_count > 0, "Drizzle migration ledger is missing or empty.");
-              console.log(JSON.stringify({
+              const summary = {
                 connection: label,
                 database: row.database,
                 effectiveRole: row.role,
-                leastPrivilegeChecks: checkLeastPrivilege ? "passed" : "connectivity-only",
-                migrationLedgerRows: ledger.rows[0].migration_count,
-                latestMigrationTimestamp: ledger.rows[0].latest_migration_timestamp
-              }));
+                leastPrivilegeChecks: checkLeastPrivilege ? "passed" : "connectivity-only"
+              };
+              // The runtime role is intentionally not granted access to the Drizzle ledger.
+              // Only the separate migration role performs this read-only ledger check.
+              if (!checkLeastPrivilege) {
+                const ledger = await client.query(`
+                  SELECT count(*)::integer AS migration_count,
+                    max(created_at)::text AS latest_migration_timestamp
+                  FROM drizzle.__drizzle_migrations
+                `);
+                assert.ok(ledger.rows[0].migration_count > 0, "Drizzle migration ledger is missing or empty.");
+                summary.migrationLedgerRows = ledger.rows[0].migration_count;
+                summary.latestMigrationTimestamp = ledger.rows[0].latest_migration_timestamp;
+              }
+              console.log(JSON.stringify(summary));
             } catch (error) {
               console.error(`${label} read-only probe failed:`, JSON.stringify({
                 name: error?.name ?? "Error",
@@ -135,8 +140,9 @@ jobs:
 
       - name: Verify migration ledger and pending suffix (read-only)
         env:
-          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
-          MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
+          # The pre-migration verifier reads the Drizzle ledger and audits migration-role ACLs.
+          # Keep this on the separate migration connection; runtime remains least-privileged.
+          DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
         run: npm run db:verify:pre-migrate
 
       - name: Confirm no database mutation was requested
