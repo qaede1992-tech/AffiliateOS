@@ -66,6 +66,7 @@ export class ContentService {
       const stored = "stored" in item ? item.stored : undefined;
       const source = stored ? "object-storage" : "url";
       const reference = stored ? `${stored.bucket}/${stored.objectKey}` : item.reference;
+      if (!reference) throw new DomainError("PRODUCT_MEDIA_NOT_AVAILABLE", `The product has no ${kind} media available.`, 409);
       let asset = existing.find((candidate) => candidate.kind === kind && candidate.source === source && candidate.reference === reference);
       if (!asset) {
         asset = await this.mediaAssets.save({
