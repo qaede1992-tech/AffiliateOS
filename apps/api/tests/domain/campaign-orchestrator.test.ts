@@ -63,7 +63,7 @@ const verifiedProductMediaAssets = {
       sha256: "verified-fixture", sourceUrl: "https://cdn.example.test/verified.mp4",
       sourcePublisher: "Example", rightsStatus: "verified", rightsBasis: "user_owned",
       rightsEvidenceUrl: "https://example.test/rights", rightsVerifiedAt: "2026-10-01T00:00:00.000Z",
-      identityStatus: "verified", identityReviewedBy: "test-reviewer",
+      identityStatus: "verified", deletionStatus: "active", identityReviewedBy: "test-reviewer",
       identityReviewedAt: "2026-11-03T00:00:00.000Z",
       identityReviewReason: "Fixture product identity checked against the linked listing.",
       productIdentitySnapshot: verifiedProductIdentitySnapshot,
@@ -188,7 +188,7 @@ describe("campaign orchestrator", () => {
       width: 1024, height: 1024, sha256: "image-hash", sourceUrl: "https://cdn.example.test/image.jpg",
       sourcePublisher: "Example publisher", sourceProvider: "licensed-catalog",
       rightsStatus: "verified", rightsBasis: "user_owned", rightsEvidenceUrl: "https://example.test/rights",
-      rightsVerifiedAt: "2026-10-01T00:00:00.000Z", identityStatus: "verified",
+      rightsVerifiedAt: "2026-10-01T00:00:00.000Z", identityStatus: "verified", deletionStatus: "active",
       identityReviewedBy: "test-reviewer", identityReviewedAt: "2026-11-03T00:00:00.000Z",
       identityReviewReason: "Fixture product identity checked against the linked listing.",
       productIdentitySnapshot: identitySnapshot,
@@ -220,7 +220,7 @@ describe("campaign orchestrator", () => {
       objectKey: `products/${product.id}/unverified.mp4`, mimeType: "video/mp4", byteSize: 1234,
       sha256: "unverified", sourceUrl: "https://cdn.example.test/video.mp4",
       sourcePublisher: null, rightsStatus: "unverified", rightsBasis: null,
-      rightsEvidenceUrl: null, rightsVerifiedAt: null, identityStatus: "verified",
+      rightsEvidenceUrl: null, rightsVerifiedAt: null, identityStatus: "verified", deletionStatus: "active",
       identityReviewedBy: "test-reviewer", identityReviewedAt: "2026-11-03T00:00:00.000Z",
       identityReviewReason: "Fixture product identity checked against the linked listing.",
       productIdentitySnapshot: identitySnapshot, productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot),
@@ -273,7 +273,7 @@ describe("campaign orchestrator", () => {
     const content = new StubContent();
     const mediaAssets = new StubMediaAssets();
     const identitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
-    const videoAsset = { id: "video-asset-1", productId: product.id, kind: "video", bucket: "affiliate-media", objectKey: `products/${product.id}/verified-hash.mp4`, mimeType: "video/mp4", byteSize: 1234, sha256: "abc", sourceUrl: "https://cdn.example.test/video.mp4", sourcePublisher: "Example", rightsStatus: "verified", rightsBasis: "user_owned", rightsEvidenceUrl: "https://example.test/rights", rightsVerifiedAt: "2026-10-01T00:00:00.000Z", identityStatus: "verified", identityReviewedBy: "test-reviewer", identityReviewedAt: "2026-11-03T00:00:00.000Z", identityReviewReason: "Fixture product identity checked against the linked listing.", productIdentitySnapshot: identitySnapshot, productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot), createdAt: "2026-10-01T00:00:00.000Z" };
+    const videoAsset = { id: "video-asset-1", productId: product.id, kind: "video", bucket: "affiliate-media", objectKey: `products/${product.id}/verified-hash.mp4`, mimeType: "video/mp4", byteSize: 1234, sha256: "abc", sourceUrl: "https://cdn.example.test/video.mp4", sourcePublisher: "Example", rightsStatus: "verified", rightsBasis: "user_owned", rightsEvidenceUrl: "https://example.test/rights", rightsVerifiedAt: "2026-10-01T00:00:00.000Z", identityStatus: "verified", deletionStatus: "active", identityReviewedBy: "test-reviewer", identityReviewedAt: "2026-11-03T00:00:00.000Z", identityReviewReason: "Fixture product identity checked against the linked listing.", productIdentitySnapshot: identitySnapshot, productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot), createdAt: "2026-10-01T00:00:00.000Z" };
     const unverifiedVideoAsset = { ...videoAsset, id: "video-unverified-first", objectKey: `products/${product.id}/unverified-first.mp4`, rightsStatus: "unverified", rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null, sourcePublisher: null };
     const productMediaAssets = {
       async listByProduct() { return [unverifiedVideoAsset, videoAsset]; },
@@ -303,7 +303,7 @@ describe("campaign orchestrator", () => {
       sourceProvider: "external_public_listing",
       sourceLandingPageUrl: "https://shopee.co.id/product/123/456",
       rightsStatus: "unverified", rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null,
-      identityStatus: "verified", identityReviewedBy: "test-reviewer",
+      identityStatus: "verified", deletionStatus: "active", identityReviewedBy: "test-reviewer",
       identityReviewedAt: "2026-11-03T00:00:00.000Z",
       identityReviewReason: "Product identity reviewed against the Shopee listing.",
       productIdentitySnapshot: identitySnapshot,
@@ -338,7 +338,7 @@ describe("campaign orchestrator", () => {
       sourceProvider: "external_public_listing",
       sourceLandingPageUrl: "https://shopee.co.id/product/123/456",
       rightsStatus: "unverified", rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null,
-      identityStatus: "verified", identityReviewedBy: "test-reviewer",
+      identityStatus: "verified", deletionStatus: "active", identityReviewedBy: "test-reviewer",
       identityReviewedAt: "2026-11-03T00:00:00.000Z",
       identityReviewReason: "Product identity reviewed against the Shopee listing.",
       productIdentitySnapshot: identitySnapshot,
