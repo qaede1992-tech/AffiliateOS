@@ -227,6 +227,7 @@ test("copies stored product video duration into content media metadata for TikTo
   const attached = await mediaAssets.listByContent(result.content[0].id);
   assert.equal(attached.length, 1);
   assert.equal(attached[0].kind, "video");
+  assert.equal(attached[0].reference, `affiliate-media/products/${product.id}/video.mp4`);
   assert.equal(attached[0].durationSeconds, 13);
   assert.equal(attached[0].widthPx, 720);
   assert.equal(attached[0].heightPx, 1280);
