@@ -122,9 +122,6 @@ test("attaches active snapshot-matched stored product media even when rights met
     listByProduct: async () => [storedAsset],
     getCurrentProductIdentitySnapshot: async () => ({ snapshot, hash })
   } as unknown as ProductMediaAssetRepository;
-  const service = new ContentService(contents, new InMemoryRepository<Campaign>(), new InMemoryRepository<Product>(), mediaAssets, productMediaAssets);
-  await new InMemoryRepository<Product>().save(product);
-  // Reuse the product repository from setup so the service resolves the linked product.
   const products = new InMemoryRepository<Product>();
   await products.save(product);
   const linkedService = new ContentService(contents, new InMemoryRepository<Campaign>(), products, mediaAssets, productMediaAssets);
