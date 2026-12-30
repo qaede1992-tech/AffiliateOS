@@ -106,7 +106,7 @@ test("attaches active snapshot-matched stored product media even when rights met
   const hash = hashProductMediaIdentitySnapshot(snapshot);
   const storedAsset = {
     id: "55555555-5555-4555-8555-555555555555", productId, kind: "image" as const,
-    bucket: "local-volume", storageBackend: "local_volume" as const, objectKey: "opaque-image-key.jpg",
+    bucket: "local-volume", storageBackend: "local_volume" as const, objectKey: "66666666-6666-4666-8666-666666666666.jpg",
     mimeType: "image/jpeg" as const, byteSize: 1234, width: 800, height: 800,
     durationMs: null, hasAudio: null, sha256: "a".repeat(64),
     sourceUrl: "https://media.example.com/source.jpg", sourcePublisher: null,
@@ -131,7 +131,7 @@ test("attaches active snapshot-matched stored product media even when rights met
   assert.deepEqual(first.attachedMediaAssetIds, second.attachedMediaAssetIds);
   const attached = await mediaAssets.findById(first.attachedMediaAssetIds[0]!);
   assert.equal(attached?.source, "object-storage");
-  assert.equal(attached?.reference, "local-volume/opaque-image-key.jpg");
+  assert.equal(attached?.reference, "local-volume/66666666-6666-4666-8666-666666666666.jpg");
   assert.equal(attached?.mimeType, "image/jpeg");
   assert.equal(attached?.widthPx, 800);
 });
