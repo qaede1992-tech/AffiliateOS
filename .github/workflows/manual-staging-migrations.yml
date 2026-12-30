@@ -114,6 +114,54 @@ jobs:
           }
           NODE
 
+      - name: Probe staging application runtime connection
+        env:
+          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import pg from "pg";
+          const client = new pg.Client({
+            connectionString: process.env.STAGING_DATABASE_URL,
+            connectionTimeoutMillis: 10000,
+            application_name: "affiliateos-staging-runtime-role-preflight"
+          });
+          try {
+            await client.connect();
+            const result = await client.query(`
+              SELECT current_database() AS database,
+                current_user AS role,
+                r.rolsuper AS is_superuser,
+                r.rolcreatedb AS can_create_database,
+                r.rolcreaterole AS can_create_role,
+                r.rolbypassrls AS bypasses_rls,
+                has_schema_privilege(current_user, 'public', 'CREATE') AS can_create_in_public
+              FROM pg_roles r
+              WHERE r.rolname = current_user
+            `);
+            assert.equal(result.rowCount, 1, "Could not resolve the effective Staging application role.");
+            const identity = result.rows[0];
+            assert.equal(identity.database, "postgres", "Application connection did not reach the expected Staging database.");
+            assert.equal(identity.is_superuser, false, "Application connection must not use a superuser role.");
+            assert.equal(identity.can_create_database, false, "Application connection must not create databases.");
+            assert.equal(identity.can_create_role, false, "Application connection must not create roles.");
+            assert.equal(identity.bypasses_rls, false, "Application connection must not bypass RLS.");
+            assert.equal(identity.can_create_in_public, false, "Application connection must not have public-schema DDL privileges.");
+            console.log("Staging application connection and least-privilege role checks passed.");
+            console.log(JSON.stringify({ database: identity.database, effectiveApplicationRole: identity.role }));
+          } catch (error) {
+            console.error("Staging application-role preflight failed:", JSON.stringify({
+              name: error?.name ?? "Error",
+              code: error?.code ?? null,
+              message: "Application-role validation failed; detailed message suppressed."
+            }));
+            process.exitCode = 1;
+          } finally {
+            await client.end().catch(() => {});
+          }
+          NODE
+
       - name: Check migration files and journal
         run: npm run db:check
 
