@@ -144,7 +144,7 @@ export class CampaignOrchestrator {
         : undefined;
       if (requiresVerifiedVideo) {
         const verifiedVideos = storedProductMedia.filter((asset) =>
-          asset.kind === "video" && hasSnapshotBoundProductIdentity(asset)
+          asset.kind === "video" && asset.deletionStatus === "active" && hasSnapshotBoundProductIdentity(asset)
         );
         if (!currentIdentity || !verifiedVideos.some((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)) {
           throw new Error("A stored, validated product video is required before autonomous social campaign creation; TikTok product identity must also be current.");
@@ -152,6 +152,7 @@ export class CampaignOrchestrator {
       } else {
         const publishableMedia = storedProductMedia.filter((asset) =>
           (asset.kind === "image" || asset.kind === "video") &&
+          asset.deletionStatus === "active" &&
           hasSnapshotBoundProductIdentity(asset)
         );
         if (!currentIdentity || !publishableMedia.some((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)) {
