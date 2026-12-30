@@ -1,0 +1,141 @@
+name: Read-only Staging Database Preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_staging_project_ref:
+        description: "Enter the exact staging Supabase project ref: vjevwdgkcywwnedumtsi"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: affiliateos-staging-readonly-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: ${{ inputs.confirm_staging_project_ref == 'vjevwdgkcywwnedumtsi' }}
+    runs-on: ubuntu-latest
+    environment: staging-migrations
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Validate Staging connection identity
+        env:
+          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$STAGING_DATABASE_URL" || { echo "Missing STAGING_DATABASE_URL in protected staging-migrations environment."; exit 1; }
+          test -n "$STAGING_MIGRATION_DATABASE_URL" || { echo "Missing STAGING_MIGRATION_DATABASE_URL in protected staging-migrations environment."; exit 1; }
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const expected = { hostname: "aws-0-ap-southeast-2.pooler.supabase.com", port: "5432", database: "postgres" };
+          function validate(value, label) {
+            const url = new URL(value);
+            assert.ok(["postgres:", "postgresql:"].includes(url.protocol), `${label}: expected PostgreSQL URL.`);
+            assert.equal(url.hostname, expected.hostname, `${label}: unexpected Staging host.`);
+            assert.equal(url.port, expected.port, `${label}: unexpected Staging port.`);
+            assert.equal(decodeURIComponent(url.pathname.slice(1)), expected.database, `${label}: unexpected Staging database.`);
+            assert.ok(decodeURIComponent(url.username).endsWith(".vjevwdgkcywwnedumtsi"), `${label}: username must identify AffiliateOS-Staging.`);
+            assert.ok(url.password && !url.password.includes("[YOUR-PASSWORD]"), `${label}: replace the dashboard password placeholder.`);
+            return url;
+          }
+          const appUrl = validate(process.env.STAGING_DATABASE_URL, "STAGING_DATABASE_URL");
+          const migrationUrl = validate(process.env.STAGING_MIGRATION_DATABASE_URL, "STAGING_MIGRATION_DATABASE_URL");
+          assert.notEqual(decodeURIComponent(appUrl.username), decodeURIComponent(migrationUrl.username), "Application and migration connections must use separate database roles.");
+          console.log("Staging project identity validated; credentials are not printed.");
+          NODE
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Probe runtime and migration roles (read-only)
+        env:
+          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import pg from "pg";
+
+          async function probe(connectionString, label, checkLeastPrivilege) {
+            const client = new pg.Client({
+              connectionString,
+              connectionTimeoutMillis: 10000,
+              application_name: `affiliateos-staging-readonly-${label}`
+            });
+            try {
+              await client.connect();
+              await client.query("SET default_transaction_read_only = on");
+              const result = await client.query(`
+                SELECT current_database() AS database,
+                  current_user AS role,
+                  r.rolsuper AS is_superuser,
+                  r.rolcreatedb AS can_create_database,
+                  r.rolcreaterole AS can_create_role,
+                  r.rolbypassrls AS bypasses_rls,
+                  has_schema_privilege(current_user, 'public', 'CREATE') AS can_create_in_public
+                FROM pg_roles r
+                WHERE r.rolname = current_user
+              `);
+              assert.equal(result.rowCount, 1, `${label}: could not resolve effective role.`);
+              const row = result.rows[0];
+              assert.equal(row.database, "postgres", `${label}: wrong database.`);
+              if (checkLeastPrivilege) {
+                assert.equal(row.is_superuser, false, "Runtime role must not be superuser.");
+                assert.equal(row.can_create_database, false, "Runtime role must not create databases.");
+                assert.equal(row.can_create_role, false, "Runtime role must not create roles.");
+                assert.equal(row.bypasses_rls, false, "Runtime role must not bypass RLS.");
+                assert.equal(row.can_create_in_public, false, "Runtime role must not create objects in public schema.");
+              }
+              const ledger = await client.query(`
+                SELECT count(*)::integer AS migration_count,
+                  max(created_at)::text AS latest_migration_timestamp
+                FROM drizzle.__drizzle_migrations
+              `);
+              assert.ok(ledger.rows[0].migration_count > 0, "Drizzle migration ledger is missing or empty.");
+              console.log(JSON.stringify({
+                connection: label,
+                database: row.database,
+                effectiveRole: row.role,
+                leastPrivilegeChecks: checkLeastPrivilege ? "passed" : "connectivity-only",
+                migrationLedgerRows: ledger.rows[0].migration_count,
+                latestMigrationTimestamp: ledger.rows[0].latest_migration_timestamp
+              }));
+            } catch (error) {
+              console.error(`${label} read-only probe failed:`, JSON.stringify({
+                name: error?.name ?? "Error",
+                code: error?.code ?? null,
+                message: "Detailed database error suppressed."
+              }));
+              throw error;
+            } finally {
+              await client.end().catch(() => {});
+            }
+          }
+
+          await probe(process.env.STAGING_DATABASE_URL, "application-runtime", true);
+          await probe(process.env.STAGING_MIGRATION_DATABASE_URL, "migration-role", false);
+          NODE
+
+      - name: Verify migration ledger and pending suffix (read-only)
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
+        run: npm run db:verify:pre-migrate
+
+      - name: Confirm no database mutation was requested
+        run: echo "Read-only preflight completed. No migration, schema change, deployment, worker activation, or content publication was requested."
