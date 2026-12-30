@@ -340,7 +340,7 @@ export class CampaignOrchestrator {
       const productAssets = await this.productMediaAssets.listByProduct(product.id);
       // Attach product media only when its reviewed product identity is bound to the current product snapshot.
       const snapshotBoundAssets = productAssets.filter((asset) =>
-        hasSnapshotBoundProductIdentity(asset)
+        asset.deletionStatus === "active" && hasSnapshotBoundProductIdentity(asset)
       );
       const currentIdentity = snapshotBoundAssets.length > 0 && this.productMediaAssets.getCurrentProductIdentitySnapshot
         ? await this.productMediaAssets.getCurrentProductIdentitySnapshot(product.id)
