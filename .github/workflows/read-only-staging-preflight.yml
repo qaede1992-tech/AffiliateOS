@@ -54,7 +54,9 @@ jobs:
           }
           const appUrl = validate(process.env.STAGING_DATABASE_URL, "STAGING_DATABASE_URL");
           const migrationUrl = validate(process.env.STAGING_MIGRATION_DATABASE_URL, "STAGING_MIGRATION_DATABASE_URL");
-          assert.notEqual(decodeURIComponent(appUrl.username), decodeURIComponent(migrationUrl.username), "Application and migration connections must use separate database roles.");
+          const rolesAreSeparate = decodeURIComponent(appUrl.username) !== decodeURIComponent(migrationUrl.username);
+          console.log(`Database role separation: ${rolesAreSeparate ? "PASS (different roles)" : "FAIL (same role)"}. Usernames and credentials are intentionally hidden.`);
+          assert.ok(rolesAreSeparate, "Application and migration connections must use separate database roles.");
           console.log("Staging project identity validated; credentials are not printed.");
           NODE
 
