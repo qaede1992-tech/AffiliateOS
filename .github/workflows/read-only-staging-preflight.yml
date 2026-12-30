@@ -24,6 +24,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Staging ledger already contains migrations 0093-0099. Validate against
+          # the reconciled API migration journal, not the older main journal.
+          ref: 406a6e2dd68de5b0bd7b33b50ec78f18de1eaa29
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
