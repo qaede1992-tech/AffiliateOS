@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Product } from "@affiliateos/shared";
-import { ProductMediaDiscoveryRunner } from "../../src/domain/product-media-discovery-runner.js";
+import { ProductMediaDiscoveryRunner, shouldSearchShopeeImageFallback } from "../../src/domain/product-media-discovery-runner.js";
 import { resetOpenverseCircuitForTests } from "../../src/domain/openverse-provider-circuit.js";
 import type { ProductMediaAsset } from "../../src/domain/product-media-ingestion.js";
 import { hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
@@ -1463,4 +1463,11 @@ test("ingests and system-verifies the exact Shopee product gallery without re-do
   assert.equal(mediaFetches, 1, "stable candidate provenance must prevent repeated CDN downloads");
   assert.equal(uploads, 1, "stable candidate provenance must prevent repeated storage writes");
   assert.equal(reviewCalls.length, 1, "an unchanged identity snapshot must not append duplicate system reviews");
+});
+
+test("Shopee image fallback runs when catalog results are not reviewable", () => {
+  assert.equal(shouldSearchShopeeImageFallback([]), true);
+  assert.equal(shouldSearchShopeeImageFallback([{ identityScore: 20, identityStatus: "review_required" }]), true);
+  assert.equal(shouldSearchShopeeImageFallback([{ identityScore: 90, identityStatus: "rejected" }]), true);
+  assert.equal(shouldSearchShopeeImageFallback([{ identityScore: 90, identityStatus: "strong_match" }]), false);
 });
