@@ -46,6 +46,11 @@ export const isReviewableProductMediaCandidate = (
   candidate.identityStatus !== "rejected" &&
   candidate.identityScore >= MINIMUM_PRODUCT_MEDIA_IDENTITY_SCORE;
 
+/** Use the Shopee image-search fallback when catalog results cannot enter review. */
+export const shouldSearchShopeeImageFallback = (
+  candidates: Array<Pick<ProductMediaCatalogCandidate, "identityScore" | "identityStatus">>
+): boolean => !candidates.some(isReviewableProductMediaCandidate);
+
 const isLipstickOrganizerName = (name: string | null | undefined): boolean =>
   Boolean(name && /\b(?:rak|holder|organizer|organiser|stand|storage|tray)\b.{0,40}\b(?:lipstick|makeup|cosmetic)\b|\b(?:lipstick|makeup|cosmetic)\b.{0,40}\b(?:rak|holder|organizer|organiser|stand|storage|tray)\b/i.test(name));
 
@@ -913,7 +918,7 @@ export class ProductMediaDiscoveryRunner {
             });
           }
           let braveSearchHandled = false;
-          if (!discoveryFailed && discovered.length === 0 && this.catalogSearchOptions.braveApiKey?.trim() && this.externalCandidateIntake) {
+          if (!discoveryFailed && shouldSearchShopeeImageFallback(discovered) && this.catalogSearchOptions.braveApiKey?.trim() && this.externalCandidateIntake) {
             try {
               const shopeeCandidates = await searchShopeeImageCandidates(product.name, {
                 apiKey: this.catalogSearchOptions.braveApiKey,
