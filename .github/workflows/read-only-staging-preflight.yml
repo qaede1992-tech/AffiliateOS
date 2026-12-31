@@ -110,6 +110,23 @@ jobs:
               // The runtime role is deliberately denied access to the Drizzle ledger.
               // Only the dedicated migration role performs this read-only query.
               if (!checkLeastPrivilege) {
+                // Migration 0062 provisions this role as NOLOGIN/NOINHERIT with no
+                // elevated attributes. Later RLS migrations depend on it.
+                const runtimeRole = await client.query(`
+                  SELECT rolsuper, rolcreatedb, rolcreaterole, rolcanlogin,
+                    rolinherit, rolbypassrls
+                  FROM pg_roles
+                  WHERE rolname = 'affiliateos_runtime'
+                `);
+                assert.equal(runtimeRole.rowCount, 1, "Required affiliateos_runtime role is missing.");
+                const role = runtimeRole.rows[0];
+                assert.equal(role.rolsuper, false, "affiliateos_runtime must not be superuser.");
+                assert.equal(role.rolcreatedb, false, "affiliateos_runtime must not create databases.");
+                assert.equal(role.rolcreaterole, false, "affiliateos_runtime must not create roles.");
+                assert.equal(role.rolcanlogin, false, "affiliateos_runtime must remain NOLOGIN.");
+                assert.equal(role.rolinherit, false, "affiliateos_runtime must remain NOINHERIT.");
+                assert.equal(role.rolbypassrls, false, "affiliateos_runtime must not bypass RLS.");
+                summary.affiliateosRuntimeRole = "present; least-privilege attributes verified";
                 const ledger = await client.query(`
                   SELECT count(*)::integer AS migration_count,
                     max(created_at)::text AS latest_migration_timestamp
