@@ -101,20 +101,25 @@ jobs:
                 assert.equal(row.bypasses_rls, false, "Runtime role must not bypass RLS.");
                 assert.equal(row.can_create_in_public, false, "Runtime role must not create objects in public schema.");
               }
-              const ledger = await client.query(`
-                SELECT count(*)::integer AS migration_count,
-                  max(created_at)::text AS latest_migration_timestamp
-                FROM drizzle.__drizzle_migrations
-              `);
-              assert.ok(ledger.rows[0].migration_count > 0, "Drizzle migration ledger is missing or empty.");
-              console.log(JSON.stringify({
+              const summary = {
                 connection: label,
                 database: row.database,
                 effectiveRole: row.role,
-                leastPrivilegeChecks: checkLeastPrivilege ? "passed" : "connectivity-only",
-                migrationLedgerRows: ledger.rows[0].migration_count,
-                latestMigrationTimestamp: ledger.rows[0].latest_migration_timestamp
-              }));
+                leastPrivilegeChecks: checkLeastPrivilege ? "passed" : "connectivity-only"
+              };
+              // The runtime role is deliberately denied access to the Drizzle ledger.
+              // Only the dedicated migration role performs this read-only query.
+              if (!checkLeastPrivilege) {
+                const ledger = await client.query(`
+                  SELECT count(*)::integer AS migration_count,
+                    max(created_at)::text AS latest_migration_timestamp
+                  FROM drizzle.__drizzle_migrations
+                `);
+                assert.ok(ledger.rows[0].migration_count > 0, "Drizzle migration ledger is missing or empty.");
+                summary.migrationLedgerRows = ledger.rows[0].migration_count;
+                summary.latestMigrationTimestamp = ledger.rows[0].latest_migration_timestamp;
+              }
+              console.log(JSON.stringify(summary));
             } catch (error) {
               console.error(`${label} read-only probe failed:`, JSON.stringify({
                 name: error?.name ?? "Error",
