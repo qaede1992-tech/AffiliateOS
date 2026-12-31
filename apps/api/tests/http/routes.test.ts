@@ -1822,6 +1822,57 @@ test("POST /api/v1/products/:productId/media-upload requires operator authorizat
 });
 
 
+test("new Shopee media candidate imports trigger one autonomous cycle but re-imports do not", async () => {
+  const { createInMemoryServices } = await import("../../src/domain/container.js");
+  const services = createInMemoryServices();
+  let triggerCalls = 0;
+  let alreadyImported = false;
+  services.autonomousScheduler.trigger = async () => {
+    triggerCalls += 1;
+    return undefined;
+  };
+  services.productMediaCandidateImport = {
+    async importApprovedCandidate() {
+      return {
+        alreadyImported,
+        asset: {
+          id: "44444444-4444-4444-8444-444444444444",
+          productId: "33333333-3333-4333-8333-333333333333",
+          rightsStatus: "unverified",
+          identityStatus: "verified"
+        }
+      };
+    }
+  } as never;
+  const productId = "33333333-3333-4333-8333-333333333333";
+  const candidateId = "55555555-5555-4555-8555-555555555555";
+  const token = "shopee-media-import-trigger-token-1234";
+  const app = createApp(services, {
+    auth: { enabled: true, token, operatorId: "admin-import-test", role: "admin" }
+  });
+
+  try {
+    const firstImport = await app.inject({
+      method: "POST",
+      url: `/api/v1/products/${productId}/media-candidates/${candidateId}/import`,
+      headers: { authorization: `Bearer ${token}` }
+    });
+    assert.equal(firstImport.statusCode, 201, firstImport.body);
+    assert.equal(triggerCalls, 1);
+
+    alreadyImported = true;
+    const repeatedImport = await app.inject({
+      method: "POST",
+      url: `/api/v1/products/${productId}/media-candidates/${candidateId}/import`,
+      headers: { authorization: `Bearer ${token}` }
+    });
+    assert.equal(repeatedImport.statusCode, 200, repeatedImport.body);
+    assert.equal(triggerCalls, 1);
+  } finally {
+    await app.close();
+  }
+});
+
 test("Shopee external media candidate intake is visible in the admin pending review queue", async () => {
   const { createInMemoryServices } = await import("../../src/domain/container.js");
   const { ExternalProductMediaCandidateService } = await import("../../src/domain/external-product-media-candidate.js");
