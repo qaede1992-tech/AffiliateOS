@@ -772,6 +772,9 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
         productId, candidateId, assetId: result.asset.id, alreadyImported: result.alreadyImported,
         rightsStatus: result.asset.rightsStatus
       });
+      // A newly imported, identity-verified asset can change publication readiness.
+      // Do not trigger another cycle for idempotent re-imports.
+      if (!result.alreadyImported) void services.autonomousScheduler.trigger();
       return reply.status(result.alreadyImported ? 200 : 201).send(result);
     } catch (error) {
       if (error instanceof ProductMediaCandidateImportError) {
