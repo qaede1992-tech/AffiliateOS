@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "./product-media-ingestion.js";
 import { extractProductMediaTechnicalMetadata } from "./product-media-technical-metadata.js";
 import { isStructurallyValidMedia } from "./media-file-validation.js";
-import { hasCurrentVerifiedRights, hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
+import { hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const LOCAL_IMAGE_OBJECT_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpg|png|webp)$/i;
@@ -113,9 +113,9 @@ const readBounded = async (response: Response, maxBytes: number): Promise<Uint8A
 };
 
 /**
- * Creates a background/composition edit from a rights-verified, user-owned
- * product reference. Generated derivatives are always stored as unverified
- * and require a separate human rights and product-identity review.
+ * Creates a background/composition edit from a private product reference with
+ * current, reviewed product identity. Rights metadata is informational only.
+ * Generated derivatives require a separate human product-identity review.
  */
 export class ProductImageGenerationService {
   private readonly fetchImpl: typeof fetch;
@@ -179,14 +179,12 @@ export class ProductImageGenerationService {
       reference.kind !== "image" ||
       reference.bucket !== this.storage.bucketName ||
       !referenceKeyIsValid ||
-      !hasCurrentVerifiedRights(reference) ||
       !hasSnapshotBoundProductIdentity(reference) ||
       !currentIdentity ||
-      currentIdentity.hash !== reference.productIdentitySnapshotHash ||
-      reference.rightsBasis !== "user_owned"
+      currentIdentity.hash !== reference.productIdentitySnapshotHash
     ) {
       throw new ProductImageGenerationError(
-        "AI editing requires a private, rights-verified, user-owned product reference image.",
+        "AI editing requires a private product reference image with current, reviewed product identity.",
         "REFERENCE_NOT_ELIGIBLE"
       );
     }

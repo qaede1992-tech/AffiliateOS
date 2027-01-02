@@ -1,0 +1,161 @@
+name: Staging Runtime Role Readiness (Read-only)
+
+on:
+  push:
+    branches:
+      - ci/staging-runtime-role-readiness-20261231
+  workflow_dispatch:
+    inputs:
+      confirm_staging_project_ref:
+        description: "Enter the exact staging Supabase project ref: vjevwdgkcywwnedumtsi"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: affiliateos-staging-runtime-role-readiness
+  cancel-in-progress: false
+
+jobs:
+  runtime-role:
+    if: ${{ github.event_name == 'push' || inputs.confirm_staging_project_ref == 'vjevwdgkcywwnedumtsi' }}
+    runs-on: ubuntu-latest
+    environment: staging-migrations
+    timeout-minutes: 10
+    steps:
+      - name: Validate supplied runtime connection
+        env:
+          STAGING_RUNTIME_DATABASE_URL: ${{ secrets.STAGING_RUNTIME_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$STAGING_RUNTIME_DATABASE_URL" || {
+            echo "Missing STAGING_RUNTIME_DATABASE_URL in the protected staging-migrations environment."
+            exit 1
+          }
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          const url = new URL(process.env.STAGING_RUNTIME_DATABASE_URL);
+          assert.ok(["postgres:", "postgresql:"].includes(url.protocol), "Expected a PostgreSQL URL.");
+          assert.equal(url.hostname, "aws-0-ap-southeast-2.pooler.supabase.com", "Unexpected Staging host.");
+          assert.equal(url.port, "5432", "Unexpected Staging port.");
+          assert.equal(decodeURIComponent(url.pathname.slice(1)), "postgres", "Unexpected Staging database.");
+          assert.ok(decodeURIComponent(url.username).endsWith(".vjevwdgkcywwnedumtsi"), "Username must identify AffiliateOS Staging.");
+          assert.ok(url.password && !url.password.includes("[YOUR-PASSWORD]"), "Replace the dashboard password placeholder.");
+          assert.equal(decodeURIComponent(url.username).split(".")[0], "affiliateos_runtime", "Runtime connection must authenticate as affiliateos_runtime.");
+          console.log("Supplied runtime connection target validated; credentials are not printed.");
+          NODE
+
+      - name: Probe effective runtime role and RLS grants (read-only)
+        env:
+          STAGING_RUNTIME_DATABASE_URL: ${{ secrets.STAGING_RUNTIME_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-package-lock pg@8.16.3
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import pg from "pg";
+
+          const client = new pg.Client({
+            connectionString: process.env.STAGING_RUNTIME_DATABASE_URL,
+            connectionTimeoutMillis: 10000,
+            application_name: "affiliateos-staging-runtime-role-readiness"
+          });
+          try {
+            await client.connect();
+            await client.query("SET default_transaction_read_only = on");
+            const identity = await client.query(`
+              SELECT current_database() AS database, current_user AS role,
+                r.rolsuper, r.rolcreatedb, r.rolcreaterole, r.rolcanlogin,
+                r.rolinherit, r.rolbypassrls,
+                has_schema_privilege(current_user, 'public', 'CREATE') AS can_create_in_public
+              FROM pg_roles r WHERE r.rolname = current_user
+            `);
+            assert.equal(identity.rowCount, 1, "Could not resolve effective runtime role.");
+            const role = identity.rows[0];
+            assert.equal(role.database, "postgres", "Connected to an unexpected database.");
+            assert.equal(role.role, "affiliateos_runtime", "Effective role must be affiliateos_runtime.");
+            assert.equal(role.rolsuper, false, "Runtime role must not be superuser.");
+            assert.equal(role.rolcreatedb, false, "Runtime role must not create databases.");
+            assert.equal(role.rolcreaterole, false, "Runtime role must not create roles.");
+            assert.equal(role.rolcanlogin, true, "Runtime role must have LOGIN enabled after separate credential provisioning.");
+            assert.equal(role.rolinherit, false, "Runtime role must remain NOINHERIT.");
+            assert.equal(role.rolbypassrls, false, "Runtime role must not bypass RLS.");
+            assert.equal(role.can_create_in_public, false, "Runtime role must not create objects in public.");
+
+            const tables = await client.query(`
+              SELECT c.relname, c.relrowsecurity,
+                has_table_privilege(current_user, c.oid, 'SELECT') AS can_select,
+                has_table_privilege(current_user, c.oid, 'INSERT') AS can_insert,
+                has_table_privilege(current_user, c.oid, 'UPDATE') AS can_update,
+                has_table_privilege(current_user, c.oid, 'DELETE') AS can_delete,
+                has_table_privilege(current_user, c.oid, 'TRUNCATE') AS can_truncate,
+                has_table_privilege(current_user, c.oid, 'TRIGGER') AS can_trigger,
+                EXISTS (
+                  SELECT 1 FROM pg_policies p
+                  WHERE p.schemaname = 'public' AND p.tablename = c.relname
+                    AND p.cmd = 'ALL' AND 'affiliateos_runtime'::name = ANY(p.roles)
+                    AND p.qual = 'true' AND p.with_check = 'true'
+                ) AS has_runtime_policy
+              FROM pg_class c
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+              ORDER BY c.relname
+            `);
+            assert.ok(tables.rowCount > 0, "No application tables found in public schema.");
+            const appendOnly = new Set([
+              "product_media_rights_audits",
+              "product_media_candidate_review_audits",
+              "product_media_identity_audits",
+              "product_media_deletion_audits",
+              "pre_media_eligibility_evidence"
+            ]);
+            for (const table of tables.rows) {
+              assert.equal(table.relrowsecurity, true, table.relname + " must have RLS enabled.");
+              assert.equal(table.has_runtime_policy, true, table.relname + " must have an explicit runtime RLS policy.");
+              assert.equal(table.can_select, true, table.relname + " must allow SELECT.");
+              assert.equal(table.can_insert, true, table.relname + " must allow INSERT.");
+              assert.equal(table.can_update, !appendOnly.has(table.relname), table.relname + " has unexpected UPDATE privilege.");
+              assert.equal(table.can_delete, !appendOnly.has(table.relname), table.relname + " has unexpected DELETE privilege.");
+              assert.equal(table.can_truncate, false, table.relname + " must deny TRUNCATE.");
+              assert.equal(table.can_trigger, false, table.relname + " must deny TRIGGER privilege.");
+            }
+
+            // Resolve the ledger through PostgreSQL catalogs and check privileges
+            // by relation OID. Name-based has_table_privilege() resolution can
+            // itself require USAGE on the private drizzle schema, which this
+            // runtime role intentionally does not have.
+            const ledgerAccess = await client.query(`
+              SELECT COALESCE(bool_or(has_table_privilege(current_user, c.oid, 'SELECT')), false) AS can_read
+              FROM pg_class c
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'drizzle' AND c.relname = '__drizzle_migrations'
+            `);
+            assert.equal(ledgerAccess.rows[0]?.can_read, false, "Runtime role must not read the private migration ledger.");
+            console.log(JSON.stringify({
+              database: role.database,
+              effectiveRole: role.role,
+              loginEnabled: role.rolcanlogin,
+              rlsTablesVerified: tables.rowCount,
+              leastPrivilege: "passed",
+              migrationLedgerAccess: "denied",
+              mode: "read-only; no application rows modified"
+            }));
+          } catch (error) {
+            console.error("Runtime-role readiness failed:", JSON.stringify({
+              name: error?.name ?? "Error",
+              code: error?.code ?? null,
+              message: "Detailed database error suppressed."
+            }));
+            throw error;
+          } finally {
+            await client.end().catch(() => {});
+          }
+          NODE
+
+      - name: Report scope limitation
+        run: |
+          echo "This check verifies only the connection supplied as STAGING_RUNTIME_DATABASE_URL."
+          echo "The secret must be copied from the exact DATABASE_URL configured on the Staging API app to establish configuration parity."
+          echo "No Supabase settings, credentials, migrations, application rows, deployment, workers, or publication state were changed."

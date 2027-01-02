@@ -2,8 +2,9 @@
  * Openverse catalog search adapter and conservative product-identity matcher.
  *
  * Search results are discovery leads only. This module never downloads media,
- * grants usage rights, or marks assets publishable. A human rights review and
- * persisted evidence are still required by product-media-publication-rights.
+ * grants usage rights, or marks assets publishable. Product identity and
+ * technical integrity are reviewed independently; rights metadata is not a
+ * publication gate.
  */
 import { isIP } from "node:net";
 export interface ProductMediaSearchIdentity {

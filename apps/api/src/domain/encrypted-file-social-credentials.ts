@@ -1,6 +1,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { assertPersistentStorageMount } from "./persistent-volume.js";
 import type { SocialCredentialStore } from "./social-credentials.js";
 
 type EncryptedCredentialFile = {
@@ -16,26 +18,41 @@ const IV_LENGTH = 12;
 const AUTH_TAG_LENGTH = 16;
 const MIN_KEY_LENGTH = 32;
 
+export interface EncryptedFileSocialCredentialStoreOptions {
+  requirePersistentMount?: boolean;
+  /** Test seam; production reads the current process mount table. */
+  mountInfo?: string;
+}
+
 export class EncryptedFileSocialCredentialStore implements SocialCredentialStore {
   private writeQueue = Promise.resolve();
 
   constructor(
     private readonly filePath: string,
-    private readonly encryptionKey: Buffer
+    private readonly encryptionKey: Buffer,
+    options: EncryptedFileSocialCredentialStoreOptions = {}
   ) {
     if (!filePath.trim()) throw new Error("Social credential store path is required.");
     if (encryptionKey.length < MIN_KEY_LENGTH) {
       throw new Error("Social credential store key must be at least 32 bytes.");
     }
+    if (options.requirePersistentMount) {
+      const mountInfo = options.mountInfo ?? readFileSync("/proc/self/mountinfo", "utf8");
+      assertPersistentStorageMount(dirname(filePath), mountInfo, "Social credential store");
+    }
   }
 
-  static fromSecret(filePath: string, secret: string): EncryptedFileSocialCredentialStore {
+  static fromSecret(
+    filePath: string,
+    secret: string,
+    options: EncryptedFileSocialCredentialStoreOptions = {}
+  ): EncryptedFileSocialCredentialStore {
     const value = secret.trim();
     if (Buffer.byteLength(value, "utf8") < MIN_KEY_LENGTH) {
       throw new Error("SOCIAL_CREDENTIAL_STORE_KEY must be at least 32 characters.");
     }
     const key = createHash("sha256").update(value, "utf8").digest();
-    return new EncryptedFileSocialCredentialStore(filePath, key);
+    return new EncryptedFileSocialCredentialStore(filePath, key, options);
   }
 
   async store(credentialReference: string, credential: unknown): Promise<void> {

@@ -270,7 +270,7 @@ test("Shopee CDN media without matching CSV provenance is never fetched", async 
 });
 
 
-test("Shopee unverified media readiness exception is Instagram-only and requires a current identity snapshot", async () => {
+test("Shopee media with unverified rights is publishable when product identity is current", async () => {
   const productId = "225b1671-ee54-4bcb-ac32-e2bc0198c123";
   const identitySnapshot = {
     version: 1 as const,
@@ -281,6 +281,7 @@ test("Shopee unverified media readiness exception is Instagram-only and requires
     sku: null,
     variant: null
   };
+  const identityHash = hashProductMediaIdentitySnapshot(identitySnapshot);
   const asset: ProductMediaAsset = {
     id: "44444444-4444-4444-8444-444444444444",
     productId,
@@ -303,14 +304,14 @@ test("Shopee unverified media readiness exception is Instagram-only and requires
     identityReviewedAt: "2026-11-03T00:00:00.000Z",
     identityReviewReason: "Product identity checked against the linked Shopee listing.",
     productIdentitySnapshot: identitySnapshot,
-    productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot),
+    productIdentitySnapshotHash: identityHash,
     createdAt: "2026-11-02T00:00:00.000Z"
   };
   const assets = {
     async listByProduct() { return [asset]; },
     async listByProducts() { return [asset]; },
     async getCurrentProductIdentitySnapshots() {
-      return [{ productId, snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }];
+      return [{ productId, snapshot: identitySnapshot, hash: identityHash }];
     }
   } as unknown as ProductMediaAssetRepository;
   const runner = new ProductMediaDiscoveryRunner(
@@ -319,17 +320,14 @@ test("Shopee unverified media readiness exception is Instagram-only and requires
     { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000, shopeeScrapedMediaAutoPublishEnabled: true }
   );
 
-  const instagram = await runner.getPublicationReadinessSnapshot([productId], ["instagram"]);
-  assert.deepEqual(instagram.publishableVideoProductIds, [productId]);
-  assert.deepEqual(instagram.publishableMediaProductIds, [productId]);
-
-  const tiktok = await runner.getPublicationReadinessSnapshot([productId], ["tiktok"]);
-  assert.deepEqual(tiktok.publishableVideoProductIds, []);
-  assert.deepEqual(tiktok.publishableMediaProductIds, []);
-
-  const combined = await runner.getPublicationReadinessSnapshot([productId], ["instagram", "tiktok"]);
-  assert.deepEqual(combined.publishableVideoProductIds, []);
-  assert.deepEqual(combined.publishableMediaProductIds, []);
+  for (const platforms of [["instagram"], ["tiktok"], ["instagram", "tiktok"]] as const) {
+    const readiness = await runner.getPublicationReadinessSnapshot([productId], [...platforms]);
+    assert.deepEqual(readiness.publishableVideoProductIds, [productId]);
+    assert.deepEqual(readiness.publishableMediaProductIds, [productId]);
+    assert.ok(readiness.mediaReadinessScores[productId]! > 0);
+  }
+  assert.deepEqual(await runner.listPublishableMediaProductIds([productId]), [productId]);
+  assert.ok((await runner.listMediaReadinessScores([productId], ["instagram"]))[productId]! > 0);
 
   const staleAssets = {
     ...assets,
@@ -898,4 +896,68 @@ test("Openverse 403 cooldown persists across runner recreation and suppresses fu
   } finally {
     resetOpenverseCircuitForTests();
   }
+});
+
+
+test("ingests Shopee CSV image media with exact import provenance and keeps rights unverified", async () => {
+  const importedAt = "2026-12-13T10:00:00.000Z";
+  const product = {
+    id: "325b1671-ee54-4bcb-ac32-e2bc0198c123",
+    name: "Rak Lipstick",
+    productUrl: "https://shopee.co.id/product/123/456",
+    imageUrl: "https://down-id.img.susercontent.com/file/product-image.png",
+    videoUrl: null,
+    category: null,
+    status: "active",
+    discoverySignals: {
+      mediaImport: {
+        image: {
+          source: "shopee-affiliate-csv",
+          sourceReference: "affiliate-export.csv",
+          importedAt
+        }
+      }
+    }
+  } as unknown as Product;
+  const png = new Uint8Array(Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII=",
+    "base64"
+  ));
+  const fetchOptions: Array<Record<string, unknown>> = [];
+  const saved: Array<Record<string, unknown>> = [];
+  const storage = {
+    bucketName: "affiliate-media",
+    async upload(input: { key: string; contentType: string }) {
+      assert.equal(input.contentType, "image/png");
+      return { bucket: "affiliate-media", key: input.key };
+    },
+    async remove() {}
+  } as unknown as ProductMediaStorageClient;
+  const assets = {
+    async listByProduct() { return []; },
+    async findByProductAndHash() { return undefined; },
+    async save(asset: Record<string, unknown>) { saved.push(asset); return asset; }
+  } as unknown as ProductMediaAssetRepository;
+  const runner = new ProductMediaDiscoveryRunner(
+    storage,
+    assets,
+    { maxImageBytes: 2_000_000, maxVideoBytes: 20_000_000 },
+    async (url, options) => {
+      fetchOptions.push(options as unknown as Record<string, unknown>);
+      return { url, status: 200, headers: { "content-type": "image/png" }, bytes: png };
+    }
+  );
+
+  const result = await runner.discover(product, true);
+
+  assert.equal(fetchOptions.length, 1);
+  assert.deepEqual(fetchOptions[0]?.allowedHosts, ["susercontent.com", "shopeeusercontent.com"]);
+  assert.equal(result.stored.length, 1);
+  assert.equal(result.stored[0]?.kind, "image");
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0]?.sourceUrl, product.imageUrl);
+  assert.equal(saved[0]?.sourceImportProvider, "shopee-affiliate-csv");
+  assert.equal(saved[0]?.sourceImportReference, "affiliate-export.csv");
+  assert.equal(saved[0]?.sourceImportedAt, importedAt);
+  assert.equal(saved[0]?.rightsStatus, "unverified");
 });

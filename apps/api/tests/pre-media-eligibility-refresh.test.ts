@@ -7,17 +7,17 @@ const marketplaceId = "22222222-2222-4222-8222-222222222222";
 const offerId = "33333333-3333-4333-8333-333333333333";
 const now = new Date("2026-11-28T10:00:00.000Z");
 const candidate = {
-  product: { id: productId, marketplaceId, status: "active" },
-  offers: [{ id: offerId, productId, status: "active", affiliateLinkStatus: "active", affiliateUrl: "https://s.shopee.co.id/aff", commissionRateBps: 500 }]
+  product: { id: productId, marketplaceId, status: "active", updatedAt: "2026-11-28T09:00:00.000Z" },
+  offers: [{ id: offerId, productId, status: "active", affiliateLinkStatus: "active", affiliateUrl: "https://s.shopee.co.id/aff", commissionRateBps: 500, updatedAt: "2026-11-28T09:00:00.000Z" }]
 };
 const selected = { product: candidate.product, offerId, score: 78 };
 const audit = { productId, marketplaceId, selected: true, score: 78, policy: {}, reasons: [] };
 
-function setup(options: { latest?: any; decision?: any; selectedItems?: any[] } = {}) {
+function setup(options: { latest?: any; decision?: any; selectedItems?: any[]; currentCandidate?: any } = {}) {
   const saved: any[] = [];
   let previews = 0;
   const service = new PreMediaEligibilityRefreshService(
-    { async getCandidateByProductId(id: string) { assert.equal(id, productId); return candidate as any; } } as any,
+    { async getCandidateByProductId(id: string) { assert.equal(id, productId); return (options.currentCandidate ?? candidate) as any; } } as any,
     { async previewSelection(input: any) {
       previews++;
       assert.equal(input.disableAdaptiveExploration, true);
@@ -65,6 +65,37 @@ test("reuses fresh evidence tied to the currently active offer without another e
   assert.equal(result.evidence.id, "fresh");
   assert.equal(previews(), 0);
   assert.equal(saved.length, 0);
+});
+
+test("re-evaluates fresh evidence when commercial product or offer data changed", async () => {
+  const latest = {
+    id: "fresh-but-stale",
+    cycleId: "cycle",
+    productId,
+    marketplaceId,
+    offerId,
+    eligible: true,
+    score: 78,
+    policy: {},
+    reasons: [],
+    createdAt: "2026-11-28T09:30:00.000Z"
+  };
+  const changedCandidate = {
+    product: { ...candidate.product },
+    offers: [{
+      ...candidate.offers[0],
+      priceCents: 9900,
+      commissionRateBps: 100,
+      availability: "out_of_stock",
+      updatedAt: "2026-11-28T09:45:00.000Z"
+    }]
+  };
+  const { service, saved, previews } = setup({ latest, currentCandidate: changedCandidate });
+  const result = await service.refresh(productId);
+
+  assert.equal(result.reused, false);
+  assert.equal(previews(), 1, "a changed commercial offer must be re-evaluated even when the offer ID is unchanged");
+  assert.equal(saved.length, 1);
 });
 
 test("rejects a missing active Shopee product without evaluating or writing evidence", async () => {

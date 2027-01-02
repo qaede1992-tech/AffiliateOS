@@ -52,15 +52,15 @@ const isShopeePublicMediaCdnHost = (hostname: string): boolean => {
 };
 
 /**
- * Narrow, opt-in exception for product media discovered on a public Shopee
- * listing. This is a publication policy, not a legal-rights verification:
- * rightsStatus remains "unverified" and identity must be human-reviewed and
- * bound to the current product snapshot at both selection and dispatch.
+ * Identifies media discovered on a public Shopee listing using its source and
+ * host metadata. Publisher attribution is optional provenance, not an
+ * eligibility requirement. Product identity must still be human-reviewed and
+ * bound to the current product snapshot at selection and dispatch. Rights
+ * status and rights evidence are deliberately not consulted here.
  */
 export const hasShopeePublicListingAutoPublishEligibility = (asset: ProductMediaAsset): boolean => {
   if (
     (asset.sourceProvider !== "shopee-public-page" && asset.sourceProvider !== "external_public_listing") ||
-    !asset.sourcePublisher?.trim() ||
     !hasSnapshotBoundProductIdentity(asset)
   ) return false;
 
@@ -76,26 +76,19 @@ export const hasShopeePublicListingAutoPublishEligibility = (asset: ProductMedia
   }
 };
 
-const hasAllowedProductMediaForPublication = (
-  asset: ProductMediaAsset,
-  allowShopeePublicPageMediaWithUnverifiedRights: boolean
-): boolean => {
-  const isShopeePublicListing =
-    asset.sourceProvider === "shopee-public-page" || asset.sourceProvider === "external_public_listing";
-  // Rights status/evidence are audit metadata, not publication authorization.
-  // Shopee public-page media still follows the explicit auto-publish switch and
-  // strict source-host/product-identity checks; all other product media requires
-  // the independent audited identity decision.
-  return isShopeePublicListing
-    ? allowShopeePublicPageMediaWithUnverifiedRights && hasShopeePublicListingAutoPublishEligibility(asset)
-    : hasVerifiedProductIdentity(asset);
-};
+const hasAllowedProductMediaForPublication = (asset: ProductMediaAsset): boolean =>
+  // Publication requires reviewed product identity, not a separate rights-status approval.
+  hasVerifiedProductIdentity(asset);
 
+/**
+ * Legacy metadata predicate retained for audit/reporting compatibility only.
+ * It must not be used to decide media eligibility, readiness, delivery, or
+ * publication. Product identity is enforced independently by
+ * hasVerifiedProductIdentity().
+ */
 export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
-  // Product media must independently prove both legal usage rights and that
-  // the asset depicts the linked product. A valid license cannot establish
-  // product identity; require the audited human identity decision for every
-  // product-scoped asset, not only AI-edited derivatives.
+  // This predicate describes the optional rights metadata record only.
+  // It is deliberately separate from the product-identity publication policy.
   if (!hasVerifiedProductIdentity(asset)) return false;
 
   if (
@@ -136,20 +129,19 @@ export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
 };
 
 /**
- * Re-checks product-linked media immediately before provider dispatch.
- * Product-linked content must use persisted product-media rows and a current
- * product-identity review. Rights status/evidence never gate publication;
- * Shopee public-page auto-publishing remains controlled by its explicit source-policy switch.
+ * Legacy-named compatibility guard that re-checks product-linked media
+ * immediately before provider dispatch. Product-linked content must use
+ * persisted product-media rows and a current, snapshot-bound product-identity
+ * review. Rights status, evidence, and review are never publication gates.
  */
 export async function assertProductMediaRightsForPublication(
   mediaAssets: MediaAsset[],
   linkedProductIds: string[],
   repository?: ProductMediaAssetRepository,
-  policy: { allowShopeePublicPageMediaWithUnverifiedRights?: boolean } = {}
+  // Retained as a compatibility parameter; publication does not require rights verification.
+  _policy: { allowShopeePublicPageMediaWithUnverifiedRights?: boolean } = {}
 ): Promise<void> {
   const linkedIds = new Set(linkedProductIds);
-  const allowShopeePublicPageMediaWithUnverifiedRights =
-    policy.allowShopeePublicPageMediaWithUnverifiedRights === true;
   const productScoped: Array<{ bucket: string; objectKey: string; productId: string }> = [];
   const localVolumeScoped: Array<{ bucket: string; objectKey: string }> = [];
   const externalUrls: string[] = [];
@@ -168,7 +160,7 @@ export async function assertProductMediaRightsForPublication(
     const objectKey = media.reference.slice(separator + 1);
     const segments = objectKey.split("/");
     // Product-linked promotional content must never fall back to untracked
-    // content-scoped uploads: those objects have no persisted product-rights row.
+    // content-scoped uploads: those objects have no persisted product-media row.
     // Organic content without a linked product retains the legacy upload path.
     // Local-volume product assets use opaque UUID object keys rather than the
     // legacy products/<productId>/... namespace. Resolve those references
@@ -234,8 +226,8 @@ export async function assertProductMediaRightsForPublication(
       linkedIds.has(asset.productId) && asset.sourceUrl === reference
     );
     if (matches.length === 0 && linkedIds.size === 0) continue;
-    if (matches.length !== 1 || (!hasAllowedProductMediaForPublication(matches[0]!, allowShopeePublicPageMediaWithUnverifiedRights) || !await isIdentitySnapshotCurrent(matches[0]!))) {
-      throw new Error("Product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication.");
+    if (matches.length !== 1 || (!hasAllowedProductMediaForPublication(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!))) {
+      throw new Error("Product media provenance is missing or ambiguous, or product identity is not verified.");
     }
   }
 
@@ -251,8 +243,8 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasAllowedProductMediaForPublication(matches[0]!, allowShopeePublicPageMediaWithUnverifiedRights) || !await isIdentitySnapshotCurrent(matches[0]!)) {
-      throw new Error("Product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication.");
+    if (matches.length !== 1 || !hasAllowedProductMediaForPublication(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!)) {
+      throw new Error("Product media provenance is missing or ambiguous, or product identity is not verified.");
     }
   }
 
@@ -262,8 +254,8 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasAllowedProductMediaForPublication(matches[0]!, allowShopeePublicPageMediaWithUnverifiedRights) || !await isIdentitySnapshotCurrent(matches[0]!)) {
-      throw new Error("Product media provenance is missing or ambiguous, product identity is not verified, or source policy disallows publication.");
+    if (matches.length !== 1 || !hasAllowedProductMediaForPublication(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!)) {
+      throw new Error("Product media provenance is missing or ambiguous, or product identity is not verified.");
     }
   }
 }
@@ -323,5 +315,5 @@ export function assertPublicationMediaIntegritySnapshot(expected: unknown,curren
 }
 
 
-/** Preferred name: publication validates provenance and product identity, not rights status. */
+/** Preferred name: publication validates persisted provenance and current product identity. */
 export const assertProductMediaProvenanceForPublication = assertProductMediaRightsForPublication;

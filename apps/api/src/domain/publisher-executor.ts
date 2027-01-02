@@ -63,7 +63,7 @@ export class PublisherExecutor {
       // Apply the new product-media identity/provenance gate only to Instagram. Keep TikTok and
       // other existing publisher paths unchanged during this staged rollout.
       const instagramDispatch = content.platform === "instagram" && publisher.provider === "instagram-graph";
-      // Instagram product-media rights and source records are validated before
+      // Instagram product-media provenance and identity are validated before
       // reserving, but provider-facing URLs are deliberately not minted until
       // after the durable reservation has been claimed.
       const sourceMediaAssets = instagramDispatch
@@ -173,7 +173,7 @@ export class PublisherExecutor {
     if (!publisher) throw new Error(`No publisher adapter is available for provider ${operation.provider}.`);
     if (!publisher.checkPublication) throw new Error(`Publisher ${operation.provider} does not support publication status checks.`);
     // Validate configured media references before reading social credentials.
-    // Revalidate product-media provenance on every Instagram reconciliation pass,
+    // Revalidate product-media provenance and product identity on every Instagram reconciliation pass,
     // immediately before the adapter can call media_publish for a FINISHED container.
     const mediaAssets = await this.resolveMediaAssets(content, content.platform === "instagram" && operation.provider === "instagram-graph", content.platform === "instagram" && operation.provider === "instagram-graph");
     const credential = await this.resolveCredential(account);
@@ -187,7 +187,7 @@ export class PublisherExecutor {
     return this.credentialResolver.resolve(account.credentialReference);
   }
 
-  private async loadMediaAssets(content: Content, requireProductMediaRights = false) {
+  private async loadMediaAssets(content: Content, requireProductMediaProvenance = false) {
     if (!this.mediaAssets || !content.mediaAssetIds?.length) return [];
     const assets = await Promise.all(content.mediaAssetIds.map((id) => this.mediaAssets?.findById(id)));
     if (assets.some((asset) => !asset)) throw new Error("One or more configured media assets do not exist.");
@@ -195,7 +195,7 @@ export class PublisherExecutor {
     if (resolved.some((asset) => asset.contentId !== content.id)) throw new Error("A configured media asset does not belong to the content.");
     const linkedProducts = this.contentProducts ? await this.contentProducts.listByContent(content.id) : [];
     const linkedProductIds = [...new Set([...linkedProducts.map((item) => item.productId), ...(content.productId ? [content.productId] : [])])];
-    if (requireProductMediaRights) {
+    if (requireProductMediaProvenance) {
       // Apply the provenance gate to product-scoped assets while preserving
       // legacy URL/content-scoped publisher paths during this rollout.
       await assertProductMediaProvenanceForPublication(resolved, linkedProductIds, this.productMediaAssets, {
@@ -236,8 +236,8 @@ export class PublisherExecutor {
     return [...resolved, ...await resolvePublisherMediaAssets(content, legacy, this.mediaStorage, linkedProductIds)];
   }
 
-  private async resolveMediaAssets(content: Content, requireProductMediaRights = false, preserveLocalReferencesForStatusCheck = false) {
-    const sourceAssets = await this.loadMediaAssets(content, requireProductMediaRights);
+  private async resolveMediaAssets(content: Content, requireProductMediaProvenance = false, preserveLocalReferencesForStatusCheck = false) {
+    const sourceAssets = await this.loadMediaAssets(content, requireProductMediaProvenance);
     return this.resolvePublisherAssets(content, sourceAssets, undefined, preserveLocalReferencesForStatusCheck);
   }
 

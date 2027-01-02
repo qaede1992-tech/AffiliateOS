@@ -3,6 +3,8 @@ import type { Campaign, Content, CreateContentRequest, CreateSocialAccountReques
 import { DomainError } from "./errors.js";
 import { isPublicMediaUrl, type MediaAssetRepository } from "./media-asset.js";
 import type { ContentRepository, Repository, SocialAccountRepository } from "./repository.js";
+import { hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
+import type { ProductMediaAssetRepository } from "./product-media-ingestion.js";
 
 const now = () => new Date().toISOString();
 
@@ -18,7 +20,7 @@ function isOpaqueCredentialReference(value: string): boolean { return /^(?:[a-z]
 export function validateOpaqueCredentialReference(value: string | undefined): void { if (value !== undefined && (!value.trim() || !isOpaqueCredentialReference(value.trim()))) throw new DomainError("INVALID_SOCIAL_CREDENTIAL_REFERENCE", "Social credential references must be opaque secret-manager references.", 400); }
 
 export class ContentService {
-  constructor(private readonly contents: ContentRepository, private readonly campaigns: Repository<Campaign>, private readonly products: Repository<Product>, private readonly mediaAssets?: MediaAssetRepository) {}
+  constructor(private readonly contents: ContentRepository, private readonly campaigns: Repository<Campaign>, private readonly products: Repository<Product>, private readonly mediaAssets?: MediaAssetRepository, private readonly productMediaAssets?: ProductMediaAssetRepository) {}
   async list(campaignId?: string) { const items = await this.contents.list(); if (campaignId) { await this.getCampaign(campaignId); return items.filter((item) => item.campaignId === campaignId); } return items; }
   async listPage(input: { cursor?: string; limit: number; campaignId?: string }) { if (input.campaignId) await this.getCampaign(input.campaignId); const rows = this.contents.listPage ? await this.contents.listPage({ ...(input.cursor ? { afterId: input.cursor } : {}), limit: input.limit + 1, ...(input.campaignId ? { campaignId: input.campaignId } : {}) }) : (await this.list(input.campaignId)).filter((item) => !input.cursor || item.id > input.cursor).sort((a, b) => a.id.localeCompare(b.id)).slice(0, input.limit + 1); const hasMore = rows.length > input.limit; const items = rows.slice(0, input.limit); return { items, hasMore, nextCursor: hasMore ? items[items.length - 1]?.id : undefined }; }
   async get(id: string) { const content = await this.contents.findById(id); if (!content) throw new DomainError("CONTENT_NOT_FOUND", "The content does not exist.", 404); return content; }
@@ -36,9 +38,22 @@ export class ContentService {
     if (!content.productId) throw new DomainError("CONTENT_PRODUCT_REQUIRED", "Content must reference a product before product media can be attached.", 400);
     const product = await this.products.findById(content.productId);
     if (!product) throw new DomainError("PRODUCT_NOT_FOUND", "The content product does not exist.", 404);
-    const selected = [...new Set(kinds)].map((kind) => {
+    const requestedKinds = [...new Set(kinds)];
+    const storedAssets = this.productMediaAssets
+      ? (await this.productMediaAssets.listByProduct(product.id)).filter((asset) =>
+          asset.deletionStatus === "active" && hasSnapshotBoundProductIdentity(asset))
+      : [];
+    const currentIdentity = storedAssets.length > 0 && this.productMediaAssets?.getCurrentProductIdentitySnapshot
+      ? await this.productMediaAssets.getCurrentProductIdentitySnapshot(product.id)
+      : undefined;
+    const currentStoredAssets = currentIdentity
+      ? storedAssets.filter((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)
+      : [];
+    const selected = requestedKinds.map((kind) => {
+      const stored = currentStoredAssets.find((asset) => asset.kind === kind);
+      if (stored) return { kind, stored };
       const reference = kind === "image" ? product.imageUrl : product.videoUrl;
-      if (!reference) throw new DomainError("PRODUCT_MEDIA_NOT_AVAILABLE", `The product has no ${kind} URL to attach.`, 409);
+      if (!reference) throw new DomainError("PRODUCT_MEDIA_NOT_AVAILABLE", `The product has no ${kind} media available.`, 409);
       if (!isPublicMediaUrl(reference)) throw new DomainError("INVALID_PRODUCT_MEDIA_URL", `Product ${kind} media must use a valid HTTPS URL.`, 400);
       return { kind, reference };
     });
@@ -46,10 +61,26 @@ export class ContentService {
     const mediaAssetIds = [...(content.mediaAssetIds ?? [])];
     const attached: string[] = [];
     const nowAt = now();
-    for (const { kind, reference } of selected) {
-      let asset = existing.find((candidate) => candidate.kind === kind && candidate.source === "url" && candidate.reference === reference);
+    for (const item of selected) {
+      const { kind } = item;
+      const stored = "stored" in item ? item.stored : undefined;
+      const source = stored ? "object-storage" : "url";
+      const reference = stored ? `${stored.bucket}/${stored.objectKey}` : item.reference;
+      if (!reference) throw new DomainError("PRODUCT_MEDIA_NOT_AVAILABLE", `The product has no ${kind} media available.`, 409);
+      let asset = existing.find((candidate) => candidate.kind === kind && candidate.source === source && candidate.reference === reference);
       if (!asset) {
-        asset = await this.mediaAssets.save({ id: randomUUID(), contentId: content.id, kind, source: "url", reference, createdAt: nowAt, updatedAt: nowAt });
+        asset = await this.mediaAssets.save({
+          id: randomUUID(), contentId: content.id, kind, source, reference,
+          ...(stored ? {
+            mimeType: stored.mimeType,
+            byteSize: stored.byteSize,
+            ...(stored.durationMs == null ? {} : { durationSeconds: Math.ceil(stored.durationMs / 1000) }),
+            ...(stored.width == null ? {} : { widthPx: stored.width }),
+            ...(stored.height == null ? {} : { heightPx: stored.height }),
+            ...(stored.hasAudio == null ? {} : { hasAudio: stored.hasAudio })
+          } : {}),
+          createdAt: nowAt, updatedAt: nowAt
+        });
         existing.push(asset);
       }
       if (!mediaAssetIds.includes(asset.id)) mediaAssetIds.push(asset.id);

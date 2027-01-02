@@ -19,7 +19,6 @@ export function ProductMediaIntakePanel() {
   const [sku, setSku] = useState("");
   const [variant, setVariant] = useState("");
   const [savingIdentity, setSavingIdentity] = useState(false);
-  const [rightsConfirmed, setRightsConfirmed] = useState(false);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [sourcePublisher, setSourcePublisher] = useState("");
@@ -77,7 +76,6 @@ export function ProductMediaIntakePanel() {
     setModel(selectedProduct?.discoverySignals?.productIdentity?.model ?? "");
     setSku(selectedProduct?.discoverySignals?.productIdentity?.sku ?? "");
     setVariant(selectedProduct?.discoverySignals?.productIdentity?.variant ?? "");
-    setRightsConfirmed(false);
     setImageFile(null);
     setVideoFile(null);
     setSourcePublisher("");
@@ -92,8 +90,6 @@ export function ProductMediaIntakePanel() {
       setError("Pilih file gambar atau video yang akan diunggah.");
       return;
     }
-    if (!rightsConfirmed) { setError("Konfirmasikan terlebih dahulu bahwa Anda memiliki hak atau izin menggunakan seluruh file yang diunggah."); return; }
-    if (!sourcePublisher.trim()) { setError("Nama pemilik atau penerbit media wajib diisi. Gunakan identitas pihak yang benar-benar memberikan file/izin; jangan gunakan nama marketplace atau program afiliasi sebagai pengganti pemilik."); return; }
     const provenance = {
       ...(sourcePublisher.trim() ? { sourcePublisher: sourcePublisher.trim() } : {}),
       ...(sourceLandingPageUrl.trim() ? { sourceLandingPageUrl: sourceLandingPageUrl.trim() } : {}),
@@ -125,8 +121,7 @@ export function ProductMediaIntakePanel() {
       }
       setImageFile(null);
       setVideoFile(null);
-      setRightsConfirmed(false);
-      setNotice(`File ${uploaded.join(" dan ")} berhasil diunggah. Metadata asal media dicatat bila diisi; status hak tetap UNVERIFIED dan wajib diverifikasi admin dengan bukti sebelum publikasi.`);
+      setNotice(`File ${uploaded.join(" dan ")} berhasil diunggah. Metadata asal media dicatat bila diisi; status metadata hak tidak menjadi syarat publikasi. Pemeriksaan identitas produk dan integritas file tetap berlaku.`);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "File media gagal diunggah.");
     } finally {
@@ -151,7 +146,7 @@ export function ProductMediaIntakePanel() {
         variant: variant.trim() || null
       });
       setProducts((current) => current.map((product) => product.id === updated.id ? updated : product));
-      setNotice("Identitas produk tersimpan. Pencarian media berikutnya akan menggunakan identitas terbaru; media dan status hak yang sudah ada tidak diubah.");
+      setNotice("Identitas produk tersimpan. Pencarian media berikutnya akan menggunakan identitas terbaru; media yang sudah ada tidak diubah.");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Identitas produk gagal disimpan.");
     } finally {
@@ -177,11 +172,6 @@ export function ProductMediaIntakePanel() {
         return;
       }
     }
-    if (!rightsConfirmed) {
-      setError("Konfirmasikan terlebih dahulu bahwa Anda berhak menggunakan seluruh media yang dimasukkan.");
-      return;
-    }
-
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -193,7 +183,6 @@ export function ProductMediaIntakePanel() {
       setProducts((current) => current.map((product) => product.id === updated.id ? updated : product));
       setImageUrl(updated.imageUrl ?? "");
       setVideoUrl(updated.videoUrl ?? "");
-      setRightsConfirmed(false);
       setNotice("URL media tersimpan. Media akan divalidasi dan di-ingest ketika produk lolos seleksi awal autonomous.");
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "URL media gagal disimpan.");
@@ -208,7 +197,7 @@ export function ProductMediaIntakePanel() {
         <div><p className="eyebrow">Kelengkapan katalog</p><h3>Media Produk</h3></div>
         <span className="badge">{missingMediaCount} tanpa media di halaman</span>
       </div>
-      <p>Tambahkan URL HTTPS langsung ke gambar atau video produk dari sumber yang mengizinkan penggunaan promosi. Masukkan URL file media, bukan URL halaman produk Shopee atau tautan affiliate.</p>
+      <p>Tambahkan URL HTTPS langsung ke gambar atau video produk. Masukkan URL file media, bukan URL halaman produk atau tautan affiliate. Metadata sumber bersifat opsional dan hanya untuk audit.</p>
       {loading ? <p className="empty">Memuat katalog produk…</p> : products.length === 0 ? <p className="empty">Belum ada produk. Impor penawaran affiliate terlebih dahulu.</p> : (
         <div className="affiliate-form">
           <label htmlFor="product-media-search">Cari produk</label>
@@ -244,38 +233,30 @@ export function ProductMediaIntakePanel() {
             <input id="product-media-image-file" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { const file = event.target.files?.[0] ?? null; if (file && file.size > 10 * 1024 * 1024) { setImageFile(null); setError("Ukuran gambar melebihi batas 10 MiB."); event.currentTarget.value = ""; return; } setImageFile(file); setError(null); }} />
             <label htmlFor="product-media-video-file">File video produk</label>
             <input id="product-media-video-file" type="file" accept="video/mp4,.mp4" onChange={(event) => { const file = event.target.files?.[0] ?? null; if (file && file.size > 45 * 1024 * 1024) { setVideoFile(null); setError("Ukuran video melebihi batas 45 MiB."); event.currentTarget.value = ""; return; } setVideoFile(file); setError(null); }} />
-            <label htmlFor="product-media-source-publisher">Pemilik / penerbit media (wajib)</label>
-            <input id="product-media-source-publisher" type="text" maxLength={200} value={sourcePublisher} onChange={(event) => setSourcePublisher(event.target.value)} placeholder="Nama pemilik, penjual, atau kreator yang memberikan media" />
+            <label htmlFor="product-media-source-publisher">Pemilik / penerbit media (opsional)</label>
+            <input id="product-media-source-publisher" type="text" maxLength={200} value={sourcePublisher} onChange={(event) => setSourcePublisher(event.target.value)} placeholder="Isi jika diketahui" />
             <label htmlFor="product-media-source-page">Halaman sumber asli (HTTPS, opsional)</label>
             <input id="product-media-source-page" type="url" inputMode="url" value={sourceLandingPageUrl} onChange={(event) => setSourceLandingPageUrl(event.target.value)} placeholder="https://..." />
             <label htmlFor="product-media-source-license">Nama lisensi / dasar izin (opsional)</label>
-            <input id="product-media-source-license" type="text" maxLength={200} value={sourceLicense} onChange={(event) => setSourceLicense(event.target.value)} placeholder="Lisensi atau izin tertulis penjual" />
+            <input id="product-media-source-license" type="text" maxLength={40} value={sourceLicense} onChange={(event) => setSourceLicense(event.target.value)} placeholder="Lisensi atau izin tertulis penjual" />
             <label htmlFor="product-media-source-license-url">URL bukti lisensi (HTTPS, opsional)</label>
             <input id="product-media-source-license-url" type="url" inputMode="url" value={sourceLicenseUrl} onChange={(event) => setSourceLicenseUrl(event.target.value)} placeholder="https://..." />
-            <p className="shopee-import-note">Metadata ini hanya mencatat asal-usul yang Anda berikan; bukan bukti otomatis atas izin. Status hak tetap UNVERIFIED sampai admin memeriksa bukti asli.</p>
-            <label className="media-rights-confirmation">
-              <input type="checkbox" checked={rightsConfirmed} onChange={(event) => setRightsConfirmed(event.target.checked)} disabled={uploading} />
-              Saya memiliki hak atau izin yang sah untuk menggunakan setiap file yang dipilih dalam konten promosi affiliate. Akses akun afiliasi atau izin membagikan tautan produk bukan izin memakai foto/video milik penjual.
-            </label>
-            <button type="button" onClick={() => void uploadSelectedFiles()} disabled={uploading || (!imageFile && !videoFile) || !sourcePublisher.trim() || !rightsConfirmed}>{uploading ? "Mengunggah file…" : "Unggah file media"}</button>
+            <p className="shopee-import-note">Metadata asal-usul dan lisensi hanya informasi audit. Status UNVERIFIED atau REVOKED tidak menjadi penghalang publikasi.</p>
+            <button type="button" onClick={() => void uploadSelectedFiles()} disabled={uploading || (!imageFile && !videoFile)}>{uploading ? "Mengunggah file…" : "Unggah file media"}</button>
             <ShopeeBrowserMediaCapture product={selectedProduct} />
             <ProductMediaBatchIntake products={products} />
-            <p className="shopee-import-note">Upload menyimpan aset dengan status hak UNVERIFIED. Upload tidak membuktikan kepemilikan atau lisensi dan tidak membuat aset otomatis siap publikasi. Admin harus memeriksa bukti hak pada panel Verifikasi Hak Media.</p>
+            <p className="shopee-import-note">Aset dapat tetap berstatus metadata hak UNVERIFIED. Status tersebut tidak memblokir publikasi; identitas produk dan integritas media tetap diperiksa secara terpisah.</p>
             <label htmlFor="product-media-image">URL gambar langsung (opsional)</label>
             <input id="product-media-image" type="url" inputMode="url" placeholder="https://cdn.example.com/product-image.jpg" value={imageUrl} onChange={(event) => setImageUrl(event.target.value)} />
             <label htmlFor="product-media-video">URL video langsung (opsional)</label>
             <input id="product-media-video" type="url" inputMode="url" placeholder="https://cdn.example.com/product-video.mp4" value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} />
-            <label className="media-rights-confirmation">
-              <input type="checkbox" checked={rightsConfirmed} onChange={(event) => setRightsConfirmed(event.target.checked)} />
-              Saya memiliki izin/hak untuk menggunakan media ini dalam konten promosi affiliate.
-            </label>
-            <button type="button" onClick={() => void saveMedia()} disabled={saving || !rightsConfirmed}>{saving ? "Menyimpan…" : "Simpan URL media"}</button>
+            <button type="button" onClick={() => void saveMedia()} disabled={saving || (!imageUrl.trim() && !videoUrl.trim())}>{saving ? "Menyimpan…" : "Simpan URL media"}</button>
           </>}
         </div>
       )}
       {error && <div className="shopee-import-error" role="alert"><strong>Media belum tersimpan</strong><p>{error}</p></div>}
       {notice && <div className="shopee-import-success" role="status"><strong>Berhasil</strong><p>{notice}</p></div>}
-      <p className="shopee-import-note">AffiliateOS tidak mengambil gambar/video dari HTML halaman Shopee. URL yang dimasukkan akan diperiksa saat proses media discovery; konten hanya dibuat setelah produk lolos seleksi akhir dan media siap digunakan.</p>
+      <p className="shopee-import-note">Media Discovery dapat membaca media dari halaman produk Shopee yang dapat diakses publik saat fitur diaktifkan. Proses berhenti jika menemui CAPTCHA atau pembatasan akses; konten dibuat setelah produk lolos seleksi dan identitas media sesuai.</p>
       <button type="button" className="secondary-button" onClick={() => void loadProducts(search)} disabled={loading || saving}>Muat ulang katalog</button>
     </article>
   );

@@ -173,8 +173,8 @@ test("copies stored product video duration into content media metadata for TikTo
     objectKey: `products/${product.id}/video.mp4`, mimeType: "video/mp4", byteSize: 1024,
     width: 720, height: 1280, durationMs: 12501, hasAudio: false, sha256: "a".repeat(64),
     sourceUrl: "https://cdn.example.test/video.mp4", sourcePublisher: "Example",
-    rightsStatus: "verified", rightsBasis: "user_owned", rightsEvidenceUrl: "https://example.test/rights",
-    rightsVerifiedAt: "2026-11-03T00:00:00.000Z", createdAt: "2026-11-03T00:00:00.000Z",
+    rightsStatus: "unverified", rightsBasis: null, rightsEvidenceUrl: null,
+    rightsVerifiedAt: null, deletionStatus: "active", createdAt: "2026-11-03T00:00:00.000Z",
     identityStatus: "verified",
     identityReviewedBy: "test-reviewer",
     identityReviewedAt: "2026-11-03T00:00:00.000Z",
@@ -203,8 +203,19 @@ test("copies stored product video duration into content media metadata for TikTo
       return updated;
     }
   };
+  const inactiveVideo = (deletionStatus: string) => ({
+    ...storedProductVideo,
+    id: `inactive-${deletionStatus}`,
+    objectKey: `products/${product.id}/${deletionStatus}.mp4`,
+    deletionStatus
+  });
   const productMediaAssets: any = {
-    listByProduct: async () => [storedProductVideo],
+    listByProduct: async () => [
+      inactiveVideo("pending_cleanup"),
+      inactiveVideo("cleanup_failed"),
+      inactiveVideo("deleted"),
+      storedProductVideo
+    ],
     getCurrentProductIdentitySnapshot: async () => ({ snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) })
   };
   const orchestrator = new CampaignOrchestrator(
@@ -216,6 +227,7 @@ test("copies stored product video duration into content media metadata for TikTo
   const attached = await mediaAssets.listByContent(result.content[0].id);
   assert.equal(attached.length, 1);
   assert.equal(attached[0].kind, "video");
+  assert.equal(attached[0].reference, `affiliate-media/products/${product.id}/video.mp4`);
   assert.equal(attached[0].durationSeconds, 13);
   assert.equal(attached[0].widthPx, 720);
   assert.equal(attached[0].heightPx, 1280);

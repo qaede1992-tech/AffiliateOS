@@ -58,7 +58,8 @@ if (environment.INSTAGRAM_CLIENT_ID && environment.INSTAGRAM_CLIENT_SECRET) soci
 const fileSocialCredentialStore = environment.SOCIAL_CREDENTIAL_STORE_KEY
   ? EncryptedFileSocialCredentialStore.fromSecret(
       environment.SOCIAL_CREDENTIAL_STORE_PATH,
-      environment.SOCIAL_CREDENTIAL_STORE_KEY
+      environment.SOCIAL_CREDENTIAL_STORE_KEY,
+      { requirePersistentMount: true }
     )
   : undefined;
 const socialCredentialResolver = fileSocialCredentialStore
@@ -101,7 +102,7 @@ const services = createServices(
         if (!key) throw new Error("Instagram media asset has an invalid Storage object key.");
         return mediaStorage.createSignedUrl(key, 1800);
       },
-      assertPublicationRights: async ({ content, operation }) => {
+      assertPublicationIntegrity: async ({ content, operation }) => {
         assertContentUnchangedSincePublicationOperation(content, operation);
         const mediaAssetIds = content.mediaAssetIds ?? [];
         if (mediaAssetIds.length === 0) {
@@ -178,7 +179,8 @@ const services = createServices(
       }
     : undefined,
   environment.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY,
-  environment.AFFILIATEOS_SHOPEE_SCRAPED_MEDIA_AUTO_PUBLISH
+  environment.AFFILIATEOS_SHOPEE_SCRAPED_MEDIA_AUTO_PUBLISH,
+  environment.PUBLIC_SHOP_URL
 );
 const deletionAssets = persistence.repositories.productMediaAssets;
 let productMediaDeletionCleanupWorker: ProductMediaDeletionCleanupWorker | undefined;

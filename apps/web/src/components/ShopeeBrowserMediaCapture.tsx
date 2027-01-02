@@ -37,6 +37,7 @@ const isCaptureManifest = (value: unknown): value is CaptureManifest => {
 
 export function ShopeeBrowserMediaCapture({ product }: { product: Product }) {
   const [manifest, setManifest] = useState<File | null>(null);
+  const [sourcePublisher, setSourcePublisher] = useState("");
   const [running, setRunning] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -77,6 +78,7 @@ export function ShopeeBrowserMediaCapture({ product }: { product: Product }) {
             mediaUrl: candidate.url,
             landingPageUrl: parsed.pageUrl,
             title: parsed.pageTitle.trim().slice(0, 500) || product.name,
+            ...(sourcePublisher.trim() ? { sourcePublisher: sourcePublisher.trim() } : {}),
             galleryIndex: candidate.index
           });
           saved += 1;
@@ -84,7 +86,7 @@ export function ShopeeBrowserMediaCapture({ product }: { product: Product }) {
           failures.push(requestError instanceof Error ? requestError.message : "gagal mendaftarkan kandidat");
         }
       }
-      setNotice(`${saved} kandidat media tercatat untuk ${product.name}; ${failures.length} gagal. Semua kandidat tetap PENDING dan UNVERIFIED, belum diunduh atau dipakai publikasi.${failures.length ? ` Detail: ${failures.slice(0, 3).join(" | ")}` : ""}`);
+      setNotice(`${saved} kandidat media tercatat untuk ${product.name}; ${failures.length} gagal. Kandidat menunggu pemeriksaan kecocokan identitas produk; metadata hak penggunaan bukan syarat publikasi.${failures.length ? ` Detail: ${failures.slice(0, 3).join(" | ")}` : ""}`);
       if (failures.length === 0) { setManifest(null); const input = document.getElementById("shopee-browser-media-manifest") as HTMLInputElement | null; if (input) input.value = ""; }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : "Manifest tidak dapat diproses.");
@@ -100,6 +102,10 @@ export function ShopeeBrowserMediaCapture({ product }: { product: Product }) {
         pemanggilan API privat, pengunduhan aset, atau pengubahan status hak.
       </small>
       <p><a href="/shopee-media-capture.html" target="_blank" rel="noreferrer">Petunjuk dan bookmarklet penangkap media</a></p>
+      <label htmlFor="shopee-browser-media-publisher">Penerbit sumber (opsional)</label>
+      <input id="shopee-browser-media-publisher" type="text" value={sourcePublisher} maxLength={255} disabled={running}
+        onChange={(event) => setSourcePublisher(event.currentTarget.value)} placeholder="Isi hanya jika benar-benar diketahui" />
+      <small>Metadata provenance bersifat informasional. Kosongkan jika tidak diketahui; tidak diperlukan verifikasi hak penggunaan untuk publikasi.</small>
       <label htmlFor="shopee-browser-media-manifest">File JSON hasil tangkapan</label>
       <input id="shopee-browser-media-manifest" type="file" accept=".json,application/json" disabled={running}
         onChange={(event) => setManifest(event.currentTarget.files?.[0] ?? null)} />

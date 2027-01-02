@@ -192,8 +192,8 @@ test("rejects an inactive or unavailable affiliate offer", async () => {
   assert.equal(ingestionCalls(), 0);
 });
 
-test("returns an existing source-linked asset without downloading it again and repairs its audited identity binding", async () => {
-  const { service, ingestionCalls, identityReviewCalls } = makeService({ existingAsset: asset });
+test("returns an existing source-linked asset without downloading it again even when rights metadata is revoked", async () => {
+  const { service, ingestionCalls, identityReviewCalls } = makeService({ existingAsset: { ...asset, rightsStatus: "revoked" } });
   const result = await service.importApprovedCandidate(productId, candidateId);
   assert.equal(result.alreadyImported, true);
   assert.equal(result.asset.id, asset.id);
@@ -212,11 +212,12 @@ test("does not overwrite an explicit product identity rejection when importing a
   assert.equal(ingestionCalls(), 0);
 });
 
-test("rejects candidates whose rights were revoked", async () => {
+test("imports approved candidates regardless of rights metadata, including revoked status", async () => {
   const { service, ingestionCalls } = makeService({ candidate: { ...candidate, rightsStatus: "revoked" } });
-  await assert.rejects(() => service.importApprovedCandidate(productId, candidateId),
-    (error: unknown) => error instanceof ProductMediaCandidateImportError && error.code === "CANDIDATE_NOT_APPROVED");
-  assert.equal(ingestionCalls(), 0);
+  const result = await service.importApprovedCandidate(productId, candidateId);
+  assert.equal(ingestionCalls(), 1);
+  assert.equal(result.asset.rightsStatus, "unverified");
+  assert.equal(result.asset.identityStatus, "verified");
 });
 
 test("rejects a product that is no longer active", async () => {
@@ -282,11 +283,14 @@ test("does not let an existing import bypass the recent successful selection req
   assert.equal(ingestionCalls(), 0);
 });
 
-test("does not return an existing asset as reusable when its rights have been revoked", async () => {
+test("returns an existing asset as reusable when rights metadata is revoked and identity is current", async () => {
   const revokedAsset = { ...asset, rightsStatus: "revoked" as const };
-  const { service, ingestionCalls } = makeService({ existingAsset: revokedAsset });
-  await assert.rejects(() => service.importApprovedCandidate(productId, candidateId),
-    (error: unknown) => error instanceof ProductMediaCandidateImportError && error.code === "MEDIA_ASSET_RIGHTS_REVOKED" && error.statusCode === 409);
+  const { service, ingestionCalls, identityReviewCalls } = makeService({ existingAsset: revokedAsset });
+  const result = await service.importApprovedCandidate(productId, candidateId);
+  assert.equal(result.alreadyImported, true);
+  assert.equal(result.asset.rightsStatus, "revoked");
+  assert.equal(result.asset.identityStatus, "verified");
+  assert.equal(identityReviewCalls(), 1);
   assert.equal(ingestionCalls(), 0);
 });
 
@@ -407,4 +411,24 @@ test("imports an approved video candidate using its video URL without verifying 
   assert.equal(ingestedCandidate()?.url, "https://upload.wikimedia.org/sample.webm");
   assert.equal(result.asset.kind, "video");
   assert.equal(result.asset.rightsStatus, "unverified");
+});
+
+test("re-reviews an already verified asset when its identity snapshot differs from the candidate approval", async () => {
+  const priorSnapshot = { ...productIdentitySnapshot, productName: "A different product identity" };
+  const mismatchedVerifiedAsset: ProductMediaAsset = {
+    ...asset,
+    identityStatus: "verified",
+    identityReviewedBy: "admin-2",
+    identityReviewedAt: now.toISOString(),
+    identityReviewReason: "Previously reviewed against another product identity.",
+    productIdentitySnapshot: priorSnapshot,
+    productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(priorSnapshot)
+  };
+  const { service, ingestionCalls, identityReviewCalls } = makeService({ existingAsset: mismatchedVerifiedAsset });
+  const result = await service.importApprovedCandidate(productId, candidateId);
+  assert.equal(result.alreadyImported, true);
+  assert.equal(ingestionCalls(), 0, "an existing asset should be reused without downloading it again");
+  assert.equal(identityReviewCalls(), 1, "a verified identity bound to another snapshot must be reviewed again");
+  assert.equal(result.asset.identityStatus, "verified");
+  assert.equal(result.asset.productIdentitySnapshotHash, candidate.reviewedProductIdentitySnapshotHash);
 });

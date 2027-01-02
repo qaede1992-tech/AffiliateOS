@@ -66,12 +66,13 @@ export class ProductMediaUploadService {
     if (!(await this.products.findById(input.productId))) {
       throw new ProductMediaUploadError("Product does not exist.", "PRODUCT_NOT_FOUND");
     }
-    const sourcePublisher = input.sourcePublisher?.trim() || "";
+    // Source publisher is optional audit metadata, never an upload or publication gate.
+    const sourcePublisher = input.sourcePublisher?.trim() || "user-provided";
     const sourceLandingPageUrl = input.sourceLandingPageUrl?.trim() || null;
     const sourceLicense = input.sourceLicense?.trim() || null;
     const sourceLicenseUrl = input.sourceLicenseUrl?.trim() || null;
-    if (!sourcePublisher || sourcePublisher.length > 255) {
-      throw new ProductMediaUploadError("Media source publisher is invalid.", "INVALID_SOURCE_METADATA");
+    if (sourcePublisher.length > 255) {
+      throw new ProductMediaUploadError("Media source publisher is too long.", "INVALID_SOURCE_METADATA");
     }
     for (const value of [sourceLandingPageUrl, sourceLicenseUrl]) {
       if (!value) continue;

@@ -28,7 +28,7 @@ export class RepositoryAffiliatePublicationEligibilityValidator implements Affil
 
     for (const attachment of attachments) {
       const offer = await this.affiliateOffers.findById(attachment.affiliateOfferId);
-      if (!offer || offer.productId !== product.id || offer.status !== "active" || !isExplicitlyAffiliateEligible(offer)) continue;
+      if (!offer || offer.productId !== product.id || offer.status !== "active" || offer.availability === "out_of_stock" || !isExplicitlyAffiliateEligible(offer)) continue;
       if (offer.affiliateLinkStatus !== "active" || !offer.affiliateUrl) continue;
       if (offer.affiliateLinkExpiresAt) {
         const expiresAt = Date.parse(offer.affiliateLinkExpiresAt);

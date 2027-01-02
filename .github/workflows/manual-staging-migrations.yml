@@ -33,20 +33,29 @@ jobs:
 
       - name: Validate staging database identity
         env:
-          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_RUNTIME_DATABASE_URL: ${{ secrets.STAGING_RUNTIME_DATABASE_URL }}
+          STAGING_MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
         run: |
           set -euo pipefail
-          test -n "$STAGING_DATABASE_URL" || { echo "Missing STAGING_DATABASE_URL in protected staging-migrations environment."; exit 1; }
+          test -n "$STAGING_RUNTIME_DATABASE_URL" || { echo "Missing STAGING_RUNTIME_DATABASE_URL in protected staging-migrations environment."; exit 1; }
+          test -n "$STAGING_MIGRATION_DATABASE_URL" || { echo "Missing STAGING_MIGRATION_DATABASE_URL in protected staging-migrations environment; a dedicated migration-owner connection is required."; exit 1; }
           node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
-          const url = new URL(process.env.STAGING_DATABASE_URL);
-          assert.ok(["postgres:", "postgresql:"].includes(url.protocol), "Expected a PostgreSQL URL.");
-          assert.equal(url.hostname, "aws-0-ap-southeast-2.pooler.supabase.com", "Unexpected host; refusing to run migrations.");
-          assert.equal(url.port, "5432", "Unexpected port; refusing to run migrations.");
-          assert.equal(decodeURIComponent(url.pathname.slice(1)), "postgres", "Unexpected database; refusing to run migrations.");
-          assert.equal(decodeURIComponent(url.username), "postgres.vjevwdgkcywwnedumtsi", "Username must identify the AffiliateOS-Staging project.");
-          assert.ok(!url.password.includes("[YOUR-PASSWORD]"), "Replace the dashboard password placeholder in the secret.");
-          console.log("Staging connection identity validated (credentials are not printed).");
+          const expected = { hostname: "aws-0-ap-southeast-2.pooler.supabase.com", port: "5432", database: "postgres" };
+          function validate(value, label) {
+            const url = new URL(value);
+            assert.ok(["postgres:", "postgresql:"].includes(url.protocol), `${label}: expected PostgreSQL URL.`);
+            assert.equal(url.hostname, expected.hostname, `${label}: unexpected Staging host.`);
+            assert.equal(url.port, expected.port, `${label}: unexpected Staging port.`);
+            assert.equal(decodeURIComponent(url.pathname.slice(1)), expected.database, `${label}: unexpected Staging database.`);
+            assert.ok(decodeURIComponent(url.username).endsWith(".vjevwdgkcywwnedumtsi"), `${label}: username must identify AffiliateOS-Staging.`);
+            assert.ok(url.password && !url.password.includes("[YOUR-PASSWORD]"), `${label}: replace the dashboard password placeholder.`);
+            return url;
+          }
+          const appUrl = validate(process.env.STAGING_RUNTIME_DATABASE_URL, "STAGING_RUNTIME_DATABASE_URL");
+          const migrationUrl = validate(process.env.STAGING_MIGRATION_DATABASE_URL, "STAGING_MIGRATION_DATABASE_URL");
+          assert.notEqual(decodeURIComponent(appUrl.username), decodeURIComponent(migrationUrl.username), "Application and migration connections must use separate database roles.");
+          console.log("Staging project identity validated for separate application and migration roles; credentials are not printed.");
           NODE
 
       - name: Install locked dependencies
@@ -54,23 +63,24 @@ jobs:
 
       - name: Configure staging migration environment
         env:
-          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_RUNTIME_DATABASE_URL: ${{ secrets.STAGING_RUNTIME_DATABASE_URL }}
+          STAGING_MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
         run: |
           set -euo pipefail
-          printf 'DATABASE_URL=%s\n' "$STAGING_DATABASE_URL" > .env
+          printf 'DATABASE_URL=%s\nMIGRATION_DATABASE_URL=%s\n' "$STAGING_RUNTIME_DATABASE_URL" "$STAGING_MIGRATION_DATABASE_URL" > .env
           chmod 600 .env
 
       - name: Probe staging PostgreSQL connection
         env:
-          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
           import pg from "pg";
           const client = new pg.Client({
-            connectionString: process.env.STAGING_DATABASE_URL,
+            connectionString: process.env.STAGING_MIGRATION_DATABASE_URL,
             connectionTimeoutMillis: 10000,
-            application_name: "affiliateos-staging-migration-preflight"
+            application_name: "affiliateos-staging-migration-role-preflight"
           });
           let connected = false;
           try {
@@ -79,16 +89,12 @@ jobs:
             const result = await client.query("select current_database() as database, current_user as role");
             const row = result.rows[0];
             const databaseMatches = row.database === "postgres";
-            // Supabase's session pooler username includes the project ref and is
-            // validated above. PostgreSQL may report current_user as "postgres"
-            // after pooler authentication, so do not compare it to the pooler login.
-            console.log("PostgreSQL connection succeeded.");
+            console.log("Dedicated staging migration-role connection succeeded.");
             console.log(JSON.stringify({
               databaseMatches,
-              effectiveDatabaseRole: row.role,
+              effectiveMigrationRole: row.role,
               actualDatabase: row.database,
-              expectedDatabase: "postgres",
-              poolerLoginValidated: true
+              expectedDatabase: "postgres"
             }));
             if (!databaseMatches) {
               console.error("Connected to PostgreSQL, but staging database identity did not match.");
@@ -108,15 +114,66 @@ jobs:
           }
           NODE
 
+      - name: Probe staging application runtime connection
+        env:
+          STAGING_RUNTIME_DATABASE_URL: ${{ secrets.STAGING_RUNTIME_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import pg from "pg";
+          const client = new pg.Client({
+            connectionString: process.env.STAGING_RUNTIME_DATABASE_URL,
+            connectionTimeoutMillis: 10000,
+            application_name: "affiliateos-staging-runtime-role-preflight"
+          });
+          try {
+            await client.connect();
+            const result = await client.query(`
+              SELECT current_database() AS database,
+                current_user AS role,
+                r.rolsuper AS is_superuser,
+                r.rolcreatedb AS can_create_database,
+                r.rolcreaterole AS can_create_role,
+                r.rolbypassrls AS bypasses_rls,
+                has_schema_privilege(current_user, 'public', 'CREATE') AS can_create_in_public
+              FROM pg_roles r
+              WHERE r.rolname = current_user
+            `);
+            assert.equal(result.rowCount, 1, "Could not resolve the effective Staging application role.");
+            const identity = result.rows[0];
+            assert.equal(identity.database, "postgres", "Application connection did not reach the expected Staging database.");
+            assert.equal(identity.is_superuser, false, "Application connection must not use a superuser role.");
+            assert.equal(identity.can_create_database, false, "Application connection must not create databases.");
+            assert.equal(identity.can_create_role, false, "Application connection must not create roles.");
+            assert.equal(identity.bypasses_rls, false, "Application connection must not bypass RLS.");
+            assert.equal(identity.can_create_in_public, false, "Application connection must not have public-schema DDL privileges.");
+            console.log("Staging application connection and least-privilege role checks passed.");
+            console.log(JSON.stringify({ database: identity.database, effectiveApplicationRole: identity.role }));
+          } catch (error) {
+            console.error("Staging application-role preflight failed:", JSON.stringify({
+              name: error?.name ?? "Error",
+              code: error?.code ?? null,
+              message: "Application-role validation failed; detailed message suppressed."
+            }));
+            process.exitCode = 1;
+          } finally {
+            await client.end().catch(() => {});
+          }
+          NODE
+
       - name: Check migration files and journal
         run: npm run db:check
 
-      - name: Apply Drizzle migrations to staging
+      - name: Apply Drizzle migrations to staging with the guarded runner
         env:
-          DEBUG: drizzle-kit:*
-        run: npm run db:migrate
+          DATABASE_URL: ${{ secrets.STAGING_RUNTIME_DATABASE_URL }}
+          MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
+        run: node apps/api/scripts/run-migrations.mjs
 
       - name: Verify applied staging schema and migration ledger
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
         run: npm run db:verify:applied
 
       - name: Remove temporary connection file
