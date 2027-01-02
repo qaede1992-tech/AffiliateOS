@@ -130,7 +130,7 @@ export class AutonomousExecutionService {
               offerId: primaryMember.offerId,
               executionContext: {
                 audience: run.executionContext?.audience ?? input.audience ?? [],
-                platforms: run.executionContext?.platforms ?? [...new Set(input.platforms ?? ["instagram", "tiktok"])],
+                platforms: run.executionContext?.platforms ?? [...new Set<ContentPlatform>(input.platforms ?? ["instagram", "tiktok"])],
                 scheduledAt: run.executionContext?.scheduledAt,
                 story
               }
@@ -354,7 +354,7 @@ export class AutonomousExecutionService {
             offerId: member.offerId,
             executionContext: {
               audience: input.audience ?? [],
-              platforms: [...new Set(input.platforms ?? ["instagram", "tiktok"])],
+              platforms: [...new Set<ContentPlatform>(input.platforms ?? ["instagram", "tiktok"])],
               scheduledAt: input.publicationEnabled === false ? undefined : input.scheduledAt,
               story: storyManifest
             }
