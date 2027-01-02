@@ -302,6 +302,33 @@ export class AutonomousExecutionService {
         role: "recommendation" as const,
         position: index + 1
       }));
+      const storyManifest = group.length > 1 ? {
+        groupKey: `story:${primary.idempotencyKey}`,
+        primaryIdempotencyKey: primary.idempotencyKey,
+        members: group.map((item, index) => ({
+          productId: item.opportunity.product.id,
+          offerId: item.offer.id,
+          idempotencyKey: item.idempotencyKey,
+          role: index === 0 ? "primary" as const : "recommendation" as const,
+          position: index
+        }))
+      } : undefined;
+      if (this.autonomousRuns && !input.draftOnly && storyManifest) {
+        // Persist every member before the primary can create any campaign or content.
+        for (const member of storyManifest.members) {
+          await this.autonomousRuns.accept({
+            idempotencyKey: member.idempotencyKey,
+            productId: member.productId,
+            offerId: member.offerId,
+            executionContext: {
+              audience: input.audience ?? [],
+              platforms: [...new Set(input.platforms ?? ["instagram", "tiktok"])],
+              scheduledAt: input.publicationEnabled === false ? undefined : input.scheduledAt,
+              story: storyManifest
+            }
+          });
+        }
+      }
       try {
         const result = await this.orchestrator.execute({
           opportunity: primary.opportunity,
@@ -314,6 +341,13 @@ export class AutonomousExecutionService {
           draftOnly: input.draftOnly === true,
           ...(storyProducts.length ? { storyProducts } : {})
         });
+        if (this.autonomousRuns && storyManifest) {
+          for (const member of storyManifest.members) {
+            if (member.idempotencyKey === storyManifest.primaryIdempotencyKey) continue;
+            const memberRun = await this.autonomousRuns.findByIdempotencyKey(member.idempotencyKey);
+            if (memberRun) await this.autonomousRuns.transition(memberRun.id, "completed", { campaignId: result.campaign.id });
+          }
+        }
         for (const item of group) {
           outcomes.push({ productId: item.opportunity.product.id, offerId: item.offer.id, score: item.opportunity.score, status: "completed", idempotencyKey: item.idempotencyKey, result });
           const audit = auditByProductId.get(item.opportunity.product.id);
