@@ -196,6 +196,10 @@ export class AutonomousExecutionService {
           continue;
         }
 
+        // Generated opportunity keys end with the product/offer binding. A legacy
+        // or corrupted run whose key points at a different opportunity must not
+        // be recovered as a standalone run (it may collide with a Story member).
+        if (!run.idempotencyKey.endsWith(`:${run.opportunityProductId}:${run.offerId}`)) continue;
         const candidate = input.candidates.find((item) => item.product.id === run.opportunityProductId);
         if (!candidate) continue;
         const offer = candidate.offers.find((item) => item.id === run.offerId);
