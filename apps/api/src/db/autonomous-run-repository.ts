@@ -108,6 +108,7 @@ export class DrizzleAutonomousRunRepository implements AutonomousRunRepository {
       attemptCount: run.attemptCount,
       nextAttemptAt: run.nextAttemptAt ?? null,
       lastError: run.lastError ?? null,
+      executionContext: run.executionContext ?? {},
       updatedAt: run.updatedAt
     }).where(and(eq(autonomousRuns.id, id), eq(autonomousRuns.attemptCount, expectedAttemptCount), inArray(autonomousRuns.status, expected))).returning();
     return rows[0] ? toDomain(rows[0]) : undefined;
