@@ -431,7 +431,7 @@ describe("AutonomousExecutionService", () => {
     const opportunity1 = { ...opportunity, product: product1, offerId: offer1.id } as ScoredOpportunity;
     const opportunity2 = { ...opportunity, product: product2, offerId: offer2.id, score: 75 } as ScoredOpportunity;
     const calls: Array<{ productId: string; storyProducts?: Array<{ product: Product; offer: AffiliateOffer; role: string; position: number }> }> = [];
-    const selector = { select: () => ({ selected: [opportunity1, opportunity2], rejected: [], audit: [] }) } as unknown as AutonomousOpportunitySelector;
+    const selector = { select: (candidates: Array<{ product: Product; offers: AffiliateOffer[] }>) => ({ selected: candidates.flatMap((candidate) => candidate.offers.map((candidateOffer) => candidate.product.id === product1.id && candidateOffer.id === offer1.id ? opportunity1 : opportunity2)), rejected: [], audit: [] }) } as unknown as AutonomousOpportunitySelector;
     const orchestrator = {
       execute: async (input: { product: Product; storyProducts?: Array<{ product: Product; offer: AffiliateOffer; role: "primary" | "recommendation" | "alternative" | "comparison"; position: number }> }) => {
         calls.push({ productId: input.product.id, storyProducts: input.storyProducts });
