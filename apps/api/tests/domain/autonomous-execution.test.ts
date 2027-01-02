@@ -498,6 +498,48 @@ describe("AutonomousExecutionService", () => {
     assert.equal(calls.length, 2, "completed Story members must not create another campaign on a later cycle");
   });
 
+  it("counts only Story members durably completed in the recovered campaign", async () => {
+    const product1 = { ...product, category: "Beauty" };
+    const product2 = { ...product, id: "product-2", externalProductId: "external-2", name: "Second Beauty Product", category: "beauty" };
+    const offer1 = { ...offer, productId: product1.id };
+    const offer2 = { ...offer, id: "offer-2", productId: product2.id, externalOfferId: "external-offer-2" };
+    const opportunity1 = { ...opportunity, product: product1, offerId: offer1.id } as ScoredOpportunity;
+    const opportunity2 = { ...opportunity, product: product2, offerId: offer2.id, score: 75 } as ScoredOpportunity;
+    const selector = { select: (candidates: Array<{ product: Product; offers: AffiliateOffer[] }>) => ({ selected: candidates.flatMap((candidate) => candidate.offers.map((candidateOffer) => candidate.product.id === product1.id && candidateOffer.id === offer1.id ? opportunity1 : opportunity2)), rejected: [], audit: [] }) } as unknown as AutonomousOpportunitySelector;
+    const runRepository = new (await import("../../src/domain/autonomous-run.js")).InMemoryAutonomousRunRepository();
+    const runService = new (await import("../../src/domain/autonomous-run-service.js")).AutonomousRunService(runRepository);
+    let shouldFail = true;
+    const orchestrator = {
+      execute: async () => {
+        if (shouldFail) {
+          shouldFail = false;
+          throw new Error("simulated interruption after Story acceptance");
+        }
+        return orchestrationResult;
+      }
+    } as unknown as CampaignOrchestrator;
+    const service = new AutonomousExecutionService(selector, orchestrator, undefined, runService);
+    const candidates = [{ product: product1, offers: [offer1] }, { product: product2, offers: [offer2] }];
+    await service.runOnce({ candidates, idempotencyNamespace: "story-partial-recovery", storyMaxProducts: 3 });
+
+    const secondaryKey = "story-partial-recovery:product-2:offer-2";
+    const secondary = await runService.findByIdempotencyKey(secondaryKey);
+    assert.ok(secondary);
+    const originalClaim = runService.claimProcessing.bind(runService);
+    runService.claimProcessing = async (id, now) => {
+      if (id === secondary.id) return { run: await runService.findById(id), acquired: false };
+      return originalClaim(id, now);
+    };
+
+    const recovered = await service.runOnce({ candidates, idempotencyNamespace: "story-partial-recovery", storyMaxProducts: 3 });
+    assert.equal(recovered.recoveredRunCount, 1, "only the primary run was durably completed by this recovery");
+    const primary = await runService.findByIdempotencyKey("story-partial-recovery:product-1:offer-1");
+    const secondaryAfter = await runService.findById(secondary.id);
+    assert.equal(primary?.status, "completed");
+    assert.equal(primary?.campaignId, orchestrationResult.campaign.id);
+    assert.equal(secondaryAfter.status, "accepted", "a secondary member not claimed by this worker must not be counted as recovered");
+  });
+
   it("reserves every Story member when another worker owns the primary recovery claim", async () => {
     const product1 = { ...product, category: "Beauty" };
     const product2 = { ...product, id: "product-2", externalProductId: "external-2", name: "Second Beauty Product", category: "beauty" };
