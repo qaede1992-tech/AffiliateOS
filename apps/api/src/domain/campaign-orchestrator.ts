@@ -310,10 +310,12 @@ export class CampaignOrchestrator {
             item.offer = liveStoryOffer;
           }
         }
-        if (!completedRunRecovery) {
-          for (const item of content) {
-            await this.contentStory.replaceProducts(item.id, storyItems.map((story, index) => ({ productId: story.product.id, affiliateOfferId: story.offer.id, position: index, role: index === 0 ? "primary" : story.role })));
-          }
+        // Reconcile Story membership even when the primary autonomous run is
+        // already completed. A previous attempt may have committed the campaign
+        // and content but crashed before the atomic membership replacement.
+        // replaceProducts is idempotent for the deterministic ordered manifest.
+        for (const item of content) {
+          await this.contentStory.replaceProducts(item.id, storyItems.map((story, index) => ({ productId: story.product.id, affiliateOfferId: story.offer.id, position: index, role: index === 0 ? "primary" : story.role })));
         }
       }
       if (run && ownsRunAttempt) await this.autonomousRuns!.transition(run.id, "completed", { campaignId: campaign.id });
