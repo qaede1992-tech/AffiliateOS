@@ -179,7 +179,12 @@ export class AutonomousExecutionService {
               }) } : {})
             });
             for (const item of resolvedMembers) {
-              await this.autonomousRuns.transition(item.run.id, "completed", { campaignId: result.campaign.id });
+              if (item.run.status !== "completed") {
+                const claim = await this.autonomousRuns.claimProcessing(item.run.id);
+                if (claim.acquired) {
+                  await this.autonomousRuns.transition(item.run.id, "completed", { campaignId: result.campaign.id });
+                }
+              }
               recoveredKeys.add(item.run.idempotencyKey);
               recoveredOpportunityKeys.add(`${item.candidate.product.id}:${item.offer.id}`);
               recoveredRunCount += 1;
@@ -384,7 +389,10 @@ export class AutonomousExecutionService {
           for (const member of storyManifest.members) {
             if (member.idempotencyKey === storyManifest.primaryIdempotencyKey) continue;
             const memberRun = await this.autonomousRuns.findByIdempotencyKey(member.idempotencyKey);
-            if (memberRun) await this.autonomousRuns.transition(memberRun.id, "completed", { campaignId: result.campaign.id });
+            if (memberRun && memberRun.status !== "completed") {
+              const claim = await this.autonomousRuns.claimProcessing(memberRun.id);
+              if (claim.acquired) await this.autonomousRuns.transition(memberRun.id, "completed", { campaignId: result.campaign.id });
+            }
           }
         }
         for (const item of group) {
