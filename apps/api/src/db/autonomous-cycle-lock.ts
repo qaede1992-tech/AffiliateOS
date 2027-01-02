@@ -27,7 +27,9 @@ export class PostgresAutonomousCycleLock implements AutonomousCycleLock {
       this.clients.set(key, client);
       return true;
     } catch (error) {
-      client.release();
+      // A client whose query failed may be in a broken protocol/connection state.
+      // Pass the error to pg so the pool destroys it instead of reusing it.
+      client.release(error instanceof Error ? error : new Error(String(error)));
       throw error;
     }
   }
@@ -38,8 +40,12 @@ export class PostgresAutonomousCycleLock implements AutonomousCycleLock {
     this.clients.delete(key);
     try {
       await client.query("SELECT pg_advisory_unlock(hashtext($1))", [key]);
-    } finally {
-      client.release();
+    } catch (error) {
+      // Unlock failure means the session cannot be trusted. Destroy it so a
+      // broken client is never returned to the pool with uncertain lock state.
+      client.release(error instanceof Error ? error : new Error(String(error)));
+      throw error;
     }
+    client.release();
   }
 }
