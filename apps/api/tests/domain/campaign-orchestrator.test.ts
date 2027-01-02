@@ -750,7 +750,7 @@ describe("campaign orchestrator", () => {
     assert.deepEqual(stories[0]?.products.map((item) => item.affiliateOfferId), [offer.id, secondOffer.id]);
   });
 
-  it("recovers a multi-product story without duplicating secondary tracking or content", async () => {
+  it("reconciles multi-product story membership during completed-run recovery without duplicating content or tracking", async () => {
     const secondProduct: Product = { ...product, id: "product-2", externalProductId: "external-2", name: "Hair Serum" };
     const secondOffer: AffiliateOffer = { ...offer, id: "offer-2", productId: secondProduct.id, externalOfferId: "external-offer-2", affiliateUrl: "https://affiliate.example.test/offer-2" };
     const runs = new InMemoryAutonomousRunRepository();
@@ -804,8 +804,8 @@ describe("campaign orchestrator", () => {
     assert.equal(campaigns.created, 1);
     assert.equal(tracking.created, firstTrackingCount);
     assert.equal(content.created.length, firstContentCount);
-    assert.equal(stories.length, firstStoryCount);
-    assert.equal(stories[0]?.map((item) => item.productId).join(","), [product.id, secondProduct.id].join(","));
+    assert.equal(stories.length, firstStoryCount + 1);
+    assert.equal(stories.at(-1)?.map((item) => item.productId).join(","), [product.id, secondProduct.id].join(","));
   });
 
   it("generates Indonesian campaign copy without exposing internal scoring reasons", () => {
