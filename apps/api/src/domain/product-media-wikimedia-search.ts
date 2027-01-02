@@ -3,6 +3,7 @@ import {
   type ProductMediaCatalogCandidate,
   type ProductMediaSearchIdentity
 } from "./product-media-catalog-search.js";
+import type { ProductMediaProviderCooldownRepository } from "./product-media-provider-cooldown.js";
 
 const WIKIMEDIA_FORBIDDEN_COOLDOWN_MS = 6 * 60 * 60_000;
 const WIKIMEDIA_RATE_LIMIT_COOLDOWN_MS = 15 * 60_000;
@@ -16,22 +17,43 @@ export class WikimediaCommonsCircuitOpenError extends Error {
   }
 }
 
-const assertWikimediaAvailable = (fetchImpl: typeof fetch, now = Date.now()): void => {
-  const blocked = wikimediaProviderBlocks.get(fetchImpl);
-  if (!blocked) return;
-  if (blocked.retryAt <= now) {
-    wikimediaProviderBlocks.delete(fetchImpl);
-    return;
-  }
-  throw new WikimediaCommonsCircuitOpenError(blocked.status, new Date(blocked.retryAt).toISOString());
-};
-
-const recordWikimediaFailure = (fetchImpl: typeof fetch, status: number, now = Date.now()): void => {
-  const cooldownMs = status === 403 ? WIKIMEDIA_FORBIDDEN_COOLDOWN_MS
+const cooldownForWikimediaStatus = (status: number): number =>
+  status === 403 ? WIKIMEDIA_FORBIDDEN_COOLDOWN_MS
     : status === 429 ? WIKIMEDIA_RATE_LIMIT_COOLDOWN_MS
     : status >= 500 && status <= 599 ? WIKIMEDIA_SERVER_ERROR_COOLDOWN_MS
     : 0;
-  if (cooldownMs > 0) wikimediaProviderBlocks.set(fetchImpl, { status, retryAt: now + cooldownMs });
+
+const assertWikimediaAvailable = async (fetchImpl: typeof fetch, providerCooldowns?: ProductMediaProviderCooldownRepository, now = new Date()): Promise<void> => {
+  if (providerCooldowns) {
+    try {
+      const active = await providerCooldowns.findActive("wikimedia_commons", now.toISOString());
+      if (active) {
+        const match = active.reason.match(/http_(403|429|5\d\d)/i);
+        throw new WikimediaCommonsCircuitOpenError(match ? Number(match[1]) : 0, active.pausedUntil);
+      }
+    } catch (error) {
+      if (error instanceof WikimediaCommonsCircuitOpenError) throw error;
+      throw new Error("Wikimedia Commons cooldown state is unavailable; provider request was blocked.");
+    }
+    return;
+  }
+  const blocked = wikimediaProviderBlocks.get(fetchImpl);
+  if (!blocked) return;
+  if (blocked.retryAt <= now.getTime()) { wikimediaProviderBlocks.delete(fetchImpl); return; }
+  throw new WikimediaCommonsCircuitOpenError(blocked.status, new Date(blocked.retryAt).toISOString());
+};
+
+const recordWikimediaFailure = async (fetchImpl: typeof fetch, status: number, providerCooldowns?: ProductMediaProviderCooldownRepository, now = new Date()): Promise<void> => {
+  const cooldownMs = cooldownForWikimediaStatus(status);
+  if (cooldownMs <= 0) return;
+  const pausedUntil = new Date(now.getTime() + cooldownMs);
+  wikimediaProviderBlocks.set(fetchImpl, { status, retryAt: pausedUntil.getTime() });
+  if (!providerCooldowns) return;
+  try {
+    await providerCooldowns.pause({ providerKey: "wikimedia_commons", reason: "http_" + status, pausedUntil: pausedUntil.toISOString(), now: now.toISOString() });
+  } catch {
+    console.error(JSON.stringify({ event: "wikimedia_provider_cooldown_write_failed", provider: "wikimedia_commons", status }));
+  }
 };
 
 /** Test-only hook; production callers should rely on the provider cooldown. */
@@ -41,9 +63,13 @@ export const resetWikimediaProviderCircuitForTests = (fetchImpl: typeof fetch): 
 
 export interface WikimediaCommonsSearchOptions {
   fetchImpl?: typeof fetch;
+  providerCooldowns?: ProductMediaProviderCooldownRepository;
   timeoutMs?: number;
   maxResults?: number;
+  maxRequests?: number;
   userAgent?: string;
+  /** Stop after the first query that yields a reviewable candidate. */
+  stopAfterFirstNonEmpty?: boolean;
 }
 
 interface WikimediaMetadataValue { value?: unknown; }
@@ -111,8 +137,8 @@ const metadataText = (metadata: Record<string, WikimediaMetadataValue> | undefin
     .slice(0, 1000) || null;
 };
 
-const categoryQueries: Array<{ pattern: RegExp; query: string; relevant: RegExp; exclude?: RegExp }> = [
-  { pattern: /\b(?:rak|holder|organizer|organiser|stand|storage|tray)\b.{0,40}\b(lipstick|makeup|cosmetic)\b|\b(lipstick|makeup|cosmetic)\b.{0,40}\b(?:rak|holder|organizer|organiser|stand|storage|tray)\b/i, query: "lipstick holder", relevant: /\b(lipstick holder|lipstick organizer|lipstick stand|makeup organizer|cosmetic organizer|makeup storage|lipstick storage)\b/i, exclude: /\b(lipstick tube|lipstick product|lipstick bottle|makeup brush)\b/i },
+const categoryQueries: Array<{ pattern: RegExp; query: string; queries?: string[]; relevant: RegExp; exclude?: RegExp }> = [
+  { pattern: /\b(?:rak|holder|organizer|organiser|stand|storage|tray)\b.{0,40}\b(lipstick|makeup|cosmetic)\b|\b(lipstick|makeup|cosmetic)\b.{0,40}\b(?:rak|holder|organizer|organiser|stand|storage|tray)\b/i, query: "lipstick holder rack", queries: ["lipstick holder rack", "lipstick storage organizer"], relevant: /\b(rak lipstick|rak lipstik|lipstick organizer|lipstick rack|lipstick stand|lipstick holder|makeup organizer|cosmetic organizer|makeup storage|lipstick storage)\b/i, exclude: /\b(vintage|antique|compact|powder case|mirror|jewelry|jewellery|collectible|lipstick tube|lipstick product|lipstick bottle|makeup brush)\b/i },
   { pattern: /\b(laundry basket|laundry hamper|keranjang laundry|keranjang pakaian kotor)\b/i, query: "laundry basket", relevant: /\b(laundry basket|laundry hamper|clothes hamper|laundry bin)\b/i },
   { pattern: /\b(colander|strainer|tirisan|saringan sayuran|vegetable strainer)\b/i, query: "colander", relevant: /\b(colander|strainer|draining basket|vegetable strainer|food strainer)\b/i },
   { pattern: /\b(food container|food storage|kontainer|kotak penyimpanan makanan|wadah makanan)\b/i, query: "food container", relevant: /\b(food container|food storage container|plastic food container|kitchen storage container)\b/i, exclude: /\b(rat|mouse|mice|rodent|wildlife|pest|animal|bird|nest|feeding)\b/i },
@@ -137,7 +163,7 @@ const categoryQueries: Array<{ pattern: RegExp; query: string; relevant: RegExp;
   { pattern: /\b(perfume|parfum|fragrance|body mist|cologne)\b/i, query: "perfume bottle", relevant: /\b(perfume|fragrance|cologne|body mist|perfume bottle)\b/i },
   { pattern: /\b(lipstick|lip cream|lip balm|lip tint|makeup|skincare|toner|sunscreen)\b/i, query: "cosmetics and skincare", relevant: /\b(cosmetic|makeup|lipstick|lip balm|lip cream|skincare|sunscreen|skin care product|toner)\b/i },
   { pattern: /\b(bulu mata|eyelash|false eyelashes)\b/i, query: "false eyelashes", relevant: /\b(false eyelashes|eyelashes|eyelash extensions|artificial eyelashes)\b/i },
-  { pattern: /\b(rak susun|rak penyimpanan|storage rack|organizer|troli plastik)\b/i, query: "household storage rack", relevant: /\b(storage rack|shelving|shelf|organizer|storage trolley)\b/i },
+  { pattern: /\b(rak susun|rak penyimpanan|storage rack|organizer|organiser|troli plastik)\b/i, query: "storage rack", queries: ["rolling cart", "plastic storage trolley"], relevant: /\b(storage rack|shelving|shelf|organizer|storage trolley|rolling storage cart|rolling cart|rolling carts|utility cart|plastic trolley|plastic cart|drawer trolley)\b/i },
   { pattern: /\b(keset|floor mat|keset lantai)\b/i, query: "floor mat", relevant: /\b(floor mat|doormat|door mat|bath mat)\b/i },
   { pattern: /\b(pampers|mamypoko|diaper|popok)\b/i, query: "baby diaper", relevant: /\b(baby diaper|diaper|nappy)\b/i },
   { pattern: /\b(marker|spidol|permanent marker)\b/i, query: "permanent marker pen", relevant: /\b(permanent marker|marker pen|felt-tip pen)\b/i },
@@ -154,7 +180,7 @@ const categoryQueries: Array<{ pattern: RegExp; query: string; relevant: RegExp;
   { pattern: /\b(hand soap|hand wash|sabun cuci tangan)\b/i, query: "hand soap", relevant: /\b(hand soap|hand wash|liquid soap|soap dispenser|handwashing)\b/i },
   { pattern: /\b(honey|madu)\b/i, query: "honey", relevant: /\b(honey|honeycomb|honey jar|bee honey)\b/i, exclude: /\b(honey buzzard|buzzard|wildlife|birds?)\b/i },
   { pattern: /\b(hair clip|hair clips|jepit rambut|perhiasan rambut)\b/i, query: "hair clips", relevant: /\b(hair clip|hair clips|hair clasp|barrette|hairpin)\b/i },
-  { pattern: /\b(crisper tray|air fryer|baking tray)\b/i, query: "crisper tray", relevant: /\b(crisper tray|air fryer|oven tray)\b/i, exclude: /\b(potato wedges|food served|ready for serving|serving tray)\b/i }
+  { pattern: /\b(crisper tray|air fryer|baking tray)\b/i, query: "crisper tray", queries: ["crisper tray", "air fryer basket", "oven baking tray"], relevant: /\b(crisper tray|air fryer|oven tray)\b/i, exclude: /\b(potato wedges|food served|ready for serving|serving tray)\b/i }
 ];
 
 /**
@@ -163,7 +189,7 @@ const categoryQueries: Array<{ pattern: RegExp; query: string; relevant: RegExp;
  */
 const WIKIMEDIA_LISTING_NOISE = new Set([
   "original", "official", "latest", "terbaru", "untuk", "dengan", "dan", "the", "with",
-  "for", "from", "anak", "wanita", "pria", "premium", "pcs", "piece", "pieces", "box",
+  "for", "from", "anak", "wanita", "pria", "item", "premium", "pcs", "piece", "pieces", "box",
   "set", "bundle", "bundling", "promo", "sale", "diskon", "gratis", "free", "triplepack",
   "pack", "paket", "ready", "stock", "stok", "murah", "termurah", "best", "seller",
   "inch", "inches", "cm", "mm", "meter", "liter", "ml", "gram", "grams", "kg", "watt"
@@ -172,11 +198,20 @@ const WIKIMEDIA_LISTING_NOISE = new Set([
 const meaningfulWikimediaTitleTokens = (value: string): string[] => {
   const tokens = value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .toLowerCase().match(/[a-z0-9]+/g) ?? [];
-  return [...new Set(tokens.filter((token) =>
+  const meaningful = [...new Set(tokens.filter((token) =>
     !WIKIMEDIA_LISTING_NOISE.has(token) &&
     !/^\d+(?:in\d+)?$/i.test(token) &&
+    !/^\d+pcs$/i.test(token) &&
     !/^\d+(?:kg|g|mg|ml|l|cm|mm|inch|inches|w|v|mah)$/i.test(token)
-  ))].slice(0, 5);
+  ))];
+  // Keep compact model-like codes even when they occur at the end of a long
+  // marketplace title. They improve query precision but do not prove identity.
+  const modelLike = meaningful.filter((token) =>
+    /^[a-z]{1,8}\d{2,}[a-z0-9]*$/i.test(token) ||
+    /^\d{2,}[a-z]{1,8}[a-z0-9]*$/i.test(token)
+  );
+  const descriptive = meaningful.filter((token) => !modelLike.includes(token)).slice(0, 5);
+  return [...new Set([...descriptive, ...modelLike])].slice(0, 8);
 };
 
 /** Build a small number of identity-bearing Commons queries without marketplace listing noise. */
@@ -192,9 +227,21 @@ export const buildWikimediaCommonsQueries = (identity: ProductMediaSearchIdentit
     .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
     .map((part) => part.trim());
   if (explicitIdentifiers.length > 0) {
-    const terms = [...explicitIdentifiers, identity.variant?.trim(), matchedCategory?.query]
-      .filter((part): part is string => typeof part === "string" && part.length > 0);
-    return [terms.join(" ").slice(0, 200)];
+    const modelAndSku = [identity.model, identity.sku]
+      .filter((part): part is string => typeof part === "string" && part.trim().length > 0)
+      .map((part) => part.trim());
+    const identifierQuery = explicitIdentifiers.join(" ");
+    const categoryQuery = [...explicitIdentifiers, identity.variant?.trim(), matchedCategory?.query]
+      .filter((part): part is string => typeof part === "string" && part.length > 0)
+      .join(" ");
+    // Search the strongest model/SKU token first, then progressively add brand
+    // and product-class context. Candidate acceptance still enforces every
+    // supplied identifier, so broader provider retrieval cannot weaken identity checks.
+    return [...new Set([
+      modelAndSku.join(" "),
+      identifierQuery,
+      categoryQuery
+    ].map((query) => query.trim().slice(0, 200)).filter(Boolean))].slice(0, 3);
   }
 
   const titleTerms = meaningfulWikimediaTitleTokens(source);
@@ -206,7 +253,16 @@ export const buildWikimediaCommonsQueries = (identity: ProductMediaSearchIdentit
     }
     return [titleTerms.slice(0, 3).join(" ") || matchedCategory.query];
   }
-  if (matchedCategory) return [matchedCategory.query];
+  if (matchedCategory) {
+    const isStorageRackCategory = matchedCategory.query === "storage rack";
+    const productSpecificQuery = isStorageRackCategory
+      ? matchedCategory.query
+      : titleTerms.join(" ") || matchedCategory.query;
+    const allCategoryFallbacks = matchedCategory.queries ?? [matchedCategory.query];
+    const distinctCategoryFallbacks = allCategoryFallbacks.filter((fallback) => !productSpecificQuery.includes(fallback));
+    const categoryFallbacks = distinctCategoryFallbacks.length > 0 ? distinctCategoryFallbacks : allCategoryFallbacks;
+    return [...new Set([productSpecificQuery, ...categoryFallbacks])].slice(0, 3);
+  }
   return [titleTerms.join(" ") || source.trim().slice(0, 100)];
 };
 
@@ -227,9 +283,9 @@ const normalizedLicense = (licenseUrl: string | null, licenseName: string | null
 };
 
 /**
- * Returns identity matches plus conservative category-only leads for manual
- * review. Category-only leads never become strong matches or publishable assets;
- * rights remain unverified and no media is downloaded.
+ * Returns only candidates with sufficient title-level identity evidence for
+ * human review. Category-only matches are discarded because category relevance
+ * cannot establish product identity. Rights remain unverified; no media is downloaded.
  */
 export async function searchWikimediaCommonsProductMedia(
   identity: ProductMediaSearchIdentity,
@@ -243,18 +299,31 @@ export async function searchWikimediaCommonsProductMedia(
     throw new Error("maxResults must be an integer between 1 and 20.");
   }
 
+  const maxRequests = options.maxRequests ?? 1;
+  if (!Number.isSafeInteger(maxRequests) || maxRequests < 1 || maxRequests > 6) {
+    throw new Error("maxRequests must be an integer between 1 and 6.");
+  }
+
   const fetchImpl = options.fetchImpl ?? fetch;
-  assertWikimediaAvailable(fetchImpl);
+  const identityText = [identity.brand, identity.name, identity.model, identity.sku, identity.variant]
+    .filter((part): part is string => typeof part === "string" && part.trim().length > 0).join(" ");
+  const categorySource = identity.category?.trim() ?? "";
+  const category = categoryQueries.find(({ pattern }) =>
+    pattern.test(identityText) || (categorySource.length > 0 && pattern.test(categorySource))
+  );
+  await assertWikimediaAvailable(fetchImpl, options.providerCooldowns);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 8_000);
   try {
     const imageCandidates = new Map<string, ProductMediaCatalogCandidate>();
     const videoCandidates = new Map<string, ProductMediaCatalogCandidate>();
+    let requestCount = 0;
     for (const query of queries) {
-      // Commons' default search is image-heavy. Run a second documented search
-      // constrained to videos so a page of image results cannot starve video
-      // discovery for products that need a video asset.
+      // Commons' default search is image-heavy. A bounded second query prevents
+      // image results from starving video discovery for the selected product.
       for (const searchQuery of [query, `${query} filetype:video`]) {
+        if (requestCount >= maxRequests) break;
+        requestCount += 1;
         const endpoint = new URL("https://commons.wikimedia.org/w/api.php");
         for (const [key, value] of Object.entries({
           action: "query",
@@ -270,6 +339,7 @@ export async function searchWikimediaCommonsProductMedia(
           iiextmetadatalanguage: "en"
         })) endpoint.searchParams.set(key, value);
 
+        await assertWikimediaAvailable(fetchImpl, options.providerCooldowns);
         const response = await fetchImpl(endpoint.toString(), {
           method: "GET",
           headers: {
@@ -279,7 +349,7 @@ export async function searchWikimediaCommonsProductMedia(
           signal: controller.signal
         });
         if (!response.ok) {
-          recordWikimediaFailure(fetchImpl, response.status);
+          await recordWikimediaFailure(fetchImpl, response.status, options.providerCooldowns);
           throw new Error(`Wikimedia Commons search failed with HTTP ${response.status}.`);
         }
         const payload = await response.json() as WikimediaSearchResponse;
@@ -313,14 +383,11 @@ export async function searchWikimediaCommonsProductMedia(
         if (!acceptedLicense) continue;
 
         const identityMatch = evaluateProductMediaIdentity(identity, title);
-        const category = categoryQueries.find((item) => item.query === query);
         const descriptiveText = [title, metadataText(info.extmetadata, "Description"), metadataText(info.extmetadata, "ImageDescription")]
           .filter((value): value is string => Boolean(value))
           .join(" ");
         if (category && (!category.relevant.test(descriptiveText) || category.exclude?.test(descriptiveText))) continue;
-        const primaryIdentifier = identity.model?.trim() || identity.sku?.trim();
-        const categoryOnlyMatch = identityMatch.status === "rejected" && !primaryIdentifier && category !== undefined;
-        if (identityMatch.status === "rejected" && !categoryOnlyMatch) continue;
+        if (identityMatch.status === "rejected") continue;
         const creatorHref = metadata?.Artist?.value && typeof metadata.Artist.value === "string"
           ? metadata.Artist.value.match(/href=["']([^"']+)["']/i)?.[1]
           : null;
@@ -340,20 +407,20 @@ export async function searchWikimediaCommonsProductMedia(
           licenseVersion: licenseName?.match(/\d+(?:\.\d+)?/)?.[0] ?? null,
           licenseUrl: acceptedLicense.licenseUrl,
           sourcePublisher: "Wikimedia Commons",
-          identityScore: categoryOnlyMatch ? Math.max(20, Math.min(identityMatch.score, 49)) : identityMatch.score,
-          identityStatus: categoryOnlyMatch ? "review_required" : identityMatch.status,
-          identityReasons: categoryOnlyMatch
-            ? [...identityMatch.reasons, `Kecocokan hanya pada tingkat kategori "${query}"; identitas produk tidak terbukti dan wajib diperiksa manusia.`]
-            : [...identityMatch.reasons, "Kecocokan identitas produk memadai; hasil tetap wajib diperiksa manusia."],
+          identityScore: identityMatch.score,
+          identityStatus: identityMatch.status,
+          identityReasons: [...identityMatch.reasons, "Kandidat tetap wajib diperiksa manusia sebelum import."],
           rightsStatus: "unverified"
         };
         const targetCandidates = mediaKind === "video" ? videoCandidates : imageCandidates;
         targetCandidates.set(landingPageUrl, candidate);
         }
       }
+      // Preserve the existing category-fallback behavior, but always complete
+      // both general and video-specific searches for the current category.
+      if (options.stopAfterFirstNonEmpty && imageCandidates.size + videoCandidates.size > 0) break;
+      if (requestCount >= maxRequests) break;
     }
-    // Return video leads first so image-heavy Commons results cannot hide the
-    // video candidates needed by the downstream media-readiness gate.
     const sortByIdentity = (items: Map<string, ProductMediaCatalogCandidate>) =>
       [...items.values()].sort((left, right) => right.identityScore - left.identityScore);
     return [...sortByIdentity(videoCandidates), ...sortByIdentity(imageCandidates)].slice(0, maxResults);

@@ -22,6 +22,8 @@ export type AutonomousCycleInput = Omit<AutonomousExecutionInput, "candidates"> 
   idempotencyNamespace?: string;
   /** Delay, in milliseconds, used to derive scheduledAt when it is not supplied explicitly. */
   publicationDelayMs?: number;
+  /** Optional allow-list for targeted media refresh or completed-draft recovery. */
+  productIds?: string[];
 };
 
 export type AutonomousCycleResult = {
@@ -51,15 +53,19 @@ const classifyMediaSkipReason = (reason: string): string => {
   return "other";
 };
 
-/** A zero count means no persisted product media currently passes the publication-rights gate. */
+/** A zero count means no persisted product media has a current reviewed product identity. */
+export const requiresPublishableVideoForPlatforms = (platforms?: ContentPlatform[]): boolean =>
+  platforms === undefined || platforms.includes("tiktok");
+
+/** A zero count means no persisted product media has a current reviewed product identity. */
 export const getMediaUnavailableReasonCode = (
   publishableMediaProductCount: number,
   readinessSnapshotAvailable = true
-): "media_unavailable_rights_unverified" | undefined =>
+): "media_unavailable" | undefined =>
   readinessSnapshotAvailable &&
   Number.isSafeInteger(publishableMediaProductCount) &&
   publishableMediaProductCount === 0
-    ? "media_unavailable_rights_unverified"
+    ? "media_unavailable"
     : undefined;
 
 export class AutonomousCycleService {
@@ -90,10 +96,14 @@ export class AutonomousCycleService {
     rejected: AutonomousExecutionResult["rejected"];
     audit: AutonomousExecutionResult["audit"];
   }> {
-    const candidateList = await this.candidates.listCandidates({ resolveAffiliateLinks: false });
+    const allCandidates = await this.candidates.listCandidates({ resolveAffiliateLinks: false });
+    const requestedProductIds = input.productIds ? new Set(input.productIds) : undefined;
+    const candidateList = requestedProductIds
+      ? allCandidates.filter((candidate) => requestedProductIds.has(candidate.product.id))
+      : allCandidates;
     const productIds = candidateList.map((candidate) => candidate.product.id);
-    // Never trust caller-supplied product IDs as proof of media rights.
-    // Without the persisted media/rights repository, fail closed.
+    // Never trust caller-supplied product IDs as proof of product-media identity.
+    // Without the persisted media/identity repository, fail closed.
     const readiness = this.productMediaDiscovery
       ? await this.productMediaDiscovery.getPublicationReadinessSnapshot(productIds, input.platforms)
       : {
@@ -104,14 +114,15 @@ export class AutonomousCycleService {
         };
     const videoIds = readiness.publishableVideoProductIds;
     const mediaIds = readiness.publishableMediaProductIds;
+    const requirePublishableVideo = requiresPublishableVideoForPlatforms(input.platforms);
     const mediaReadinessScores = readiness.mediaReadinessScores;
-    const finalPolicies = Object.fromEntries(Object.entries(input.policiesByMarketplace ?? {}).map(([key, value]) => [key, { ...value, requirePublishableMedia: true, requirePublishableVideo: true, requireCommissionSignal: true }]));
+    const finalPolicies = Object.fromEntries(Object.entries(input.policiesByMarketplace ?? {}).map(([key, value]) => [key, { ...value, requirePublishableMedia: true, requirePublishableVideo, requireCommissionSignal: true }]));
     const result = await this.execution.previewSelection({
       ...input,
       candidates: candidateList,
       policiesByMarketplace: finalPolicies,
       requirePublishableMedia: true,
-      requirePublishableVideo: true,
+      requirePublishableVideo,
       publishableVideoProductIds: videoIds,
       publishableMediaProductIds: mediaIds,
       mediaReadinessScores,
@@ -137,8 +148,13 @@ export class AutonomousCycleService {
     const startedAt = new Date().toISOString();
 
     try {
-      const candidateList = await this.candidates.listCandidates({ resolveAffiliateLinks: true });
+      const allCandidates = await this.candidates.listCandidates({ resolveAffiliateLinks: true });
+      const requestedProductIds = input.productIds ? new Set(input.productIds) : undefined;
+      const candidateList = requestedProductIds
+        ? allCandidates.filter((candidate) => requestedProductIds.has(candidate.product.id))
+        : allCandidates;
       const publicationEnabled = input.publicationEnabled ?? true;
+      const requirePublishableVideo = requiresPublishableVideoForPlatforms(input.platforms);
       const scheduledAt = publicationEnabled ? (input.scheduledAt ?? this.deriveScheduledAt(input.publicationDelayMs)) : undefined;
 
       // An empty catalog is not autonomous work. Avoid media discovery, execution,
@@ -159,7 +175,7 @@ export class AutonomousCycleService {
           execution: { selected: [], rejected: [], audit: [], outcomes: [], recoveredRunCount: 0 }
         };
       }
-      // Caller-supplied IDs are not evidence of publication rights.
+      // Caller-supplied IDs are not evidence of reviewed product-media identity.
       // If media discovery/storage is unavailable, the final media gates stay empty.
       let videoIds: string[] = [];
       let mediaIds: string[] = [];
@@ -167,7 +183,7 @@ export class AutonomousCycleService {
       if (this.productMediaDiscovery) {
         // Pass 1: discover media for candidates that could still reach the final score
         // after the 10%-weighted media signal is known. The score baseline is 50, so
-        // verified media can lift a preliminary score by at most five points. This
+        // identity-verified media can lift a preliminary score by at most five points. This
         // discovery-only buffer never lowers the final selection threshold.
         const defaultMinimumScore = input.policy?.minimumScore ?? 60;
         const defaultMinimumDataConfidence = input.policy?.minimumDataConfidence ?? 35;
@@ -248,9 +264,9 @@ export class AutonomousCycleService {
           catalogCandidateCount: 0
         };
 
-        // Reuse already-persisted, rights-verified media instead of fetching product
+        // Reuse already-persisted media with current product identity instead of fetching product
         // pages or querying external media catalogs again on every autonomous cycle.
-        // If the persisted rights index cannot be read, do not launch external discovery:
+        // If the persisted media identity index cannot be read, do not launch external discovery:
         // the final publication gate is fail-closed and this avoids an egress-heavy retry storm.
         let existingPublishableMediaIds = new Set<string>();
         let existingMediaIndexAvailable = true;
@@ -344,28 +360,62 @@ export class AutonomousCycleService {
             publishableMediaProductCount: 0,
             publishableVideoProductCount: 0
           }));
-          this.lastSkipReason = "no_publishable_candidates";
+          // Missing media or unreviewed product identity can block marketplace-media publication,
+          // but should not block safe text-only drafts.
+          // Draft-only mode never attaches marketplace media and never schedules distribution.
           console.info(JSON.stringify({
-            event: "autonomous_cycle_skipped",
-            reason: "no_publishable_candidates",
+            event: "autonomous_cycle_draft_only",
             reasonCode: getMediaUnavailableReasonCode(mediaIds.length, readinessSnapshotAvailable),
-            catalogCandidateCount: candidateList.length
+            catalogCandidateCount: candidateList.length,
+            preliminarySelectedCount: preliminary.selected.length
           }));
-          return {
-            startedAt,
-            completedAt: new Date().toISOString(),
-            candidateCount: candidateList.length,
-            execution: { selected: [], rejected: [], audit: [], outcomes: [], recoveredRunCount: 0 }
-          };
+          // Keep the same preliminary score/confidence floor used to admit products to
+          // media discovery. Reapplying the stricter final floor here would discard
+          // candidates whose only missing signal is publication-ready media.
+          const draftPolicies = Object.fromEntries(Object.entries(input.policiesByMarketplace ?? {}).map(([key, value]) => [
+            key,
+            {
+              ...value,
+              minimumScore: Math.max(0, (value.minimumScore ?? defaultMinimumScore) - MEDIA_READINESS_MAX_SCORE_LIFT),
+              minimumDataConfidence: Math.max(0, (value.minimumDataConfidence ?? defaultMinimumDataConfidence) - MEDIA_READINESS_MAX_CONFIDENCE_LIFT),
+              requirePublishableMedia: false,
+              requirePublishableVideo: false,
+              requireCommissionSignal: true
+            }
+          ]));
+          const execution = await this.execution.runOnce({
+            ...input,
+            scheduledAt: undefined,
+            publicationEnabled: false,
+            draftOnly: true,
+            candidates: candidateList,
+            policy: {
+              ...input.policy,
+              minimumScore: preliminaryMinimumScore,
+              minimumDataConfidence: preliminaryMinimumDataConfidence,
+              requirePublishableMedia: false,
+              requirePublishableVideo: false,
+              requireCommissionSignal: true
+            },
+            policiesByMarketplace: draftPolicies,
+            requirePublishableMedia: false,
+            requirePublishableVideo: false,
+            publishableMediaProductIds: [],
+            publishableVideoProductIds: [],
+            mediaReadinessScores: Object.fromEntries(productIds.map((id) => [id, 0])),
+            requireCommissionSignal: true
+          });
+          const completedAt = new Date().toISOString();
+          return { startedAt, completedAt, candidateCount: candidateList.length, execution };
         }
         for (const id of storedVideoIds) {
           if (!videoIds.includes(id)) {
-            console.info(JSON.stringify({ event: "autonomous_product_video_rights_unverified", productId: id }));
+            console.info(JSON.stringify({ event: "autonomous_product_video_identity_unverified", productId: id }));
           }
         }
 
-        // Pass 2: final affiliate selection. It requires verified, persisted product media,
-        // but does not require a video yet. Only products selected here may incur video rendering.
+        // Pass 2: final affiliate selection. It requires persisted media with current reviewed
+        // product identity, but does not require a video yet. Only selected products may incur video rendering.
         const mediaReadyPolicies = Object.fromEntries(Object.entries(input.policiesByMarketplace ?? {}).map(([key, value]) => [key, { ...value, requirePublishableMedia: true, requirePublishableVideo: false, requireCommissionSignal: true }]));
         const mediaReady = await this.execution.previewSelection({
           ...input,
@@ -381,35 +431,39 @@ export class AutonomousCycleService {
           requireCommissionSignal: true
         });
 
-        // Pass 3: generate promotional videos only for products that passed final affiliate selection.
-        for (const selected of mediaReady.selected) {
-          if (videoIds.includes(selected.product.id)) continue;
-          const candidate = candidateList.find((item) => item.product.id === selected.product.id);
-          if (!candidate) continue;
+        // Pass 3: render promotional video only for cycles that include TikTok.
+        // Instagram feed image posts are publishable without a video; skipping the
+        // renderer also avoids unnecessary media storage and egress for that path.
+        if (requirePublishableVideo) {
+          for (const selected of mediaReady.selected) {
+            if (videoIds.includes(selected.product.id)) continue;
+            const candidate = candidateList.find((item) => item.product.id === selected.product.id);
+            if (!candidate) continue;
+            try {
+              const rendered = await this.productMediaDiscovery.generatePromoVideo(candidate.product);
+              console.info(JSON.stringify({
+                event: "autonomous_product_promo_video",
+                productId: candidate.product.id,
+                generated: rendered.generated,
+                reason: rendered.reason
+              }));
+            } catch (error) {
+              console.warn(JSON.stringify({
+                event: "autonomous_product_promo_video_failed",
+                productId: candidate.product.id,
+                errorType: safeErrorType(error)
+              }));
+            }
+          }
           try {
-            const rendered = await this.productMediaDiscovery.generatePromoVideo(candidate.product);
-            console.info(JSON.stringify({
-              event: "autonomous_product_promo_video",
-              productId: candidate.product.id,
-              generated: rendered.generated,
-              reason: rendered.reason
-            }));
+            videoIds = await this.productMediaDiscovery.listPublishableVideoProductIds(productIds);
           } catch (error) {
+            videoIds = [];
             console.warn(JSON.stringify({
-              event: "autonomous_product_promo_video_failed",
-              productId: candidate.product.id,
+              event: "autonomous_product_video_index_failed",
               errorType: safeErrorType(error)
             }));
           }
-        }
-        try {
-          videoIds = await this.productMediaDiscovery.listPublishableVideoProductIds(productIds);
-        } catch (error) {
-          videoIds = [];
-          console.warn(JSON.stringify({
-            event: "autonomous_product_video_index_failed",
-            errorType: safeErrorType(error)
-          }));
         }
         console.info(JSON.stringify({
           event: "autonomous_media_discovery_summary",
@@ -431,14 +485,14 @@ export class AutonomousCycleService {
           publishableVideoProductCount: videoIds.length
         }));
       }
-      const finalPolicies = Object.fromEntries(Object.entries(input.policiesByMarketplace ?? {}).map(([key, value]) => [key, { ...value, requirePublishableMedia: true, requirePublishableVideo: true, requireCommissionSignal: true }]));
+      const finalPolicies = Object.fromEntries(Object.entries(input.policiesByMarketplace ?? {}).map(([key, value]) => [key, { ...value, requirePublishableMedia: true, requirePublishableVideo, requireCommissionSignal: true }]));
       const executionInput: AutonomousExecutionInput = {
         ...input,
         scheduledAt,
         candidates: candidateList,
         policiesByMarketplace: finalPolicies,
         requirePublishableMedia: true,
-        requirePublishableVideo: true,
+        requirePublishableVideo,
         publishableMediaProductIds: mediaIds,
         publishableVideoProductIds: videoIds,
         mediaReadinessScores,

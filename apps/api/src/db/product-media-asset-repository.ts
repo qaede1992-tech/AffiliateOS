@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
-import type { ProductMediaAsset, ProductMediaAssetRepository, ProductMediaRightsAudit, ProductMediaRightsReviewCommand, ProductMediaIdentityAudit, ProductMediaIdentityReviewCommand } from "../domain/product-media-ingestion.js";
-import { productMediaAssets, productMediaRightsAudits, productMediaIdentityAudits } from "./schema.js";
+import { buildProductMediaIdentitySnapshot, hashProductMediaIdentitySnapshot } from "../domain/product-media-identity-snapshot.js";
+import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { ProductMediaDeletionBlockedError } from "../domain/product-media-ingestion.js";
+import type { ProductMediaAsset, ProductMediaAssetRepository, ProductMediaRightsAudit, ProductMediaRightsReviewCommand, ProductMediaIdentityAudit, ProductMediaIdentityReviewCommand, ProductMediaDeletionRequestCommand } from "../domain/product-media-ingestion.js";
+import { mediaAssets, products, productMediaAssets, productMediaRightsAudits, productMediaIdentityAudits, productMediaDeletionAudits, publicationDispatchReservations } from "./schema.js";
+import { validateProductMediaRightsEvidenceBinding } from "../domain/product-media-rights-evidence-binding.js";
 
 type DatabaseExecutor = any;
 
@@ -10,6 +13,7 @@ const toAsset = (row: typeof productMediaAssets.$inferSelect): ProductMediaAsset
   productId: row.productId,
   kind: row.kind as ProductMediaAsset["kind"],
   bucket: row.bucket,
+  storageBackend: row.storageBackend as ProductMediaAsset["storageBackend"],
   objectKey: row.objectKey,
   mimeType: row.mimeType as ProductMediaAsset["mimeType"],
   byteSize: row.byteSize,
@@ -41,22 +45,40 @@ const toAsset = (row: typeof productMediaAssets.$inferSelect): ProductMediaAsset
   identityReviewedBy: row.identityReviewedBy,
   identityReviewedAt: row.identityReviewedAt,
   identityReviewReason: row.identityReviewReason,
+  productIdentitySnapshot: row.productIdentitySnapshot as ProductMediaAsset["productIdentitySnapshot"],
+  productIdentitySnapshotHash: row.productIdentitySnapshotHash,
+  deletionStatus: row.deletionStatus as ProductMediaAsset["deletionStatus"],
+  deletedAt: row.deletedAt,
+  deletedBy: row.deletedBy,
+  deletionReason: row.deletionReason,
+  storageCleanupCompletedAt: row.storageCleanupCompletedAt,
+  storageCleanupAttempts: row.storageCleanupAttempts,
+  storageCleanupNextAttemptAt: row.storageCleanupNextAttemptAt,
+  storageCleanupLeaseUntil: row.storageCleanupLeaseUntil,
+  storageCleanupLastError: row.storageCleanupLastError,
   createdAt: row.createdAt
 });
 
 export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepository {
   constructor(private readonly db: DatabaseExecutor) {}
 
+  async findById(id: string): Promise<ProductMediaAsset | undefined> {
+    const rows = await this.db.select().from(productMediaAssets)
+      .where(eq(productMediaAssets.id, id)).limit(1);
+    return rows[0] ? toAsset(rows[0]) : undefined;
+  }
+
   async findByProductAndHash(productId: string, sha256: string): Promise<ProductMediaAsset | undefined> {
     const rows = await this.db.select().from(productMediaAssets).where(and(
       eq(productMediaAssets.productId, productId),
-      eq(productMediaAssets.sha256, sha256)
+      eq(productMediaAssets.sha256, sha256),
+      eq(productMediaAssets.deletionStatus, "active")
     )).limit(1);
     return rows[0] ? toAsset(rows[0]) : undefined;
   }
 
   async findBySourceCandidateId(candidateId: string): Promise<ProductMediaAsset | undefined> {
-    const rows = await this.db.select().from(productMediaAssets).where(eq(productMediaAssets.sourceCandidateId, candidateId)).limit(1);
+    const rows = await this.db.select().from(productMediaAssets).where(and(eq(productMediaAssets.sourceCandidateId, candidateId), eq(productMediaAssets.deletionStatus, "active"))).limit(1);
     return rows[0] ? toAsset(rows[0]) : undefined;
   }
 
@@ -68,7 +90,8 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
     const rows = await this.db.select().from(productMediaAssets).where(and(
       eq(productMediaAssets.productId, productId),
       eq(productMediaAssets.sourceUrl, sourceUrl),
-      eq(productMediaAssets.kind, kind)
+      eq(productMediaAssets.kind, kind),
+      eq(productMediaAssets.deletionStatus, "active")
     )).limit(1);
     return rows[0] ? toAsset(rows[0]) : undefined;
   }
@@ -96,6 +119,7 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
       eq(productMediaAssets.productId, productId),
       eq(productMediaAssets.sha256, sha256),
       eq(productMediaAssets.rightsStatus, "unverified"),
+      eq(productMediaAssets.deletionStatus, "active"),
       isNull(productMediaAssets.sourceCandidateId)
     )).returning();
     if (rows[0]) return toAsset(rows[0]);
@@ -103,14 +127,14 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
   }
 
   async listByProduct(productId: string): Promise<ProductMediaAsset[]> {
-    return (await this.db.select().from(productMediaAssets).where(eq(productMediaAssets.productId, productId)))
+    return (await this.db.select().from(productMediaAssets).where(and(eq(productMediaAssets.productId, productId), eq(productMediaAssets.deletionStatus, "active"))))
       .map(toAsset);
   }
 
   async listByProducts(productIds: string[]): Promise<ProductMediaAsset[]> {
     const uniqueProductIds = [...new Set(productIds)];
     if (uniqueProductIds.length === 0) return [];
-    return (await this.db.select().from(productMediaAssets).where(inArray(productMediaAssets.productId, uniqueProductIds)))
+    return (await this.db.select().from(productMediaAssets).where(and(inArray(productMediaAssets.productId, uniqueProductIds), eq(productMediaAssets.deletionStatus, "active"))))
       .map(toAsset);
   }
 
@@ -118,10 +142,15 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
     return this.db.transaction(async (tx: DatabaseExecutor) => {
       const existingRows = await tx.select().from(productMediaAssets).where(and(
         eq(productMediaAssets.id, assetId),
-        eq(productMediaAssets.productId, productId)
+        eq(productMediaAssets.productId, productId),
+        eq(productMediaAssets.deletionStatus, "active")
       )).limit(1).for("update");
       const existing = existingRows[0];
       if (!existing) return undefined;
+
+      if (review.status === "verified") {
+        validateProductMediaRightsEvidenceBinding(toAsset(existing), review);
+      }
 
       const reviewedAt = new Date().toISOString();
       const rightsUpdate = review.status === "verified"
@@ -136,7 +165,8 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
 
       const updatedRows = await tx.update(productMediaAssets).set(rightsUpdate).where(and(
         eq(productMediaAssets.id, assetId),
-        eq(productMediaAssets.productId, productId)
+        eq(productMediaAssets.productId, productId),
+        eq(productMediaAssets.deletionStatus, "active")
       )).returning();
       const updated = updatedRows[0];
       if (!updated) return undefined;
@@ -183,24 +213,88 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
   }
 
   async reviewIdentity(assetId: string, productId: string, review: ProductMediaIdentityReviewCommand): Promise<ProductMediaAsset | undefined> {
+    const actorId = review.actorId.trim();
+    const reason = review.reason.trim();
+    const isAdminReview = review.actorRole === "admin";
+    const isTrustedShopeeSystemReview = review.actorRole === "system" &&
+      actorId === "system:shopee-public-page-identity-match";
+    if (!actorId || actorId.length > 255 || (!isAdminReview && !isTrustedShopeeSystemReview) || reason.length < 20 || reason.length > 1000) {
+      throw new Error("A valid administrator or trusted Shopee identity system actor and a specific review reason are required.");
+    }
     return this.db.transaction(async (tx: DatabaseExecutor) => {
       const existingRows = await tx.select().from(productMediaAssets).where(and(
         eq(productMediaAssets.id, assetId),
-        eq(productMediaAssets.productId, productId)
+        eq(productMediaAssets.productId, productId),
+        eq(productMediaAssets.deletionStatus, "active")
       )).limit(1).for("update");
       const existing = existingRows[0];
       if (!existing) return undefined;
-      if (existing.sourceProvider !== "openai" || !existing.sourceUrl.startsWith("generated:openai-image-edit:")) return undefined;
+      const productRows = await tx.select({
+        name: products.name,
+        externalProductId: products.externalProductId,
+        productUrl: products.productUrl,
+        discoverySignals: products.discoverySignals
+      }).from(products).where(eq(products.id, productId)).limit(1);
+      const product = productRows[0];
+      if (!product) return undefined;
+      if (review.actorRole === "system") {
+        // The internal system actor may only verify identity for media extracted
+        // from this product's exact public Shopee listing and its owned media CDN.
+        // This is an identity decision only; rightsStatus and license evidence stay untouched.
+        let pageUrl: URL | undefined;
+        let sourceUrl: URL | undefined;
+        let currentProductUrl: URL | undefined;
+        try {
+          pageUrl = new URL(existing.sourceLandingPageUrl ?? "");
+          sourceUrl = new URL(existing.sourceUrl);
+          currentProductUrl = new URL(product.productUrl);
+        } catch {
+          throw new Error("Trusted system identity review requires valid Shopee page and media URLs.");
+        }
+        const pageHost = (pageUrl.hostname.toLowerCase().endsWith(".") ? pageUrl.hostname.toLowerCase().slice(0, -1) : pageUrl.hostname.toLowerCase());
+        const mediaHost = (sourceUrl.hostname.toLowerCase().endsWith(".") ? sourceUrl.hostname.toLowerCase().slice(0, -1) : sourceUrl.hostname.toLowerCase());
+        const isShopeePageHost = pageHost === "shopee.co.id" || pageHost.endsWith(".shopee.co.id");
+        const isShopeeMediaHost = mediaHost === "susercontent.com" || mediaHost.endsWith(".susercontent.com") ||
+          mediaHost === "shopeeusercontent.com" || mediaHost.endsWith(".shopeeusercontent.com");
+        const sameListing = pageUrl.protocol === "https:" && currentProductUrl.protocol === "https:" &&
+          pageUrl.origin === currentProductUrl.origin && pageUrl.pathname === currentProductUrl.pathname;
+        if (review.status !== "verified" || existing.sourceProvider !== "shopee-public-page" ||
+            existing.sourcePublisher !== "Shopee" || !isShopeePageHost || !isShopeeMediaHost ||
+            pageUrl.username || pageUrl.password || sourceUrl.protocol !== "https:" ||
+            sourceUrl.username || sourceUrl.password || !sameListing) {
+          throw new Error("Trusted system identity review is restricted to media extracted from the exact matching Shopee product page.");
+        }
+      }
+      const productIdentitySnapshot = review.status === "verified"
+        ? buildProductMediaIdentitySnapshot({
+            productName: product.name,
+            externalProductId: product.externalProductId,
+            discoverySignals: product.discoverySignals
+          })
+        : null;
+      const productIdentitySnapshotHash = productIdentitySnapshot
+        ? hashProductMediaIdentitySnapshot(productIdentitySnapshot)
+        : null;
+      if (review.expectedProductIdentitySnapshotHash &&
+          productIdentitySnapshotHash !== review.expectedProductIdentitySnapshotHash) {
+        throw new Error("Product identity changed after candidate approval; review the candidate again before importing media.");
+      }
+      // Identity is a publication gate for every product-scoped asset, not only AI-edited derivatives.
+      // Catalog-imported assets receive their initial audited decision from the approved candidate;
+      // admins may also review any asset directly through this route.
 
       const reviewedAt = new Date().toISOString();
       const updatedRows = await tx.update(productMediaAssets).set({
         identityStatus: review.status,
-        identityReviewedBy: review.actorId,
+        identityReviewedBy: actorId,
         identityReviewedAt: reviewedAt,
-        identityReviewReason: review.reason
+        identityReviewReason: reason,
+        productIdentitySnapshot,
+        productIdentitySnapshotHash
       }).where(and(
         eq(productMediaAssets.id, assetId),
-        eq(productMediaAssets.productId, productId)
+        eq(productMediaAssets.productId, productId),
+        eq(productMediaAssets.deletionStatus, "active")
       )).returning();
       const updated = updatedRows[0];
       if (!updated) return undefined;
@@ -209,15 +303,52 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
         id: randomUUID(),
         assetId,
         productId,
-        actorId: review.actorId,
+        actorId,
         actorRole: review.actorRole,
         action: review.status === "verified" ? "verify" : "reject",
-        reason: review.reason,
+        reason,
         previousIdentityStatus: existing.identityStatus,
         newIdentityStatus: updated.identityStatus,
+        productIdentitySnapshot,
+        productIdentitySnapshotHash,
         createdAt: reviewedAt
       });
       return toAsset(updated);
+    });
+  }
+
+  async getCurrentProductIdentitySnapshot(productId: string) {
+    const rows = await this.db.select({
+      name: products.name,
+      externalProductId: products.externalProductId,
+      discoverySignals: products.discoverySignals
+    }).from(products).where(eq(products.id, productId)).limit(1);
+    const product = rows[0];
+    if (!product) return undefined;
+    const snapshot = buildProductMediaIdentitySnapshot({
+      productName: product.name,
+      externalProductId: product.externalProductId,
+      discoverySignals: product.discoverySignals
+    });
+    return { snapshot, hash: hashProductMediaIdentitySnapshot(snapshot) };
+  }
+
+  async getCurrentProductIdentitySnapshots(productIds: string[]) {
+    const uniqueIds = [...new Set(productIds)];
+    if (uniqueIds.length === 0) return [];
+    const rows = await this.db.select({
+      id: products.id,
+      name: products.name,
+      externalProductId: products.externalProductId,
+      discoverySignals: products.discoverySignals
+    }).from(products).where(inArray(products.id, uniqueIds));
+    return rows.map((product: { id: string; name: string; externalProductId: string; discoverySignals: Record<string, unknown> | null }) => {
+      const snapshot = buildProductMediaIdentitySnapshot({
+        productName: product.name,
+        externalProductId: product.externalProductId,
+        discoverySignals: product.discoverySignals
+      });
+      return { productId: product.id, snapshot, hash: hashProductMediaIdentitySnapshot(snapshot) };
     });
   }
 
@@ -236,13 +367,178 @@ export class DrizzleProductMediaAssetRepository implements ProductMediaAssetRepo
       reason: row.reason,
       previousIdentityStatus: row.previousIdentityStatus,
       newIdentityStatus: row.newIdentityStatus,
+      productIdentitySnapshot: row.productIdentitySnapshot as ProductMediaIdentityAudit["productIdentitySnapshot"],
+      productIdentitySnapshotHash: row.productIdentitySnapshotHash,
       createdAt: row.createdAt
     }));
+  }
+
+  async requestDeletion(assetId: string, productId: string, command: ProductMediaDeletionRequestCommand): Promise<ProductMediaAsset | undefined> {
+    const actorId = command.actorId.trim();
+    const reason = command.reason.trim();
+    if (!actorId || actorId.length > 255 || !reason || reason.length > 1000 || command.actorRole !== "admin") {
+      throw new Error("A valid administrator and deletion reason are required.");
+    }
+
+    return this.db.transaction(async (tx: DatabaseExecutor) => {
+      const rows = await tx.select().from(productMediaAssets).where(and(
+        eq(productMediaAssets.id, assetId),
+        eq(productMediaAssets.productId, productId)
+      )).limit(1).for("update");
+      const existing = rows[0];
+      if (!existing) return undefined;
+      if ((existing.deletionStatus ?? "active") !== "active") return toAsset(existing);
+
+      const reference = `${existing.bucket}/${existing.objectKey}`;
+      const attached = await tx.select({ id: mediaAssets.id }).from(mediaAssets).where(and(
+        eq(mediaAssets.source, "object-storage"),
+        eq(mediaAssets.reference, reference)
+      )).limit(1);
+      if (attached.length > 0) throw new ProductMediaDeletionBlockedError("ASSET_ATTACHED_TO_CONTENT");
+
+      const activeReservations = await tx.select({ id: publicationDispatchReservations.id })
+        .from(publicationDispatchReservations)
+        .where(and(
+          inArray(publicationDispatchReservations.state, ["reserved", "dispatching", "accepted", "uncertain", "needs_reconciliation"]),
+          sql`(${publicationDispatchReservations.snapshot} #> '{mediaIntegrity,productMediaAssets}') @> ${JSON.stringify([{ id: assetId }])}::jsonb`
+        ))
+        .limit(1);
+      if (activeReservations.length > 0) {
+        throw new ProductMediaDeletionBlockedError("ACTIVE_PUBLICATION_RESERVATION");
+      }
+
+      const deletedAt = new Date().toISOString();
+      const updatedRows = await tx.update(productMediaAssets).set({
+        deletionStatus: "pending_cleanup",
+        deletedAt,
+        deletedBy: actorId,
+        deletionReason: reason,
+        storageCleanupAttempts: 0,
+        storageCleanupNextAttemptAt: deletedAt,
+        storageCleanupLeaseUntil: null,
+        storageCleanupLastError: null,
+        storageCleanupCompletedAt: null
+      }).where(and(
+        eq(productMediaAssets.id, assetId),
+        eq(productMediaAssets.productId, productId),
+        eq(productMediaAssets.deletionStatus, "active")
+      )).returning();
+      const updated = updatedRows[0];
+      if (!updated) return undefined;
+
+      await tx.insert(productMediaDeletionAudits).values({
+        id: randomUUID(),
+        assetId,
+        productId,
+        actorId,
+        actorRole: "admin",
+        reason,
+        storageBackend: updated.storageBackend ?? "supabase",
+        bucket: updated.bucket,
+        objectKey: updated.objectKey,
+        createdAt: deletedAt
+      });
+      return toAsset(updated);
+    });
+  }
+
+  async claimDeletionCleanupBatch(input: { limit: number; now: string; leaseUntil: string }): Promise<ProductMediaAsset[]> {
+    const limit = Math.max(1, Math.min(20, Math.floor(input.limit)));
+    return this.db.transaction(async (tx: DatabaseExecutor) => {
+      const candidates = await tx.select().from(productMediaAssets).where(and(
+        inArray(productMediaAssets.deletionStatus, ["pending_cleanup", "cleanup_failed"]),
+        or(isNull(productMediaAssets.storageCleanupLeaseUntil), lte(productMediaAssets.storageCleanupLeaseUntil, input.now)),
+        or(isNull(productMediaAssets.storageCleanupNextAttemptAt), lte(productMediaAssets.storageCleanupNextAttemptAt, input.now))
+      )).orderBy(asc(productMediaAssets.deletedAt), asc(productMediaAssets.createdAt))
+        .limit(limit).for("update", { skipLocked: true });
+      if (candidates.length === 0) return [];
+      const updated = await tx.update(productMediaAssets).set({
+        storageCleanupLeaseUntil: input.leaseUntil,
+        storageCleanupAttempts: sql`${productMediaAssets.storageCleanupAttempts} + 1`
+      }).where(inArray(productMediaAssets.id, candidates.map((asset: typeof productMediaAssets.$inferSelect) => asset.id))).returning();
+      return updated.map(toAsset);
+    });
+  }
+
+  async completeDeletionCleanup(input: { assetId: string; leaseUntil: string; completedAt: string }): Promise<boolean> {
+    return this.db.transaction(async (tx: DatabaseExecutor) => {
+      const rows = await tx.update(productMediaAssets).set({
+        deletionStatus: "deleted",
+        storageCleanupCompletedAt: input.completedAt,
+        storageCleanupLeaseUntil: null,
+        storageCleanupNextAttemptAt: null,
+        storageCleanupLastError: null
+      }).where(and(
+        eq(productMediaAssets.id, input.assetId),
+        eq(productMediaAssets.storageCleanupLeaseUntil, input.leaseUntil),
+        inArray(productMediaAssets.deletionStatus, ["pending_cleanup", "cleanup_failed"])
+      )).returning();
+      const asset = rows[0];
+      if (!asset) return false;
+      await tx.insert(productMediaDeletionAudits).values({
+        id: randomUUID(),
+        assetId: asset.id,
+        productId: asset.productId,
+        actorId: "affiliateos:media-cleanup-worker",
+        actorRole: "system",
+        reason: "storage_cleanup_completed",
+        storageBackend: asset.storageBackend ?? "supabase",
+        bucket: asset.bucket,
+        objectKey: asset.objectKey,
+        createdAt: input.completedAt
+      });
+      return true;
+    });
+  }
+
+  async failDeletionCleanup(input: { assetId: string; leaseUntil: string; failedAt: string; nextAttemptAt: string; errorType: string }): Promise<boolean> {
+    const errorType = /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(input.errorType) ? input.errorType : "UnknownError";
+    return this.db.transaction(async (tx: DatabaseExecutor) => {
+      const rows = await tx.update(productMediaAssets).set({
+        deletionStatus: "cleanup_failed",
+        storageCleanupLeaseUntil: null,
+        storageCleanupNextAttemptAt: input.nextAttemptAt,
+        storageCleanupLastError: errorType
+      }).where(and(
+        eq(productMediaAssets.id, input.assetId),
+        eq(productMediaAssets.storageCleanupLeaseUntil, input.leaseUntil),
+        inArray(productMediaAssets.deletionStatus, ["pending_cleanup", "cleanup_failed"])
+      )).returning();
+      const asset = rows[0];
+      if (!asset) return false;
+      await tx.insert(productMediaDeletionAudits).values({
+        id: randomUUID(),
+        assetId: asset.id,
+        productId: asset.productId,
+        actorId: "affiliateos:media-cleanup-worker",
+        actorRole: "system",
+        reason: `storage_cleanup_failed:${errorType}`,
+        storageBackend: asset.storageBackend ?? "supabase",
+        bucket: asset.bucket,
+        objectKey: asset.objectKey,
+        createdAt: input.failedAt
+      });
+      return true;
+    });
+  }
+
+  async nextDeletionCleanupAt(): Promise<string | undefined> {
+    const rows = await this.db.select({
+      nextAt: sql<Date | string | null>`min(GREATEST(
+        COALESCE(${productMediaAssets.storageCleanupNextAttemptAt}, now()),
+        COALESCE(${productMediaAssets.storageCleanupLeaseUntil}, now())
+      ))`
+    }).from(productMediaAssets).where(inArray(productMediaAssets.deletionStatus, ["pending_cleanup", "cleanup_failed"]));
+    const value = rows[0]?.nextAt;
+    if (!value) return undefined;
+    const parsed = value instanceof Date ? value : new Date(value);
+    return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : undefined;
   }
 
   async save(asset: ProductMediaAsset): Promise<ProductMediaAsset> {
     const rows = await this.db.insert(productMediaAssets).values({
       ...asset,
+      storageBackend: asset.storageBackend ?? "supabase",
       createdAt: asset.createdAt
     }).onConflictDoNothing().returning();
     if (rows[0]) return toAsset(rows[0]);

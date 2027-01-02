@@ -3,6 +3,7 @@ import test from "node:test";
 import { createApp, configuredCorsOrigin } from "../../src/app.js";
 import { createInMemoryServices } from "../../src/domain/container.js";
 import type { ProductMediaAssetRepository } from "../../src/domain/product-media-ingestion.js";
+import { buildProductMediaIdentitySnapshot, hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
 
 test("configured CORS origin rejects an unset production origin", () => {
   const previous = process.env.API_CORS_ORIGIN;
@@ -1212,19 +1213,38 @@ test("successful Shopee feed and CSV imports trigger one autonomous cycle each",
   await app.close();
 });
 
-test("verified product media rights trigger autonomous evaluation but revocation does not", async () => {
+test("rights metadata changes do not trigger autonomous evaluation", async () => {
   const services = createInMemoryServices();
   let triggerCalls = 0;
   services.autonomousScheduler.trigger = async () => {
     triggerCalls += 1;
     return undefined;
   };
+  const productIdentitySnapshot = buildProductMediaIdentitySnapshot({
+    productName: "Verified product",
+    externalProductId: "external-verified-product",
+    discoverySignals: null
+  });
+  const productIdentitySnapshotHash = hashProductMediaIdentitySnapshot(productIdentitySnapshot);
   services.productMediaAssets = {
     reviewRights: async (assetId: string, productId: string, input: { status: "verified" | "revoked" }) => ({
       id: assetId,
       productId,
       rightsStatus: input.status,
-      ...(input.status === "verified" ? { rightsBasis: "user_owned" } : {})
+      rightsBasis: input.status === "verified" ? "user_owned" : null,
+      rightsEvidenceUrl: input.status === "verified" ? "https://example.com/rights-proof" : null,
+      rightsVerifiedAt: input.status === "verified" ? new Date().toISOString() : null,
+      sourcePublisher: input.status === "verified" ? "Product owner" : null,
+      identityStatus: "verified",
+      identityReviewedBy: "admin-test",
+      identityReviewedAt: new Date().toISOString(),
+      identityReviewReason: "Compared against the current product identity record.",
+      productIdentitySnapshot,
+      productIdentitySnapshotHash
+    }),
+    getCurrentProductIdentitySnapshot: async () => ({
+      snapshot: productIdentitySnapshot,
+      hash: productIdentitySnapshotHash
     })
   } as never;
   const app = createApp(services, {
@@ -1247,7 +1267,7 @@ test("verified product media rights trigger autonomous evaluation but revocation
     }
   });
   assert.equal(verified.statusCode, 200);
-  assert.equal(triggerCalls, 1);
+  assert.equal(triggerCalls, 0);
 
   const revoked = await app.inject({
     method: "PATCH",
@@ -1256,10 +1276,207 @@ test("verified product media rights trigger autonomous evaluation but revocation
     payload: { status: "revoked", reason: "The media permission has been withdrawn." }
   });
   assert.equal(revoked.statusCode, 200);
-  assert.equal(triggerCalls, 1);
+  assert.equal(triggerCalls, 0);
   await app.close();
 });
 
+
+
+test("product media identity review is admin-only, audited, and triggers evaluation only after verification", async () => {
+  const services = createInMemoryServices();
+  const productId = "00000000-0000-4000-8000-000000000201";
+  const assetId = "00000000-0000-4000-8000-000000000202";
+  const asset = {
+    id: assetId,
+    productId,
+    kind: "image",
+    bucket: "affiliate-media",
+    objectKey: `products/${productId}/openverse-image.jpg`,
+    mimeType: "image/jpeg",
+    byteSize: 2048,
+    sha256: "b".repeat(64),
+    sourceUrl: "https://images.openverse.org/example-image.jpg",
+    sourceProvider: "openverse",
+    sourcePublisher: "Openverse contributor",
+    rightsStatus: "unverified",
+    rightsBasis: null,
+    rightsEvidenceUrl: null,
+    rightsVerifiedAt: null,
+    identityStatus: "pending",
+    createdAt: new Date().toISOString()
+  };
+  const audit = {
+    id: "identity-audit-1",
+    assetId,
+    productId,
+    actorId: "admin-reviewer",
+    actorRole: "admin",
+    action: "verify",
+    reason: "Compared with the product listing; visual identity matches.",
+    previousIdentityStatus: "pending",
+    newIdentityStatus: "verified",
+    createdAt: new Date().toISOString()
+  };
+  let capturedReview: { actorId: string; actorRole: string; status: string; reason: string } | undefined;
+  let triggerCalls = 0;
+  services.autonomousScheduler.trigger = async () => {
+    triggerCalls += 1;
+    return undefined;
+  };
+  services.productMediaAssets = {
+    listByProduct: async () => [asset],
+    reviewIdentity: async (_assetId: string, _productId: string, input: { actorId: string; actorRole: "admin"; status: "verified" | "rejected"; reason: string }) => {
+      capturedReview = input;
+      return { ...asset, identityStatus: input.status, identityReviewedBy: input.actorId,
+        identityReviewedAt: new Date().toISOString(), identityReviewReason: input.reason };
+    },
+    listIdentityAudits: async () => [audit]
+  } as never;
+
+  const app = createApp(services, {
+    auth: { enabled: true, token: "identity-review-test-token", operatorId: "admin-reviewer", role: "admin" }
+  });
+  const adminHeaders = { authorization: "Bearer identity-review-test-token" };
+  try {
+    const unauthenticated = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/products/${productId}/media-assets/${assetId}/identity-review`,
+      payload: { status: "verified", reason: "Identity matches the product listing." }
+    });
+    assert.equal(unauthenticated.statusCode, 401);
+
+    const nonAdminApp = createApp(services, {
+      auth: { enabled: true, token: "identity-review-operator-token", operatorId: "operator-reviewer", role: "operator" }
+    });
+    try {
+      const forbidden = await nonAdminApp.inject({
+        method: "GET",
+        url: `/api/v1/products/${productId}/media-assets/${assetId}/identity-audits`,
+        headers: { authorization: "Bearer identity-review-operator-token" }
+      });
+      assert.equal(forbidden.statusCode, 403);
+    } finally {
+      await nonAdminApp.close();
+    }
+
+    const reviewed = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/products/${productId}/media-assets/${assetId}/identity-review`,
+      headers: adminHeaders,
+      payload: { status: "verified", reason: "Compared with the product listing; visual identity matches." }
+    });
+    assert.equal(reviewed.statusCode, 200);
+    assert.equal(reviewed.json().identityStatus, "verified");
+    assert.deepEqual(capturedReview, {
+      actorId: "admin-reviewer",
+      actorRole: "admin",
+      status: "verified",
+      reason: "Compared with the product listing; visual identity matches."
+    });
+    assert.equal(triggerCalls, 0, "identity approval alone must not wake the scheduler while rights remain unverified");
+
+    const history = await app.inject({
+      method: "GET",
+      url: `/api/v1/products/${productId}/media-assets/${assetId}/identity-audits`,
+      headers: adminHeaders
+    });
+    assert.equal(history.statusCode, 200);
+    assert.equal(history.json().data[0].actorId, "admin-reviewer");
+    assert.equal(history.json().data[0].action, "verify");
+  } finally {
+    await app.close();
+  }
+});
+
+test("identity review wakes scheduler only when both gates and current snapshot match", async () => {
+  const services = createInMemoryServices();
+  const productId = "00000000-0000-4000-8000-000000000301";
+  const assetId = "00000000-0000-4000-8000-000000000302";
+  const productIdentitySnapshot = buildProductMediaIdentitySnapshot({
+    productName: "Verified product",
+    externalProductId: "external-verified-product",
+    discoverySignals: null
+  });
+  const productIdentitySnapshotHash = hashProductMediaIdentitySnapshot(productIdentitySnapshot);
+  let currentHash = "stale-snapshot-hash";
+  let triggerCalls = 0;
+  services.autonomousScheduler.trigger = async () => {
+    triggerCalls += 1;
+    return undefined;
+  };
+  services.productMediaAssets = {
+    listByProduct: async () => [{ id: assetId, productId }],
+    reviewIdentity: async (_assetId: string, _productId: string, input: { actorId: string; status: "verified" | "rejected"; reason: string }) => ({
+      id: assetId,
+      productId,
+      rightsStatus: "verified",
+      rightsBasis: "user_owned",
+      rightsEvidenceUrl: "https://example.com/rights-proof",
+      rightsVerifiedAt: new Date().toISOString(),
+      sourcePublisher: "Product owner",
+      identityStatus: input.status,
+      identityReviewedBy: input.actorId,
+      identityReviewedAt: new Date().toISOString(),
+      identityReviewReason: input.reason,
+      productIdentitySnapshot,
+      productIdentitySnapshotHash
+    }),
+    getCurrentProductIdentitySnapshot: async () => ({
+      snapshot: productIdentitySnapshot,
+      hash: currentHash
+    })
+  } as never;
+  const app = createApp(services, {
+    auth: { enabled: true, token: "identity-both-gates-test-token", operatorId: "admin-reviewer", role: "admin" }
+  });
+  try {
+    const request = () => app.inject({
+      method: "PATCH",
+      url: `/api/v1/products/${productId}/media-assets/${assetId}/identity-review`,
+      headers: { authorization: "Bearer identity-both-gates-test-token" },
+      payload: { status: "verified", reason: "Matched against the current product identity and variant record." }
+    });
+    const stale = await request();
+    assert.equal(stale.statusCode, 200);
+    assert.equal(triggerCalls, 0, "a stale current-product snapshot must not wake the scheduler");
+
+    currentHash = productIdentitySnapshotHash;
+    const current = await request();
+    assert.equal(current.statusCode, 200);
+    assert.equal(triggerCalls, 1, "both verified gates with a matching current snapshot may wake the scheduler");
+  } finally {
+    await app.close();
+  }
+});
+
+test("identity verification rejects AI illustrations and template-rendered videos at the API boundary", async () => {
+  for (const sourceProvider of ["openai", "affiliateos-illustrative-renderer"] as const) {
+    const services = createInMemoryServices();
+    const productId = "00000000-0000-4000-8000-000000000411";
+    const assetId = "00000000-0000-4000-8000-000000000412";
+    let reviewCalled = false;
+    services.productMediaAssets = {
+      listByProduct: async () => [{ id: assetId, productId, sourceProvider }],
+      reviewIdentity: async () => { reviewCalled = true; throw new Error("must not review generated decorative media"); }
+    } as never;
+    const app = createApp(services, {
+      auth: { enabled: true, token: "generated-media-identity-test-token", operatorId: "admin-reviewer", role: "admin" }
+    });
+    try {
+      const response = await app.inject({
+        method: "PATCH",
+        url: `/api/v1/products/${productId}/media-assets/${assetId}/identity-review`,
+        headers: { authorization: "Bearer generated-media-identity-test-token" },
+        payload: { status: "verified", reason: "Attempt to verify a generated decorative asset." }
+      });
+      assert.equal(response.statusCode, 422);
+      assert.equal(response.json().error, "PRODUCT_MEDIA_IDENTITY_NOT_VERIFIABLE");
+      assert.equal(reviewCalled, false);
+    } finally {
+      await app.close();
+    }
+  }
+});
 
 test("GET /api/v1/public/shop exposes product media only with current verified rights", async () => {
   const services = createInMemoryServices();
@@ -1324,18 +1541,36 @@ test("GET /api/v1/public/shop exposes product media only with current verified r
     destinationUrl: offer.affiliateUrl, code: `track-${index}`
   }));
   const verifiedAt = new Date(Date.now() - 60_000).toISOString();
+  const identitySnapshotFor = (productId: string) => {
+    const product = products.find((item) => item.id === productId)!;
+    return buildProductMediaIdentitySnapshot({
+      productName: product.name,
+      externalProductId: product.externalProductId,
+      discoverySignals: null
+    });
+  };
   const mediaAsset = (
     id: string, productId: string, kind: "image" | "video", sourceUrl: string, verified: boolean,
     identityStatus: "not_required" | "pending" | "verified" | "rejected" = "not_required"
-  ) => ({
+  ) => {
+    const snapshot = identityStatus === "verified" ? identitySnapshotFor(productId) : null;
+    return {
     id, productId, kind, bucket: "affiliate-media", objectKey: `products/${productId}/${id}.bin`,
     mimeType: kind === "image" ? "image/jpeg" : "video/mp4", byteSize: 1024, sha256: "a".repeat(64),
     sourceUrl, sourcePublisher: verified ? "Product owner" : null,
     rightsStatus: verified ? "verified" : "unverified",
     rightsBasis: verified ? "user_owned" : null,
     rightsEvidenceUrl: verified ? "https://rights.example.com/evidence" : null,
-    rightsVerifiedAt: verified ? verifiedAt : null, identityStatus, createdAt: verifiedAt
-  });
+    rightsVerifiedAt: verified ? verifiedAt : null, identityStatus, createdAt: verifiedAt,
+    ...(identityStatus === "verified" ? {
+      identityReviewedBy: "test-reviewer",
+      identityReviewedAt: verifiedAt,
+      identityReviewReason: "Fixture product identity checked against the linked listing.",
+      productIdentitySnapshot: snapshot,
+      productIdentitySnapshotHash: snapshot ? hashProductMediaIdentitySnapshot(snapshot) : null
+    } : {})
+  };
+  };
   let mediaLookupCalls = 0;
   services.marketplace.listProducts = async () => products;
   services.marketplace.listAffiliateOffers = async () => offers as never;
@@ -1345,7 +1580,7 @@ test("GET /api/v1/public/shop exposes product media only with current verified r
       mediaLookupCalls += 1;
       assert.deepEqual(productIds, products.map((product) => product.id));
       return [
-        mediaAsset("verified-image", products[0]!.id, "image", products[0]!.imageUrl!, true),
+        mediaAsset("verified-image", products[0]!.id, "image", products[0]!.imageUrl!, true, "verified"),
         mediaAsset("verified-video", products[0]!.id, "video", products[0]!.videoUrl!, true, "verified"),
         mediaAsset("unverified-image", products[1]!.id, "image", products[1]!.imageUrl!, false),
         mediaAsset("unverified-video", products[1]!.id, "video", products[1]!.videoUrl!, false),
@@ -1356,7 +1591,11 @@ test("GET /api/v1/public/shop exposes product media only with current verified r
         mediaAsset("pending-identity-image", products[4]!.id, "image", products[4]!.imageUrl!, true, "pending"),
         mediaAsset("rejected-identity-image", products[5]!.id, "image", products[5]!.imageUrl!, true, "rejected")
       ] as never;
-    }
+    },
+    getCurrentProductIdentitySnapshots: async (productIds: string[]) => productIds.map((productId) => {
+      const snapshot = identitySnapshotFor(productId);
+      return { productId, snapshot, hash: hashProductMediaIdentitySnapshot(snapshot) };
+    })
   } as never;
 
   const app = createApp(services);
@@ -1548,6 +1787,7 @@ test("POST /api/v1/products/:productId/media-upload stores product media with un
         authorization: `Bearer ${token}`,
         "content-type": "application/octet-stream",
         "x-media-mime-type": "image/png",
+        "x-media-source-publisher": "Pemilik media yang menyatakan izin",
         "content-length": String(png.byteLength)
       },
       payload: png
@@ -1576,6 +1816,134 @@ test("POST /api/v1/products/:productId/media-upload requires operator authorizat
     });
     assert.equal(response.statusCode, 401);
     assert.equal(response.json().error, "UNAUTHORIZED");
+  } finally {
+    await app.close();
+  }
+});
+
+
+test("new Shopee media candidate imports trigger one autonomous cycle but re-imports do not", async () => {
+  const { createInMemoryServices } = await import("../../src/domain/container.js");
+  const services = createInMemoryServices();
+  let triggerCalls = 0;
+  let alreadyImported = false;
+  services.autonomousScheduler.trigger = async () => {
+    triggerCalls += 1;
+    return undefined;
+  };
+  services.productMediaCandidateImport = {
+    async importApprovedCandidate() {
+      return {
+        alreadyImported,
+        asset: {
+          id: "44444444-4444-4444-8444-444444444444",
+          productId: "33333333-3333-4333-8333-333333333333",
+          rightsStatus: "unverified",
+          identityStatus: "verified"
+        }
+      };
+    }
+  } as never;
+  const productId = "33333333-3333-4333-8333-333333333333";
+  const candidateId = "55555555-5555-4555-8555-555555555555";
+  const token = "shopee-media-import-trigger-token-1234";
+  const app = createApp(services, {
+    auth: { enabled: true, token, operatorId: "admin-import-test", role: "admin" }
+  });
+
+  try {
+    const firstImport = await app.inject({
+      method: "POST",
+      url: `/api/v1/products/${productId}/media-candidates/${candidateId}/import`,
+      headers: { authorization: `Bearer ${token}` }
+    });
+    assert.equal(firstImport.statusCode, 201, firstImport.body);
+    assert.equal(triggerCalls, 1);
+
+    alreadyImported = true;
+    const repeatedImport = await app.inject({
+      method: "POST",
+      url: `/api/v1/products/${productId}/media-candidates/${candidateId}/import`,
+      headers: { authorization: `Bearer ${token}` }
+    });
+    assert.equal(repeatedImport.statusCode, 200, repeatedImport.body);
+    assert.equal(triggerCalls, 1);
+  } finally {
+    await app.close();
+  }
+});
+
+test("Shopee external media candidate intake is visible in the admin pending review queue", async () => {
+  const { createInMemoryServices } = await import("../../src/domain/container.js");
+  const { ExternalProductMediaCandidateService } = await import("../../src/domain/external-product-media-candidate.js");
+  const services = createInMemoryServices();
+  const productId = "33333333-3333-4333-8333-333333333333";
+  const product = {
+    id: productId,
+    status: "active",
+    name: "GSM Crisper Tray Cooper Carbon Steel Ceramic",
+    category: "Kitchen",
+    productUrl: "https://shopee.co.id/product/1087682735/23059146337",
+    discoverySignals: { productIdentity: { brand: "GSM" } }
+  };
+  const persisted = new Map<string, any>();
+  const candidateRepository = {
+    async saveMany(records: any[]) {
+      for (const record of records) {
+        const key = [record.productId, record.provider, record.candidateHash].join(":");
+        const existing = persisted.get(key);
+        persisted.set(key, existing ? { ...existing, ...record, id: existing.id } : record);
+      }
+      return records.map((record) => persisted.get([record.productId, record.provider, record.candidateHash].join(":")));
+    },
+    async listPendingByProduct(id: string) {
+      return [...persisted.values()].filter((candidate) => candidate.productId === id && candidate.reviewStatus === "pending");
+    }
+  };
+  services.externalProductMediaCandidateIntake = new ExternalProductMediaCandidateService(
+    { async findById(id: string) { return id === productId ? product as never : undefined; } },
+    candidateRepository as never
+  );
+  services.productMediaCandidates = candidateRepository as never;
+  const token = "shopee-media-review-admin-token-1234";
+  const app = createApp(services, {
+    auth: { enabled: true, token, operatorId: "admin-review-test", role: "admin" }
+  });
+
+  try {
+    const registration = await app.inject({
+      method: "POST",
+      url: `/api/v1/products/${productId}/media-candidates/external`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        mediaKind: "image",
+        mediaUrl: "https://down-id.img.susercontent.com/file/public-image",
+        landingPageUrl: "https://shopee.co.id/GSM-Crisper-Tray-i.1087682735.29266113579",
+        title: "GSM Crisper Tray Cooper Carbon Steel Ceramic",
+        sourcePublisher: "Shopee",
+        galleryIndex: 0
+      }
+    });
+    assert.equal(registration.statusCode, 201, registration.body);
+    const registered = registration.json();
+    assert.equal(registered.reviewStatus, "pending");
+    assert.equal(registered.identityStatus, "review_required");
+    assert.equal(registered.rightsStatus, "unverified");
+
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/products/${productId}/media-candidates?status=pending`,
+      headers: { authorization: `Bearer ${token}` }
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    const queue = response.json().data;
+    assert.equal(queue.length, 1);
+    assert.equal(queue[0].provider, "external_public_listing");
+    assert.equal(queue[0].landingPageUrl, "https://shopee.co.id/GSM-Crisper-Tray-i.1087682735.29266113579");
+    assert.equal(queue[0].imageUrl, "https://down-id.img.susercontent.com/file/public-image");
+    assert.equal(queue[0].sourceMetadata.galleryIndex, 0);
+    assert.equal(queue[0].rightsStatus, "unverified");
+    assert.equal(queue[0].reviewStatus, "pending");
   } finally {
     await app.close();
   }

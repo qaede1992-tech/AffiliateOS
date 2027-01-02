@@ -126,49 +126,6 @@ test("discovers Commons WebM videos using the original media URL, not its poster
   assert.equal(results[0]?.rightsStatus, "unverified");
 });
 
-test("runs a video-constrained Commons query and prioritizes a matching video over image results", async () => {
-  const requestedUrls: string[] = [];
-  const fetchImpl: typeof fetch = async (input) => {
-    const requestedUrl = String(input);
-    requestedUrls.push(requestedUrl);
-    const isVideoQuery = new URL(requestedUrl).searchParams.get("gsrsearch")?.includes("filetype:video") ?? false;
-    const page = isVideoQuery ? {
-      title: "File:Sony WH-1000XM5 Wireless Headphones demonstration.webm",
-      imageinfo: [{
-        url: "https://upload.wikimedia.org/wikipedia/commons/demo.webm",
-        descriptionurl: "https://commons.wikimedia.org/wiki/File:Sony_WH-1000XM5_demonstration.webm",
-        mime: "video/webm",
-        extmetadata: {
-          LicenseShortName: { value: "CC BY 4.0" },
-          LicenseUrl: { value: "https://creativecommons.org/licenses/by/4.0/" }
-        }
-      }]
-    } : {
-      title: "File:Sony WH-1000XM5 Wireless Headphones.jpg",
-      imageinfo: [{
-        thumburl: "https://upload.wikimedia.org/thumb.jpg",
-        descriptionurl: "https://commons.wikimedia.org/wiki/File:Sony_WH-1000XM5.jpg",
-        mime: "image/jpeg",
-        extmetadata: {
-          LicenseShortName: { value: "CC BY 4.0" },
-          LicenseUrl: { value: "https://creativecommons.org/licenses/by/4.0/" }
-        }
-      }]
-    };
-    return new Response(JSON.stringify({ query: { pages: [page] } }), {
-      status: 200,
-      headers: { "content-type": "application/json" }
-    });
-  };
-
-  const results = await searchWikimediaCommonsProductMedia(identity, { fetchImpl, maxResults: 1 });
-  assert.equal(requestedUrls.length, 2);
-  assert.equal(new URL(requestedUrls[1] ?? "").searchParams.get("gsrsearch"), "sony wh 1000xm5 wireless headphones filetype:video");
-  assert.equal(results.length, 1);
-  assert.equal(results[0]?.mediaKind, "video");
-  assert.equal(results[0]?.videoUrl, "https://upload.wikimedia.org/wikipedia/commons/demo.webm");
-});
-
 test("rejects unsupported Commons video MIME types", async () => {
   const fetchImpl: typeof fetch = async () => new Response(JSON.stringify({
     query: {
@@ -190,25 +147,73 @@ test("rejects unsupported Commons video MIME types", async () => {
 });
 
 
-test("maps Indonesian marketplace listing titles to concise Commons category queries", () => {
-  assert.deepEqual(buildWikimediaCommonsQueries({
+test("puts product-specific Wikimedia queries before category fallbacks", () => {
+  const backpack = buildWikimediaCommonsQueries({
     name: "CELAH LANGIT GUMMY BACKPACK | Tas Ransel Lucu Wanita Tas Sekolah Tas Kuliah"
-  }), ["backpack"]);
-  assert.deepEqual(buildWikimediaCommonsQueries({
+  });
+  assert.ok(backpack[0]?.includes("celah langit gummy backpack"));
+  assert.ok(backpack.includes("backpack"));
+
+  const tumbler = buildWikimediaCommonsQueries({
     name: "MODOFO Tumbler Stainless 710ml Botol Minum Anak Perempuan"
-  }), ["water bottle"]);
-  assert.deepEqual(buildWikimediaCommonsQueries({
+  });
+  assert.ok(tumbler[0]?.includes("modofo tumbler stainless"));
+  assert.ok(tumbler.includes("water bottle"));
+
+  const sugar = buildWikimediaCommonsQueries({
     name: "Aromanis Brown Sugar 1kg - Gula merah tebu molasses"
-  }), ["brown sugar"]);
-  assert.deepEqual(buildWikimediaCommonsQueries({
+  });
+  assert.ok(sugar[0]?.includes("aromanis brown sugar"));
+  assert.ok(sugar.includes("brown sugar"));
+
+  const honey = buildWikimediaCommonsQueries({
     name: "MADU PUTIH MENTAH PREMIUM"
-  }), ["honey"]);
+  });
+  assert.ok(honey[0]?.includes("madu putih mentah"));
+  assert.ok(honey.includes("honey"));
 });
 
 test("maps lipstick holder marketplace titles to a precise organizer query", () => {
   assert.deepEqual(buildWikimediaCommonsQueries({
     name: "Rak Lipstick / Rak Tempat Lipstick / Rak Meja Lipstick / Rak Lipstick Slot Top006"
-  }), ["lipstick holder"]);
+  }), ["rak lipstick tempat meja slot top006", "lipstick holder rack", "lipstick storage organizer"]);
+});
+
+test("maps Indonesian four-wheel storage racks to bounded English Commons queries", () => {
+  assert.deepEqual(buildWikimediaCommonsQueries({
+    name: "Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda"
+  }), [
+    "storage rack",
+    "rolling cart",
+    "plastic storage trolley"
+  ]);
+});
+
+test("accepts a licensed storage-trolley lead for human review while keeping rights unverified", async () => {
+  const fetchImpl: typeof fetch = async () => new Response(JSON.stringify({
+    query: { pages: [{
+      title: "File:Plastic Storage Trolley with Four Shelves.jpg",
+      imageinfo: [{
+        thumburl: "https://upload.wikimedia.org/thumb-storage-trolley.jpg",
+        url: "https://upload.wikimedia.org/storage-trolley.jpg",
+        descriptionurl: "https://commons.wikimedia.org/wiki/File:Plastic_Storage_Trolley_with_Four_Shelves.jpg",
+        mime: "image/jpeg",
+        extmetadata: {
+          LicenseShortName: { value: "CC BY 4.0" },
+          LicenseUrl: { value: "https://creativecommons.org/licenses/by/4.0/" },
+          Artist: { value: "Example creator" }
+        }
+      }]
+    }] }
+  }), { status: 200, headers: { "content-type": "application/json" } });
+  const results = await searchWikimediaCommonsProductMedia({
+    name: "Square rak susun serbaguna rak dapur portable rak troli plastik organizer sayur dengan 4 roda"
+  }, { fetchImpl });
+  assert.equal(results.length, 1);
+  assert.equal(results[0]?.identityStatus, "review_required");
+  assert.equal(results[0]?.identityScore, 55);
+  assert.equal(results[0]?.rightsStatus, "unverified");
+  assert.equal(results[0]?.license, "by");
 });
 
 test("keeps first meaningful product tokens and drops trailing listing codes", () => {
@@ -217,14 +222,14 @@ test("keeps first meaningful product tokens and drops trailing listing codes", (
   }), ["asthin force suplemen"]);
 });
 
-test("accepts a properly licensed lipstick organizer as a low-confidence review candidate", async () => {
+test("accepts a product-specific, properly licensed lipstick organizer as review-required", async () => {
   const fetchImpl: typeof fetch = async () => new Response(JSON.stringify({
     query: { pages: [{
-      title: "File:Plastic lipstick organizer tray.jpg",
+      title: "File:Rak Lipstick Tempat Meja Organizer Tray.jpg",
       imageinfo: [{
         thumburl: "https://upload.wikimedia.org/thumb-lipstick-organizer.jpg",
         url: "https://upload.wikimedia.org/lipstick-organizer.jpg",
-        descriptionurl: "https://commons.wikimedia.org/wiki/File:Plastic_lipstick_organizer_tray.jpg",
+        descriptionurl: "https://commons.wikimedia.org/wiki/File:Rak_Lipstick_Tempat_Meja_Organizer_Tray.jpg",
         mime: "image/jpeg",
         extmetadata: {
           LicenseShortName: { value: "CC0" },
@@ -242,7 +247,7 @@ test("accepts a properly licensed lipstick organizer as a low-confidence review 
   assert.equal(results[0]?.license, "cc0");
 });
 
-test("keeps category-relevant results as low-confidence manual-review candidates", async () => {
+test("rejects category-relevant results that do not establish product identity", async () => {
   let requestedUrl = "";
   const fetchImpl: typeof fetch = async (input) => {
     requestedUrl = String(input);
@@ -268,12 +273,8 @@ test("keeps category-relevant results as low-confidence manual-review candidates
   const results = await searchWikimediaCommonsProductMedia({
     name: "Tas Ransel Lucu Wanita Tas Sekolah Tas Kuliah"
   }, { fetchImpl });
-  assert.match(requestedUrl, /gsrsearch=backpack/);
-  assert.equal(results.length, 1);
-  assert.equal(results[0]?.identityStatus, "review_required");
-  assert.ok((results[0]?.identityScore ?? 100) < 50);
-  assert.equal(results[0]?.rightsStatus, "unverified");
-  assert.ok(results[0]?.identityReasons.some((reason) => reason.includes("tingkat kategori")));
+  assert.equal(new URL(requestedUrl).searchParams.get("gsrsearch"), "tas ransel lucu sekolah kuliah");
+  assert.equal(results.length, 0);
 });
 
 test("hard-rejects category candidates when an explicit model or SKU does not match", async () => {
@@ -502,14 +503,14 @@ test("ignores invalid numeric HTML entities in external attribution metadata", a
 });
 
 
-test("keeps brand/model identity and category context in one Wikimedia query", () => {
+test("broadens structured brand/model identity across bounded Wikimedia queries", () => {
   const queries = buildWikimediaCommonsQueries({
     name: "Tumbler stainless steel 1 liter",
     brand: "ExampleBrand",
     model: "TB-100",
     category: "Water Bottle"
   });
-  assert.deepEqual(queries, ["ExampleBrand TB-100 water bottle"]);
+  assert.deepEqual(queries, ["TB-100", "ExampleBrand TB-100", "ExampleBrand TB-100 water bottle"]);
 });
 
 
@@ -543,7 +544,7 @@ test("maps additional Indonesian marketplace categories to focused Wikimedia que
     ["Scarlite Perfume Unisex", "perfume bottle"],
     ["Hanasui Mattedorable Lipstick", "cosmetics and skincare"],
     ["INVEN Bulu Mata Tanpa Lem", "false eyelashes"],
-    ["Rak Penyimpanan Serbaguna Plastik", "household storage rack"],
+    ["Rak Penyimpanan Serbaguna Plastik", "plastic storage trolley"],
     ["Keset Lantai Motif Karakter", "floor mat"],
     ["MamyPoko Pants Diaper", "baby diaper"],
     ["Joyko Permanent Marker Dual Tip", "permanent marker pen"],
@@ -553,7 +554,9 @@ test("maps additional Indonesian marketplace categories to focused Wikimedia que
     ["GOODBABY Sarung Tangan Plastik Sekali Pakai", "disposable gloves"]
   ];
   for (const [name, expected] of cases) {
-    assert.deepEqual(buildWikimediaCommonsQueries({ name }), [expected], name);
+    const queries = buildWikimediaCommonsQueries({ name });
+    assert.ok(queries.some((query) => query.includes(expected)), name);
+    assert.ok(queries.length <= 3, name);
   }
 });
 
@@ -564,9 +567,33 @@ test("uses the imported CSV category when the listing title is generic", () => {
   }), ["backpack"]);
 });
 
+test("does not return category-only Commons results as product media candidates", async () => {
+  const fetchImpl: typeof fetch = async () => new Response(JSON.stringify({
+    query: { pages: [{
+      title: "File:Oven Tray.jpg",
+      imageinfo: [{
+        thumburl: "https://upload.wikimedia.org/thumb-oven-tray.jpg",
+        url: "https://upload.wikimedia.org/oven-tray.jpg",
+        descriptionurl: "https://commons.wikimedia.org/wiki/File:Oven_Tray.jpg",
+        mime: "image/jpeg",
+        extmetadata: {
+          LicenseShortName: { value: "CC0" },
+          LicenseUrl: { value: "https://creativecommons.org/publicdomain/zero/1.0/" }
+        }
+      }]
+    }] }
+  }), { status: 200, headers: { "content-type": "application/json" } });
+
+  const results = await searchWikimediaCommonsProductMedia({
+    name: "GSM Crisper Tray Cooper Carbon Steel Ceramic"
+  }, { fetchImpl });
+
+  assert.equal(results.length, 0);
+});
+
 test("accepts canonical HTTP Creative Commons license metadata and normalizes it to HTTPS", async () => {
   const fetchImpl: typeof fetch = async () => new Response(JSON.stringify({
-    query: { pages: [{ title: "File:Milk powder.jpg", imageinfo: [{
+    query: { pages: [{ title: "File:Zeelandia Vanilla Milk Powder.jpg", imageinfo: [{
       thumburl: "https://upload.wikimedia.org/wikipedia/commons/thumb/milk-powder.jpg",
       descriptionurl: "https://commons.wikimedia.org/wiki/File:Milk_powder.jpg",
       mime: "image/jpeg",
@@ -682,11 +709,11 @@ test("rejects animal and pest imagery returned by generic food-container searche
         }]
       },
       {
-        title: "File:Food container.jpg",
+        title: "File:Hongzhuo Food Container.jpg",
         imageinfo: [{
           thumburl: "https://upload.wikimedia.org/thumb-container.jpg",
           url: "https://upload.wikimedia.org/container.jpg",
-          descriptionurl: "https://commons.wikimedia.org/wiki/File:Food_container.jpg",
+          descriptionurl: "https://commons.wikimedia.org/wiki/File:Hongzhuo_Food_Container.jpg",
           mime: "image/jpeg",
           extmetadata: {
             LicenseShortName: { value: "CC0" },
@@ -698,11 +725,136 @@ test("rejects animal and pest imagery returned by generic food-container searche
   }), { status: 200, headers: { "content-type": "application/json" } });
 
   const results = await searchWikimediaCommonsProductMedia({
-    name: "Hongzhuo Food Kontainer Kotak Penyimpanan Makanan Buah Sayuran Saringan Serbaguna"
+    name: "Hongzhuo Food Container"
   }, { fetchImpl });
 
   assert.equal(results.length, 1);
-  assert.equal(results[0]?.title, "Food container.jpg");
+  assert.equal(results[0]?.title, "Hongzhuo Food Container.jpg");
   assert.equal(results[0]?.identityStatus, "review_required");
   assert.equal(results[0]?.rightsStatus, "unverified");
+});
+
+test("caps actual Wikimedia HTTP requests after a successful response even when category search has fallbacks", async () => {
+  let calls = 0;
+  let requestedQuery = "";
+  const fetchImpl: typeof fetch = async (input) => {
+    calls += 1;
+    requestedQuery = new URL(String(input)).searchParams.get("gsrsearch") ?? "";
+    return new Response(JSON.stringify({ query: { pages: [] } }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+  const identity = { name: "GSM Crisper Tray Cooper Carbon Steel Ceramic" };
+  assert.ok(buildWikimediaCommonsQueries(identity).length > 1);
+  await searchWikimediaCommonsProductMedia(identity, { fetchImpl, maxRequests: 1 });
+  assert.equal(calls, 1, "successful low-result searches must still respect the outbound request cap");
+  assert.equal(requestedQuery, buildWikimediaCommonsQueries(identity)[0]);
+});
+
+test("uses distinct bounded Wikimedia queries for structured identifiers and category context", () => {
+  const queries = buildWikimediaCommonsQueries({
+    name: "Organizer",
+    brand: "ExampleBrand",
+    model: "Top006",
+    sku: "SKU-42",
+    category: "Rak Lipstick"
+  });
+  assert.deepEqual(queries, ["Top006 SKU-42", "ExampleBrand Top006 SKU-42", "ExampleBrand Top006 SKU-42 lipstick holder rack"]);
+});
+
+
+test("runs a video-constrained Commons query and prioritizes a matching video over image results", async () => {
+  const requestedUrls: string[] = [];
+  const fetchImpl: typeof fetch = async (input) => {
+    const requestedUrl = String(input);
+    requestedUrls.push(requestedUrl);
+    const isVideoQuery = new URL(requestedUrl).searchParams.get("gsrsearch")?.includes("filetype:video") ?? false;
+    const page = isVideoQuery ? {
+      title: "File:Sony WH-1000XM5 Wireless Headphones demonstration.webm",
+      imageinfo: [{
+        url: "https://upload.wikimedia.org/wikipedia/commons/demo.webm",
+        descriptionurl: "https://commons.wikimedia.org/wiki/File:Sony_WH-1000XM5_demonstration.webm",
+        mime: "video/webm",
+        extmetadata: {
+          LicenseShortName: { value: "CC BY 4.0" },
+          LicenseUrl: { value: "https://creativecommons.org/licenses/by/4.0/" }
+        }
+      }]
+    } : {
+      title: "File:Sony WH-1000XM5 Wireless Headphones.jpg",
+      imageinfo: [{
+        thumburl: "https://upload.wikimedia.org/thumb.jpg",
+        descriptionurl: "https://commons.wikimedia.org/wiki/File:Sony_WH-1000XM5.jpg",
+        mime: "image/jpeg",
+        extmetadata: {
+          LicenseShortName: { value: "CC BY 4.0" },
+          LicenseUrl: { value: "https://creativecommons.org/licenses/by/4.0/" }
+        }
+      }]
+    };
+    return new Response(JSON.stringify({ query: { pages: [page] } }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+
+  const results = await searchWikimediaCommonsProductMedia(identity, { fetchImpl, maxResults: 1, maxRequests: 2 });
+  assert.equal(requestedUrls.length, 2);
+  assert.equal(new URL(requestedUrls[1] ?? "").searchParams.get("gsrsearch"), "sony wh wireless headphones 1000xm5 filetype:video");
+  assert.equal(results.length, 1);
+  assert.equal(results[0]?.mediaKind, "video");
+  assert.equal(results[0]?.videoUrl, "https://upload.wikimedia.org/wikipedia/commons/demo.webm");
+});
+test("persists Wikimedia provider cooldown across independent search instances", async () => {
+  let stored: { providerKey: string; pausedUntil: string; reason: string } | undefined;
+  const repository = {
+    async findActive(providerKey: string, now: string) {
+      return stored?.providerKey === providerKey && Date.parse(stored.pausedUntil) > Date.parse(now) ? stored : undefined;
+    },
+    async pause(input: { providerKey: string; pausedUntil: string; reason: string; now: string }) {
+      stored = { providerKey: input.providerKey, pausedUntil: input.pausedUntil, reason: input.reason };
+    }
+  };
+  let firstCalls = 0;
+  const firstFetch: typeof fetch = async () => {
+    firstCalls += 1;
+    return new Response("rate limited", { status: 429 });
+  };
+  await assert.rejects(
+    () => searchWikimediaCommonsProductMedia(identity, { fetchImpl: firstFetch, providerCooldowns: repository }),
+    /HTTP 429/
+  );
+  assert.equal(firstCalls, 1);
+  assert.equal(stored?.providerKey, "wikimedia_commons");
+  assert.equal(stored?.reason, "http_429");
+  assert.ok(Date.parse(stored!.pausedUntil) - Date.now() > 14 * 60_000);
+
+  let secondCalls = 0;
+  const secondFetch: typeof fetch = async () => {
+    secondCalls += 1;
+    return new Response(JSON.stringify({ query: { pages: [] } }), { status: 200 });
+  };
+  await assert.rejects(
+    () => searchWikimediaCommonsProductMedia({ name: "Another product" }, { fetchImpl: secondFetch, providerCooldowns: repository }),
+    /temporarily paused after HTTP 429/
+  );
+  assert.equal(secondCalls, 0, "a second runner must observe the persisted provider cooldown before making a request");
+});
+
+test("fails closed when persistent Wikimedia cooldown state cannot be read", async () => {
+  let calls = 0;
+  const fetchImpl: typeof fetch = async () => {
+    calls += 1;
+    return new Response(JSON.stringify({ query: { pages: [] } }), { status: 200 });
+  };
+  const repository = {
+    async findActive() { throw new Error("database unavailable"); },
+    async pause() { throw new Error("database unavailable"); }
+  };
+  await assert.rejects(
+    () => searchWikimediaCommonsProductMedia(identity, { fetchImpl, providerCooldowns: repository }),
+    /cooldown state is unavailable/
+  );
+  assert.equal(calls, 0, "provider traffic must stop when persistent cooldown state cannot be checked");
 });

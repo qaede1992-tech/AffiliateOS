@@ -3,6 +3,7 @@ import test from "node:test";
 import { writeFile } from "node:fs/promises";
 import type { Product } from "@affiliateos/shared";
 import { ProductPromoVideoRenderer } from "../../src/domain/product-promo-video-renderer.js";
+import { hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
 import type { ProductMediaAsset } from "../../src/domain/product-media-ingestion.js";
 
 const product: Pick<Product, "id" | "name"> = {
@@ -10,6 +11,8 @@ const product: Pick<Product, "id" | "name"> = {
   name: "Produk Contoh AffiliateOS"
 };
 const imageBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l0sAAAAASUVORK5CYII=", "base64");
+const identitySnapshot = { version: 1 as const, productName: product.name, externalProductId: "external-product-1", brand: null, model: null, sku: null, variant: null };
+const identitySnapshotHash = hashProductMediaIdentitySnapshot(identitySnapshot);
 const mp4Bytes = new Uint8Array([
   0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 112, 52, 0, 0,
   0, 0, 0, 9, 109, 100, 97, 116, 1
@@ -35,10 +38,16 @@ const imageAsset: ProductMediaAsset = {
   sourceLicense: "CC BY 4.0",
   sourceLicenseVersion: "4.0",
   sourceLicenseUrl: "https://creativecommons.org/licenses/by/4.0/",
-  rightsStatus: "verified",
-  rightsBasis: "user_owned",
-  rightsEvidenceUrl: "https://publisher.example.test/rights",
-  rightsVerifiedAt: "2026-11-02T00:00:00.000Z",
+  rightsStatus: "revoked",
+  rightsBasis: null,
+  rightsEvidenceUrl: null,
+  rightsVerifiedAt: null,
+  identityStatus: "verified",
+  identityReviewedBy: "test-reviewer",
+  identityReviewedAt: "2026-11-03T00:00:00.000Z",
+  identityReviewReason: "Fixture product identity checked against the linked listing.",
+  productIdentitySnapshot: identitySnapshot,
+  productIdentitySnapshotHash: identitySnapshotHash,
   createdAt: "2026-10-31T00:00:00.000Z"
 };
 
@@ -60,6 +69,7 @@ test("passes the configured timeout while rendering and persisting a generated 9
   };
   const repository = {
     async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
+    async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: identitySnapshotHash }; },
     async findByProductAndHash(id: string, hash: string) {
       return assets.find((asset) => asset.productId === id && asset.sha256 === hash);
     },
@@ -83,6 +93,8 @@ test("passes the configured timeout while rendering and persisting a generated 9
   assert.equal(result.asset?.rightsStatus, "unverified");
   assert.equal(result.asset?.rightsBasis, null);
   assert.equal(result.asset?.rightsEvidenceUrl, null);
+  assert.equal(result.asset?.identityStatus, "pending");
+  assert.equal(result.asset?.productIdentitySnapshotHash, null);
   assert.equal(result.asset?.sourcePublisher, "Product owner");
   assert.equal(result.asset?.sourceProvider, "openverse");
   assert.equal(result.asset?.sourceLandingPageUrl, "https://publisher.example.test/product");
@@ -119,7 +131,7 @@ test("does not render or download when no validated product image exists", async
   });
   const result = await renderer.render(product);
   assert.equal(result.generated, false);
-  assert.match(result.reason ?? "", /No verified private product image with a derivative-permitting rights basis/);
+  assert.match(result.reason ?? "", /No private product image with a current, reviewed product-identity snapshot/);
   assert.equal(downloads, 0);
   assert.equal(renders, 0);
 });
@@ -154,7 +166,7 @@ test("does not create duplicate video when one already exists", async () => {
   const result = await renderer.render(product);
   assert.equal(result.generated, false);
   assert.equal(result.asset?.id, existingVideo.id);
-  assert.match(result.reason ?? "", /publication still requires current rights verification/);
+  assert.match(result.reason ?? "", /product identity and technical readiness are evaluated separately/);
   assert.equal(result.asset?.rightsStatus, "unverified");
   assert.equal(renders, 0);
 });
@@ -177,6 +189,7 @@ test("concurrent identical renders cannot delete the video object saved by the w
   };
   const repository = {
     async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
+    async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: identitySnapshotHash }; },
     async findByProductAndHash() {
       findCount += 1;
       if (findCount === 2) releaseFinds();
@@ -217,6 +230,7 @@ test("rejects an invalid FFmpeg timeout before starting a render", () => {
   };
   const repository = {
     async listByProduct() { return [imageAsset]; },
+    async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: identitySnapshotHash }; },
     async findByProductAndHash() { return undefined; },
     async save(asset: ProductMediaAsset) { return asset; }
   };
@@ -249,6 +263,7 @@ test("removes only a duplicate losing upload when the repository returns the con
   };
   const repository = {
     async listByProduct() { return [imageAsset]; },
+    async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: identitySnapshotHash }; },
     async findByProductAndHash() { return undefined; },
     async save() { return winner; }
   };
@@ -263,8 +278,8 @@ test("removes only a duplicate losing upload when the repository returns the con
 });
 
 
-test("does not create derivatives from unverified source images", async () => {
-  const unverified = { ...imageAsset, rightsStatus: "unverified" as const, rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null };
+test("does not create derivatives from source images without reviewed product identity", async () => {
+  const unverified = { ...imageAsset, rightsStatus: "unverified" as const, rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null, identityStatus: "pending" as const, identityReviewedBy: null, identityReviewedAt: null, identityReviewReason: null };
   let downloads = 0;
   let renders = 0;
   const storage = {
@@ -275,6 +290,7 @@ test("does not create derivatives from unverified source images", async () => {
   };
   const repository = {
     async listByProduct() { return [unverified]; },
+    async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: identitySnapshotHash }; },
     async findByProductAndHash() { return undefined; },
     async save(asset: ProductMediaAsset) { return asset; }
   };
@@ -283,30 +299,32 @@ test("does not create derivatives from unverified source images", async () => {
   });
   const result = await renderer.render(product);
   assert.equal(result.generated, false);
-  assert.match(result.reason ?? "", /No verified private product image with a derivative-permitting rights basis/);
+  assert.match(result.reason ?? "", /No private product image with a current, reviewed product-identity snapshot/);
   assert.equal(downloads, 0);
   assert.equal(renders, 0);
 });
 
-test("does not assume a generic license permits derivative video creation", async () => {
-  const licensed = { ...imageAsset, rightsBasis: "license" as const };
-  let downloads = 0;
+test("renders a derivative when identity is current even if rights metadata is unverified", async () => {
+  const licensed = { ...imageAsset, rightsStatus: "unverified" as const, rightsBasis: "license" as const, rightsEvidenceUrl: null, rightsVerifiedAt: null };
   const storage = {
     bucketName: "affiliate-media",
-    async download() { downloads++; return imageBytes; },
-    async upload() { throw new Error("must not upload"); },
+    async download() { return imageBytes; },
+    async upload(input: { key: string }) { return { bucket: "affiliate-media", key: input.key }; },
     async remove() {}
   };
   const repository = {
     async listByProduct() { return [licensed]; },
+    async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: identitySnapshotHash }; },
     async findByProductAndHash() { return undefined; },
     async save(asset: ProductMediaAsset) { return asset; }
   };
-  const renderer = new ProductPromoVideoRenderer(storage as never, repository, {});
+  const renderer = new ProductPromoVideoRenderer(storage as never, repository, {
+    runProcess: async (_binary, args) => { await writeFile(args[args.length - 1]!, mp4Bytes); }
+  });
   const result = await renderer.render(product);
-  assert.equal(result.generated, false);
-  assert.match(result.reason ?? "", /No verified private product image with a derivative-permitting rights basis/);
-  assert.equal(downloads, 0);
+  assert.equal(result.generated, true);
+  assert.equal(result.asset?.rightsStatus, "unverified");
+  assert.equal(result.asset?.rightsBasis, null);
 });
 
 
@@ -333,6 +351,7 @@ test("ignores an existing video outside the configured private bucket and render
   };
   const repository = {
     async listByProduct(id: string) { return assets.filter((asset) => asset.productId === id); },
+    async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: identitySnapshotHash }; },
     async findByProductAndHash() { return undefined; },
     async save(asset: ProductMediaAsset) { assets.push(asset); return asset; }
   };

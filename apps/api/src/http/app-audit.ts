@@ -16,10 +16,15 @@ export type AuditEvent =
   | "product_media_candidate_imported"
   | "product_media_uploaded"
   | "product_media_identity_reviewed"
+  | "product_media_deletion_requested"
   | "product_ai_image_generated"
   | "illustrative_product_video_preview_rendered"
   | "product_ai_abstract_illustration_generated"
-  | "illustrative_product_video_asset_generated";
+  | "illustrative_product_video_asset_generated"
+  | "shopee_product_media_discovery_completed"
+  | "pre_media_eligibility_refreshed"
+  | "external_product_media_candidate_registered"
+  | "manual_instagram_draft_created";
 
 export function auditSecurityEvent(
   log: FastifyBaseLogger,

@@ -199,4 +199,48 @@ describe("publication affiliate eligibility", () => {
     );
     assert.equal((await contentService.get(draft.id)).status, "draft");
   });
+
+  it("does not publish scheduled affiliate content after its source offer becomes out of stock", async () => {
+    const products = new InMemoryRepository<Product>();
+    const campaigns = new InMemoryRepository<Campaign>();
+    const affiliateOffers = new InMemoryAffiliateOfferRepository();
+    const campaignOffers = new InMemoryCampaignOfferRepository();
+    const trackingLinks = new InMemoryTrackingLinkRepository();
+    const clicks = new InMemoryClickRepository();
+    const contents = new InMemoryRepository<Content>();
+
+    await products.save(product);
+    await campaigns.save(campaign);
+    await affiliateOffers.save(offer);
+    await campaignOffers.save({ campaignId: campaign.id, affiliateOfferId: offer.id, createdAt: timestamps.createdAt });
+
+    const trackingService = new TrackingService(trackingLinks, clicks, campaigns, affiliateOffers, campaignOffers);
+    await trackingService.create({
+      affiliateOfferId: offer.id,
+      campaignId: campaign.id,
+      destinationUrl: offer.affiliateUrl!
+    });
+    const contentService = new ContentService(contents, campaigns, products, campaignOffers, trackingLinks);
+    const draft = await contentService.create({
+      productId: product.id,
+      campaignId: campaign.id,
+      platform: "instagram",
+      contentType: "affiliate-promotion",
+      status: "draft"
+    });
+
+    await affiliateOffers.save({
+      ...offer,
+      availability: "out_of_stock",
+      updatedAt: "2026-10-04T00:30:00.000Z"
+    });
+
+    const eligibility = new RepositoryAffiliatePublicationEligibilityValidator(products, affiliateOffers, campaignOffers, trackingLinks);
+    await assert.rejects(
+      () => eligibility.validate(draft),
+      (error: unknown) => Boolean(error && typeof error === "object" && "code" in error && (error as { code?: unknown }).code === "AFFILIATE_OFFER_NOT_AVAILABLE")
+    );
+    assert.equal((await contentService.get(draft.id)).status, "draft");
+  });
+
 });

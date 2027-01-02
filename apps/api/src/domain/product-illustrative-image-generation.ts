@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Product } from "@affiliateos/shared";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "./product-media-ingestion.js";
-import type { SupabaseStorageClient } from "./supabase-storage.js";
+import type { ProductMediaStorageClient } from "./supabase-storage.js";
 import { extractProductMediaTechnicalMetadata } from "./product-media-technical-metadata.js";
 import { isStructurallyValidMedia } from "./media-file-validation.js";
 
@@ -29,7 +29,9 @@ export class ProductIllustrativeImageGenerationError extends Error {
       | "AI_PROVIDER_UNAVAILABLE"
       | "AI_PROVIDER_REJECTED"
       | "AI_PROVIDER_INVALID_RESPONSE"
-      | "GENERATED_IMAGE_INVALID"
+      | "GENERATED_IMAGE_INVALID",
+    readonly providerStatus?: number,
+    readonly providerCode?: string
   ) {
     super(message);
     this.name = "ProductIllustrativeImageGenerationError";
@@ -104,7 +106,7 @@ export class ProductIllustrativeImageGenerationService {
   constructor(
     private readonly products: { findById(id: string): Promise<Product | undefined> },
     private readonly assets: ProductMediaAssetRepository,
-    private readonly storage: SupabaseStorageClient,
+    private readonly storage: ProductMediaStorageClient,
     options: ProductIllustrativeImageGenerationOptions
   ) {
     this.apiKey = options.apiKey.trim();
@@ -166,8 +168,25 @@ export class ProductIllustrativeImageGenerationService {
       throw new ProductIllustrativeImageGenerationError("The AI image provider could not be reached.", "AI_PROVIDER_UNAVAILABLE");
     }
     if (!response.ok) {
-      await response.body?.cancel();
-      throw new ProductIllustrativeImageGenerationError(`The AI image provider rejected the request (HTTP ${response.status}).`, "AI_PROVIDER_REJECTED");
+      let providerCode: string | undefined;
+      try {
+        const rawError = await readBounded(response, 16 * 1024);
+        const providerPayload = JSON.parse(new TextDecoder().decode(rawError)) as {
+          error?: { code?: unknown; type?: unknown };
+        };
+        const rawCode = providerPayload.error?.code ?? providerPayload.error?.type;
+        if (typeof rawCode === "string" && /^[A-Za-z0-9_.-]{1,80}$/.test(rawCode)) {
+          providerCode = rawCode;
+        }
+      } catch {
+        // Provider error bodies are optional and may not be valid JSON.
+      }
+      throw new ProductIllustrativeImageGenerationError(
+        `The AI image provider rejected the request (HTTP ${response.status}).`,
+        "AI_PROVIDER_REJECTED",
+        response.status,
+        providerCode
+      );
     }
 
     let payload: { data?: Array<{ b64_json?: string }> };
@@ -198,7 +217,7 @@ export class ProductIllustrativeImageGenerationService {
     const stored = await this.storage.upload({ key: objectKey, bytes, contentType: "image/png", upsert: false });
     const metadata = extractProductMediaTechnicalMetadata("image/png", bytes);
     const asset: ProductMediaAsset = {
-      id, productId, kind: "image", bucket: stored.bucket, objectKey: stored.key,
+      id, productId, kind: "image", bucket: stored.bucket, storageBackend: stored.backend ?? "supabase", objectKey: stored.key,
       mimeType: "image/png", byteSize: bytes.byteLength, ...metadata, sha256,
       sourceUrl, sourcePublisher: "OpenAI", sourceProvider: "openai",
       sourceCandidateId: null, sourceLandingPageUrl: null,
@@ -207,7 +226,7 @@ export class ProductIllustrativeImageGenerationService {
       sourceLicense: null, sourceLicenseVersion: null, sourceLicenseUrl: null,
       rightsStatus: "unverified", rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null,
       identityStatus: "not_required", identityReviewedBy: null, identityReviewedAt: null,
-      identityReviewReason: "Abstract artwork intentionally does not depict the physical product.",
+      identityReviewReason: null,
       createdAt: new Date().toISOString()
     };
     try {

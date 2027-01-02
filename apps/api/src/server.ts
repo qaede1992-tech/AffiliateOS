@@ -27,9 +27,15 @@ import { createOfficialSocialPublishers, createOfficialTikTokContentPostingClien
 import { JsonSocialCredentialResolver } from "./domain/social-credentials.js";
 import { EncryptedFileSocialCredentialStore } from "./domain/encrypted-file-social-credentials.js";
 import { createSupabaseStorageClientFromEnv } from "./domain/supabase-storage.js";
+import { LocalProductMediaStorage } from "./domain/local-product-media-storage.js";
+import { ProductMediaDeletionCleanupWorker } from "./domain/product-media-deletion-cleanup-worker.js";
+import { authorizeProductMediaDelivery } from "./domain/product-media-delivery-authorization.js";
+import { createProductMediaDeliveryToken } from "./domain/product-media-delivery-token.js";
+import { createProductMediaPreviewToken } from "./domain/product-media-preview-token.js";
+import { authorizeProductMediaPreview } from "./domain/product-media-preview-authorization.js";
 import { ProductImageGenerationService } from "./domain/product-image-generation.js";
 import { ProductIllustrativeImageGenerationService } from "./domain/product-illustrative-image-generation.js";
-import { assertContentUnchangedSincePublicationOperation, assertProductMediaRightsForPublication, assertPublicationMediaIntegritySnapshot, createPublicationMediaIntegritySnapshot } from "./domain/product-media-publication-rights.js";
+import { assertContentUnchangedSincePublicationOperation, assertProductMediaProvenanceForPublication, assertPublicationMediaIntegritySnapshot, createPublicationMediaIntegritySnapshot } from "./domain/product-media-publication-rights.js";
 const safeErrorType = (error: unknown): string =>
   error instanceof Error && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(error.name)
     ? error.name
@@ -52,7 +58,8 @@ if (environment.INSTAGRAM_CLIENT_ID && environment.INSTAGRAM_CLIENT_SECRET) soci
 const fileSocialCredentialStore = environment.SOCIAL_CREDENTIAL_STORE_KEY
   ? EncryptedFileSocialCredentialStore.fromSecret(
       environment.SOCIAL_CREDENTIAL_STORE_PATH,
-      environment.SOCIAL_CREDENTIAL_STORE_KEY
+      environment.SOCIAL_CREDENTIAL_STORE_KEY,
+      { requirePersistentMount: true }
     )
   : undefined;
 const socialCredentialResolver = fileSocialCredentialStore
@@ -65,6 +72,14 @@ const mediaStorage = createSupabaseStorageClientFromEnv({
   SUPABASE_MEDIA_BUCKET: environment.SUPABASE_MEDIA_BUCKET
 });
 const mediaBucket = environment.SUPABASE_MEDIA_BUCKET || "affiliate-media";
+const localProductMediaStorage = environment.PRODUCT_MEDIA_STORAGE_PATH && environment.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY && environment.PRODUCT_MEDIA_PUBLIC_BASE_URL
+  ? new LocalProductMediaStorage({
+      rootDirectory: environment.PRODUCT_MEDIA_STORAGE_PATH,
+      maxImageBytes: 10 * 1024 * 1024,
+      maxVideoBytes: 45 * 1024 * 1024,
+      requirePersistentMount: true
+    })
+  : undefined;
 const services = createServices(
   persistence.repositories,
   persistence.transactionManager,
@@ -87,15 +102,15 @@ const services = createServices(
         if (!key) throw new Error("Instagram media asset has an invalid Storage object key.");
         return mediaStorage.createSignedUrl(key, 1800);
       },
-      assertPublicationRights: async ({ content, operation }) => {
+      assertPublicationIntegrity: async ({ content, operation }) => {
         assertContentUnchangedSincePublicationOperation(content, operation);
         const mediaAssetIds = content.mediaAssetIds ?? [];
         if (mediaAssetIds.length === 0) {
-          throw new Error("Instagram publication cannot revalidate rights without configured media assets.");
+          throw new Error("Instagram publication cannot revalidate media provenance without configured media assets.");
         }
         const configuredAssets = await Promise.all(mediaAssetIds.map((id) => persistence.repositories.mediaAssets.findById(id)));
         if (configuredAssets.some((asset) => !asset)) {
-          throw new Error("Instagram publication cannot revalidate rights because a configured media asset is missing.");
+          throw new Error("Instagram publication cannot revalidate media provenance because a configured media asset is missing.");
         }
         const mediaAssets = configuredAssets as NonNullable<(typeof configuredAssets)[number]>[];
         const linkedProducts = await persistence.repositories.contentProducts.listByContent(content.id);
@@ -104,7 +119,12 @@ const services = createServices(
         if (!reservation || reservation.contentId !== content.id || reservation.state === "failed") throw new Error("Instagram publication reservation is missing or invalid; final publication is blocked.");
         const currentIntegrity = await createPublicationMediaIntegritySnapshot(mediaAssets, linkedProductIds, persistence.repositories.productMediaAssets);
         assertPublicationMediaIntegritySnapshot((reservation.snapshot as {mediaIntegrity?:unknown}).mediaIntegrity, currentIntegrity);
-        await assertProductMediaRightsForPublication(mediaAssets, linkedProductIds, persistence.repositories.productMediaAssets);
+        await assertProductMediaProvenanceForPublication(
+          mediaAssets,
+          linkedProductIds,
+          persistence.repositories.productMediaAssets,
+          { allowShopeePublicPageMediaWithUnverifiedRights: environment.AFFILIATEOS_SHOPEE_SCRAPED_MEDIA_AUTO_PUBLISH }
+        );
       }
     }
   }),
@@ -139,26 +159,108 @@ const services = createServices(
   environment.AUTONOMOUS_PUBLICATION_ENABLED,
   {
     clientId: environment.OPENVERSE_CLIENT_ID,
-    clientSecret: environment.OPENVERSE_CLIENT_SECRET
+    clientSecret: environment.OPENVERSE_CLIENT_SECRET,
+    braveApiKey: environment.BRAVE_SEARCH_API_KEY
   },
-  persistence.preMediaEligibility
+  persistence.preMediaEligibility,
+  localProductMediaStorage,
+  localProductMediaStorage && environment.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY && environment.PRODUCT_MEDIA_PUBLIC_BASE_URL
+    ? async (asset, context) => {
+        const token = createProductMediaDeliveryToken({
+          assetId: asset.id,
+          productId: asset.productId,
+          contentId: context.contentId,
+          reservationId: context.reservationId,
+          sha256: asset.sha256,
+          expiresAt: Math.floor(Date.now() / 1000) + 300
+        }, { signingKey: environment.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY!, maximumLifetimeSeconds: 300 });
+        const base = environment.PRODUCT_MEDIA_PUBLIC_BASE_URL!.replace(/\/+$/, "");
+        return `${base}/api/v1/product-media/delivery/${token}`;
+      }
+    : undefined,
+  environment.AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY,
+  environment.AFFILIATEOS_SHOPEE_SCRAPED_MEDIA_AUTO_PUBLISH,
+  environment.PUBLIC_SHOP_URL
 );
-if (environment.AI_PRODUCT_IMAGE_GENERATION_ENABLED && environment.OPENAI_API_KEY && mediaStorage && persistence.repositories.productMediaAssets) {
+const deletionAssets = persistence.repositories.productMediaAssets;
+let productMediaDeletionCleanupWorker: ProductMediaDeletionCleanupWorker | undefined;
+if (
+  deletionAssets?.claimDeletionCleanupBatch &&
+  deletionAssets.completeDeletionCleanup &&
+  deletionAssets.failDeletionCleanup &&
+  deletionAssets.nextDeletionCleanupAt &&
+  (mediaStorage || localProductMediaStorage)
+) {
+  productMediaDeletionCleanupWorker = new ProductMediaDeletionCleanupWorker({
+    claimDeletionCleanupBatch: (input) => deletionAssets.claimDeletionCleanupBatch!(input),
+    completeDeletionCleanup: (input) => deletionAssets.completeDeletionCleanup!(input),
+    failDeletionCleanup: (input) => deletionAssets.failDeletionCleanup!(input),
+    nextDeletionCleanupAt: () => deletionAssets.nextDeletionCleanupAt!()
+  }, {
+    supabase: mediaStorage ?? undefined,
+    localVolume: localProductMediaStorage ?? undefined
+  }, {
+    onError: (error) => console.error("Product media cleanup worker failed:", safeErrorType(error))
+  });
+  services.productMediaDeletionCleanup = () => productMediaDeletionCleanupWorker?.trigger();
+  // Recover queued cleanup after process restarts; the worker stops scheduling when idle.
+  productMediaDeletionCleanupWorker.trigger();
+}
+
+// Local-volume preview URLs are issued only after the existing adminGuard has
+// authorized the preview request. The public token endpoint serves no-store
+// bytes and rechecks the current asset identity and on-disk SHA-256.
+if (localProductMediaStorage && environment.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY &&
+    environment.PRODUCT_MEDIA_PUBLIC_BASE_URL && persistence.repositories.productMediaAssets) {
+  const existingPreviewUrl = services.productMediaPreviewUrl;
+  services.productMediaPreviewUrl = async (productId, assetId) => {
+    const asset = (await persistence.repositories.productMediaAssets!.listByProduct(productId))
+      .find((candidate) => candidate.id === assetId);
+    if (!asset) return undefined;
+    if (asset.storageBackend !== "local_volume") return existingPreviewUrl?.(productId, assetId);
+    const token = createProductMediaPreviewToken({
+      assetId: asset.id,
+      productId: asset.productId,
+      sha256: asset.sha256,
+      expiresAt: Math.floor(Date.now() / 1000) + 300
+    }, { signingKey: environment.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY!, maximumLifetimeSeconds: 300 });
+    const base = environment.PRODUCT_MEDIA_PUBLIC_BASE_URL!.replace(/\/+$/, "");
+    return `${base}/api/v1/product-media/preview/${token}`;
+  };
+  services.productMediaPreviewDelivery = (token) => authorizeProductMediaPreview({
+    token,
+    tokenConfig: { signingKey: environment.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY!, maximumLifetimeSeconds: 300 },
+    assets: persistence.repositories.productMediaAssets!,
+    readLocal: (key, maxBytes) => localProductMediaStorage.download(key, maxBytes),
+    maximumBytes: 45 * 1024 * 1024
+  });
+}
+const aiProductMediaStorage = localProductMediaStorage ?? mediaStorage;
+if (environment.AI_PRODUCT_IMAGE_GENERATION_ENABLED && environment.OPENAI_API_KEY && aiProductMediaStorage && persistence.repositories.productMediaAssets) {
   services.productImageGeneration = new ProductImageGenerationService(
     persistence.repositories.products,
     persistence.repositories.productMediaAssets,
-    mediaStorage,
+    aiProductMediaStorage,
     { apiKey: environment.OPENAI_API_KEY, model: environment.AI_PRODUCT_IMAGE_MODEL }
   );
-}
-if (environment.AI_PRODUCT_IMAGE_GENERATION_ENABLED && environment.OPENAI_API_KEY && mediaStorage && persistence.repositories.productMediaAssets) {
   services.productIllustrativeImageGeneration = new ProductIllustrativeImageGenerationService(
     persistence.repositories.products,
     persistence.repositories.productMediaAssets,
-    mediaStorage,
+    aiProductMediaStorage,
     { apiKey: environment.OPENAI_API_KEY, model: environment.AI_PRODUCT_IMAGE_MODEL }
   );
 }
+if (localProductMediaStorage && environment.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY && persistence.repositories.productMediaAssets && persistence.repositories.publicationDispatchReservations) {
+  services.productMediaDelivery = (token) => authorizeProductMediaDelivery({
+    token,
+    tokenConfig: { signingKey: environment.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY!, maximumLifetimeSeconds: 300 },
+    assets: persistence.repositories.productMediaAssets!,
+    reservations: persistence.repositories.publicationDispatchReservations!,
+    readLocal: (key, maxBytes) => localProductMediaStorage.download(key, maxBytes),
+    maximumBytes: 45 * 1024 * 1024
+  });
+}
+
 const app = createApp(services, {
   providerEvents: persistence.providerEvents,
   readinessCheck: async () => {
@@ -205,6 +307,7 @@ try {
   await services.publicationScheduler.stop();
   await providerEventScheduler.stop();
   await shopeeIntakeRecoveryScheduler.stop();
+  await productMediaDeletionCleanupWorker?.stop();
   await persistence.close();
   process.exit(1);
 }
@@ -215,6 +318,7 @@ const shutdown = async () => {
   await services.publicationScheduler.stop();
   await providerEventScheduler.stop();
   await shopeeIntakeRecoveryScheduler.stop();
+  await productMediaDeletionCleanupWorker?.stop();
   await app.close();
   await persistence.close();
 };

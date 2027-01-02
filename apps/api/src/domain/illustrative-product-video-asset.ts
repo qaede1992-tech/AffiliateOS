@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "./product-media-ingestion.js";
-import type { SupabaseStorageClient } from "./supabase-storage.js";
+import type { ProductMediaStorageClient } from "./supabase-storage.js";
 import type { IllustrativeProductVideoPreviewService } from "./illustrative-product-video-preview.js";
 
 export interface IllustrativeProductVideoAssetResult {
@@ -11,13 +11,13 @@ export interface IllustrativeProductVideoAssetResult {
 
 /**
  * Persists the text-led illustrative preview as a product-scoped media asset.
- * It is intentionally marked rights-unverified and is never publication-ready
- * until the existing rights review workflow approves it.
+ * Rights metadata remains informational; publication readiness is evaluated
+ * independently from content, product identity where applicable, and technical checks.
  */
 export class IllustrativeProductVideoAssetService {
   constructor(
     private readonly preview: IllustrativeProductVideoPreviewService,
-    private readonly storage: SupabaseStorageClient,
+    private readonly storage: ProductMediaStorageClient,
     private readonly assets: ProductMediaAssetRepository
   ) {}
 
@@ -48,6 +48,7 @@ export class IllustrativeProductVideoAssetService {
       productId,
       kind: "video",
       bucket: stored.bucket,
+      storageBackend: stored.backend ?? "supabase",
       objectKey: stored.key,
       mimeType: "video/mp4",
       byteSize: rendered.metadata.byteSize,
@@ -75,7 +76,7 @@ export class IllustrativeProductVideoAssetService {
       identityStatus: "not_required",
       identityReviewedBy: null,
       identityReviewedAt: null,
-      identityReviewReason: "Text-led abstract illustration; does not depict the physical product.",
+      identityReviewReason: null,
       createdAt: new Date().toISOString()
     };
 

@@ -25,6 +25,7 @@ export interface MediaReadinessOptions {
 const MAX_TIKTOK_VIDEO_BYTES = 4 * 1024 * 1024 * 1024;
 const MAX_TIKTOK_PHOTO_BYTES = 20 * 1024 * 1024;
 const MAX_INSTAGRAM_VIDEO_BYTES = 1024 * 1024 * 1024;
+const MAX_INSTAGRAM_PHOTO_BYTES = 8 * 1024 * 1024;
 const check = (key: string, status: MediaReadinessCheckStatus, detail: string): MediaReadinessCheck => ({ key, status, detail });
 const classify = (checks: MediaReadinessCheck[]): MediaReadinessStatus =>
   checks.some((item) => item.status === "fail") ? "not_ready"
@@ -83,6 +84,15 @@ export function evaluateMediaReadiness(
     checks.push(check("codec", "unknown", "Codec belum diekstrak; container MP4 tidak membuktikan codec H.264/H.265."));
     checks.push(check("frame_rate", "unknown", "Frame rate belum diekstrak; rentang 23–60 fps belum dapat dipastikan."));
     limitations.push("Kesiapan TikTok belum final sampai codec dan frame rate diperiksa.");
+  } else if (platform === "instagram" && asset.kind === "image") {
+    checks.push(check("format", asset.mimeType === "image/jpeg" ? "pass" : "fail", "Instagram feed image publishing requires JPEG."));
+    if (sizeValid) checks.push(check("file_size_limit", asset.byteSize! <= MAX_INSTAGRAM_PHOTO_BYTES ? "pass" : "fail", "Batas ukuran foto Instagram pada preflight ini adalah 8 MB."));
+    if (hasDimensions) {
+      const validDimensions = width! >= 320 && height! >= 320 && width! <= 1440 && height! <= 1440;
+      checks.push(check("photo_dimensions", validDimensions ? "pass" : "fail", "Dimensi foto harus berada pada rentang 320–1440 piksel per sisi."));
+      const ratio = width! / height!;
+      checks.push(check("aspect_ratio", ratio >= 0.8 && ratio <= 1.91 ? "pass" : "fail", "Rasio aspek foto harus berada pada rentang 4:5 hingga 1.91:1."));
+    }
   } else if (platform === "instagram" && asset.kind === "video") {
     checks.push(check("container", asset.mimeType === "video/mp4" || asset.mimeType === "video/quicktime" ? "pass" : "fail", "Reels menerima container MP4 atau MOV."));
     if (sizeValid) checks.push(check("file_size_limit", asset.byteSize! <= MAX_INSTAGRAM_VIDEO_BYTES ? "pass" : "fail", "Batas ukuran video Reels adalah 1 GB."));

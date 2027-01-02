@@ -10,7 +10,8 @@ export type ProductMediaKind = "image" | "video";
 export interface ProductMediaCandidate {
   kind: ProductMediaKind;
   url: string;
-  source: "og" | "twitter" | "json-ld" | "html" | "catalog";
+  title?: string;
+  source: "og" | "twitter" | "json-ld" | "html" | "catalog" | "shopee-json";
   importProvenance?: {
     provider: "shopee-affiliate-csv";
     sourceReference?: string;
@@ -192,5 +193,94 @@ export const extractProductMediaCandidates = (
     }
   }
 
-  return results;
+
+  // Scope Shopee gallery extraction to the product IDs encoded in the page URL.
+  // A seller/recommendation widget's unrelated "images" array must never qualify.
+  const productPath = base.pathname.match(/\/product\/(\d+)\/(\d+)/);
+  if (productPath) {
+    const expectedShopId = productPath[1] ?? "";
+    const expectedItemId = productPath[2] ?? "";
+    const productKey = /"product"\s*:\s*\{/gi;
+    for (const match of html.matchAll(productKey)) {
+      const objectStart = (match.index ?? 0) + match[0].lastIndexOf("{");
+      let depth = 0;
+      let inString = false;
+      let escaped = false;
+      let objectEnd = -1;
+      for (let i = objectStart; i < Math.min(html.length, objectStart + 500_000); i++) {
+        const ch = html[i] ?? "";
+        if (inString) {
+          if (escaped) escaped = false;
+          else if (ch === "\\") escaped = true;
+          else if (ch === '"') inString = false;
+          continue;
+        }
+        if (ch === '"') inString = true;
+        else if (ch === "{") depth++;
+        else if (ch === "}" && --depth === 0) { objectEnd = i; break; }
+      }
+      if (objectEnd < 0) continue;
+      const productObject = html.slice(objectStart, objectEnd + 1);
+      const shopPattern = new RegExp('"shopid"\\s*:\\s*(?:"'+expectedShopId+'"|'+expectedShopId+')(?=\\s*[,}])', "i");
+      const itemPattern = new RegExp('"itemid"\\s*:\\s*(?:"'+expectedItemId+'"|'+expectedItemId+')(?=\\s*[,}])', "i");
+      if (!shopPattern.test(productObject) || !itemPattern.test(productObject)) continue;
+
+      const arrayKey = /"(?:images|image_list|imageList)"\s*:\s*\[/gi;
+      for (const arrayMatch of productObject.matchAll(arrayKey)) {
+        const opening = (arrayMatch.index ?? 0) + arrayMatch[0].lastIndexOf("[");
+        let arrayDepth = 0;
+        let arrayInString = false;
+        let arrayEscaped = false;
+        let closing = -1;
+        for (let i = opening; i < Math.min(productObject.length, opening + 100_000); i++) {
+          const ch = productObject[i] ?? "";
+          if (arrayInString) {
+            if (arrayEscaped) arrayEscaped = false;
+            else if (ch === "\\") arrayEscaped = true;
+            else if (ch === '"') arrayInString = false;
+            continue;
+          }
+          if (ch === '"') arrayInString = true;
+          else if (ch === "[") arrayDepth++;
+          else if (ch === "]" && --arrayDepth === 0) { closing = i; break; }
+        }
+        if (closing < 0) continue;
+        const fragment = productObject.slice(opening + 1, closing);
+        for (const item of fragment.matchAll(/"((?:\\.|[^"\\])*)"/g)) {
+          let raw = "";
+          try { raw = JSON.parse('"'+(item[1] ?? "")+'"') as string; } catch { continue; }
+          if (/^https:\/\//i.test(raw)) {
+            try {
+              const media = new URL(raw);
+              const host = media.hostname.toLowerCase();
+              if (media.protocol === "https:" && (host === "susercontent.com" || host.endsWith(".susercontent.com") ||
+                  host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com"))) {
+                add("image", media.toString(), "shopee-json");
+              }
+            } catch { /* Ignore malformed page data. */ }
+          } else if (/^[A-Za-z0-9_-]{20,100}$/.test(raw)) {
+            add("image", "https://down-id.img.susercontent.com/file/" + encodeURIComponent(raw), "shopee-json");
+          }
+        }
+      }
+    }
+  }
+
+  let pageTitle: string | undefined;
+  for (const match of html.matchAll(metaPattern)) {
+    const attributes = attrs(match[0] ?? "");
+    const property = (attributes.get("property") ?? attributes.get("name") ?? "").toLowerCase();
+    const content = attributes.get("content")?.trim();
+    if (content && ["og:title", "twitter:title"].includes(property)) {
+      pageTitle = content;
+      break;
+    }
+  }
+  if (!pageTitle) {
+    const titleMatch = html.match(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/i);
+    const rawTitle = titleMatch?.[1]?.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    if (rawTitle) pageTitle = decodeEntities(rawTitle);
+  }
+
+  return pageTitle ? results.map((candidate) => ({ ...candidate, title: pageTitle })) : results;
 };

@@ -8,7 +8,7 @@ import type { ScoredOpportunity } from "./opportunity-scoring.js";
 import type { AutonomousRunService } from "./autonomous-run-service.js";
 import type { MediaAssetRepository } from "./media-asset.js";
 import type { ProductMediaAssetRepository } from "./product-media-ingestion.js";
-import { hasCurrentVerifiedRights } from "./product-media-publication-rights.js";
+import { hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
 
 export type CampaignOrchestratorInput = {
   opportunity: ScoredOpportunity;
@@ -20,6 +20,10 @@ export type CampaignOrchestratorInput = {
   platforms?: ContentPlatform[];
   scheduledAt?: string;
   idempotencyKey?: string;
+  /** Draft-only executions may create text drafts but must not attach media or publish. */
+  draftOnly?: boolean;
+  /** Admin-triggered, non-autonomous draft creation; may attach policy-eligible stored media but never schedules. */
+  manualDraft?: boolean;
   isTest?: boolean;
   storyProducts?: Array<{ product: Product; offer: AffiliateOffer; role: "primary" | "recommendation" | "alternative" | "comparison"; position: number }>;
 };
@@ -34,6 +38,22 @@ export type GeneratedCampaignContent = {
 
 const defaultPlatforms: ContentPlatform[] = ["instagram", "tiktok"];
 const productReferenceNumber = (product: Product): string => product.referenceNumber ? String(product.referenceNumber) : "";
+
+export const buildPublicShopProductUrl = (shopUrl: string | undefined, referenceNumber: string | undefined): string | undefined => {
+  if (!shopUrl || !referenceNumber?.trim()) return undefined;
+  const url = new URL(shopUrl);
+  url.pathname = "/shop";
+  url.searchParams.set("query", referenceNumber.trim());
+  return url.toString();
+};
+
+const productLookupInstruction = (product: Product, publicShopUrl?: string): string => {
+  const referenceNumber = productReferenceNumber(product);
+  const directUrl = buildPublicShopProductUrl(publicShopUrl, referenceNumber);
+  return referenceNumber
+    ? directUrl ? `Buka produk ini di Toko AffiliateOS: ${directUrl}` : `Nomor produk: ${referenceNumber}. Buka toko AffiliateOS melalui tautan di bio dan cari nomor ini.`
+    : "Buka toko AffiliateOS melalui tautan di bio dan cari nama produk ini.";
+};
 const orchestrationKey = (campaign: Awaited<ReturnType<CampaignService["create"]>>) => campaign.audience.autonomousOrchestrationKey;
 const trackingCodeFor = (idempotencyKey: string | undefined, campaignId: string, offerId: string, attempt = 0): string => {
   const seed = `${idempotencyKey ?? campaignId}:${offerId}:${attempt}`;
@@ -54,8 +74,7 @@ export class DeterministicCampaignContentGenerator implements CampaignContentGen
     const currency = input.offer.currency ?? input.product.currency;
     const price = new Intl.NumberFormat("id-ID", { style: "currency", currency }).format((input.offer.priceCents ?? input.product.priceCents) / 100);
     const title = productName;
-    const referenceNumber = productReferenceNumber(input.product);
-    const productLookup = referenceNumber ? `Nomor produk: ${referenceNumber}. Buka toko AffiliateOS melalui tautan di bio dan cari nomor ini.` : "Buka toko AffiliateOS melalui tautan di bio dan cari nama produk ini.";
+    const productLookup = productLookupInstruction(input.product);
     const caption = `${productName}. Harga pada katalog saat ini ${price}. ${productLookup} Periksa kembali harga, spesifikasi, dan ketersediaan pada halaman produk sebelum membeli.`;
     const script = `Pembuka: Sedang mencari ${productName}?\nDetail: ${input.product.description?.trim() || "Lihat detail produk dan penawaran yang tersedia."}\nHarga: Harga pada katalog saat ini ${price}; cek kembali harga terbaru pada halaman produk.\nAjakan: Buka tautan untuk melihat detail penawaran.`;
     return { platform: input.platform, title, caption, script, cta: "Lihat detail produk" };
@@ -90,7 +109,9 @@ export class CampaignOrchestrator {
     private readonly autonomousRuns?: AutonomousRunService,
     private readonly mediaAssets?: MediaAssetRepository,
     private readonly contentStory?: ContentStoryService,
-    private readonly productMediaAssets?: ProductMediaAssetRepository
+    private readonly productMediaAssets?: ProductMediaAssetRepository,
+    _shopeeScrapedMediaAutoPublishEnabled = false,
+    private readonly publicShopUrl?: string
   ) {}
 
   async execute(input: CampaignOrchestratorInput): Promise<CampaignOrchestrationResult> {
@@ -105,23 +126,43 @@ export class CampaignOrchestrator {
     const executionOffer = liveOffer;
     const liveProduct = await this.content.validateProductForPublication(input.product.id);
     if (liveProduct.id !== input.offer.productId) throw new Error("Live product and affiliate offer are inconsistent.");
-    // Autonomous Instagram and TikTok campaigns must use a validated, persisted video.
+    // Autonomous TikTok campaigns must use a validated, persisted video; Instagram can use feed images.
     const requestedPlatforms = input.platforms ?? defaultPlatforms;
-    const requestsVideoCampaign = requestedPlatforms.some((platform) => platform === "instagram" || platform === "tiktok");
-    if (input.idempotencyKey && requestsVideoCampaign) {
+    if (input.manualDraft && (input.scheduledAt || requestedPlatforms.length !== 1 || requestedPlatforms[0] !== "instagram")) {
+      throw new Error("Manual draft execution is restricted to unscheduled Instagram content.");
+    }
+    const requiresVerifiedVideo = requestedPlatforms.includes("tiktok");
+    if (input.idempotencyKey && !input.draftOnly && !input.manualDraft) {
       // An autonomous idempotency key marks an unattended execution. Missing
-      // rights storage must never disable the product-media publication gate.
+      // product identity must be current before unattended campaign creation.
       if (!this.productMediaAssets) {
-        throw new Error("Product media rights repository is required before autonomous social campaign creation.");
+        throw new Error("Product media identity repository is required before autonomous social campaign creation.");
       }
       const storedProductMedia = await this.productMediaAssets.listByProduct(liveProduct.id);
-      if (!storedProductMedia.some((asset) => asset.kind === "video" && hasCurrentVerifiedRights(asset))) {
-        throw new Error("A stored, validated product video is required before autonomous social campaign creation.");
+      const currentIdentity = this.productMediaAssets.getCurrentProductIdentitySnapshot
+        ? await this.productMediaAssets.getCurrentProductIdentitySnapshot(liveProduct.id)
+        : undefined;
+      if (requiresVerifiedVideo) {
+        const verifiedVideos = storedProductMedia.filter((asset) =>
+          asset.kind === "video" && asset.deletionStatus === "active" && hasSnapshotBoundProductIdentity(asset)
+        );
+        if (!currentIdentity || !verifiedVideos.some((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)) {
+          throw new Error("A stored, validated product video is required before autonomous social campaign creation; TikTok product identity must also be current.");
+        }
+      } else {
+        const publishableMedia = storedProductMedia.filter((asset) =>
+          (asset.kind === "image" || asset.kind === "video") &&
+          asset.deletionStatus === "active" &&
+          hasSnapshotBoundProductIdentity(asset)
+        );
+        if (!currentIdentity || !publishableMedia.some((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)) {
+          throw new Error("A stored, validated product image or video is required before autonomous Instagram campaign creation; its product identity must also be current.");
+        }
       }
     }
     if (input.scheduledAt && !this.distribution) throw new Error("Campaign orchestration requires a distribution engine when scheduledAt is provided.");
 
-    const run = input.idempotencyKey && this.autonomousRuns
+    const run = input.idempotencyKey && this.autonomousRuns && !input.manualDraft
       ? await this.autonomousRuns.accept({ idempotencyKey: input.idempotencyKey, productId: input.product.id, offerId: input.offer.id, isTest: input.isTest, executionContext: { audience: input.audience ?? [], platforms: [...new Set(input.platforms ?? defaultPlatforms)], scheduledAt: input.scheduledAt } })
       : undefined;
 
@@ -183,28 +224,39 @@ export class CampaignOrchestrator {
             .replace(/Kode produk:\s*AOS-[A-Z0-9-]+\.?/gi, "")
             .replace(/Buka toko AffiliateOS melalui tautan di bio dan cari kode ini\./gi, "Buka toko AffiliateOS melalui tautan di bio dan cari nomor produk.");
           const referenceNumber = productReferenceNumber(liveProduct);
-          if (reusable.status === "draft" && referenceNumber && !reusableCaption.includes(`Nomor produk: ${referenceNumber}`)) {
-            reusableCaption = `${reusableCaption.trim()}\n\nNomor produk: ${referenceNumber}. Buka toko AffiliateOS melalui tautan di bio dan cari nomor ini.`;
+          const fallbackLookupInstruction = productLookupInstruction(liveProduct);
+          const lookupInstruction = productLookupInstruction(liveProduct, platform === "instagram" ? this.publicShopUrl : undefined);
+          if (reusable.status === "draft" && lookupInstruction !== fallbackLookupInstruction) {
+            reusableCaption = reusableCaption.replace(fallbackLookupInstruction, lookupInstruction);
           }
-          if (platform === "instagram" && reusable.status === "draft" && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(reusableCaption)) {
+          if (reusable.status === "draft" && referenceNumber && !reusableCaption.includes(lookupInstruction)) {
+            reusableCaption = `${reusableCaption.trim()}\n\n${lookupInstruction}`;
+          }
+          if (platform === "instagram" && reusable.status === "draft" && !buildPublicShopProductUrl(this.publicShopUrl, referenceNumber) && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(reusableCaption)) {
             reusableCaption = `${reusableCaption.trim()}\n\nLihat tautan di bio untuk memilih produk.`;
           }
           if (reusable.status === "draft" && reusableCaption !== (typeof reusable.caption === "string" ? reusable.caption : "")) {
             reusable = await this.content.update(reusable.id, { caption: reusableCaption });
           }
-          content.push(await this.attachProductMediaIfAvailable(reusable, liveProduct));
+          content.push(await this.attachProductMediaIfAvailable(reusable, liveProduct, !input.draftOnly));
         } else {
           const generated = this.contentGenerator.generate({ product: liveProduct, offer: executionOffer, opportunity: input.opportunity, platform });
           let generatedCaption = typeof generated.caption === "string" ? generated.caption : "";
           const referenceNumber = productReferenceNumber(liveProduct);
-          if (referenceNumber && !generatedCaption.includes(`Nomor produk: ${referenceNumber}`)) {
-            generatedCaption = `${generatedCaption.trim()}\n\nNomor produk: ${referenceNumber}. Buka toko AffiliateOS melalui tautan di bio dan cari nomor ini.`;
+          const fallbackLookupInstruction = productLookupInstruction(liveProduct);
+          const lookupInstruction = productLookupInstruction(liveProduct, platform === "instagram" ? this.publicShopUrl : undefined);
+          if (lookupInstruction !== fallbackLookupInstruction) {
+            generatedCaption = generatedCaption.replace(fallbackLookupInstruction, lookupInstruction);
           }
-          const caption = platform === "instagram" && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(generatedCaption)
+          if (referenceNumber && !generatedCaption.includes(lookupInstruction)) {
+            generatedCaption = `${generatedCaption.trim()}\n\n${lookupInstruction}`;
+          }
+          const hasDirectShopLink = platform === "instagram" && Boolean(buildPublicShopProductUrl(this.publicShopUrl, referenceNumber));
+          const caption = platform === "instagram" && !hasDirectShopLink && !/link\s+di\s+bio|tautan\s+di\s+bio/i.test(generatedCaption)
             ? `${generatedCaption.trim()}\n\nLihat tautan di bio untuk memilih produk.`
             : generatedCaption;
           let created = await this.content.create({ productId: input.product.id, campaignId: campaign.id, platform, contentType: "affiliate-promotion", title: generated.title, caption, script: generated.script, cta: generated.cta, status: "draft" });
-          created = await this.attachProductMediaIfAvailable(created, liveProduct);
+          created = await this.attachProductMediaIfAvailable(created, liveProduct, !input.draftOnly);
           content.push(created);
         }
       }
@@ -258,10 +310,12 @@ export class CampaignOrchestrator {
             item.offer = liveStoryOffer;
           }
         }
-        if (!completedRunRecovery) {
-          for (const item of content) {
-            await this.contentStory.replaceProducts(item.id, storyItems.map((story, index) => ({ productId: story.product.id, affiliateOfferId: story.offer.id, position: index, role: index === 0 ? "primary" : story.role })));
-          }
+        // Reconcile Story membership even when the primary autonomous run is
+        // already completed. A previous attempt may have committed the campaign
+        // and content but crashed before the atomic membership replacement.
+        // replaceProducts is idempotent for the deterministic ordered manifest.
+        for (const item of content) {
+          await this.contentStory.replaceProducts(item.id, storyItems.map((story, index) => ({ productId: story.product.id, affiliateOfferId: story.offer.id, position: index, role: index === 0 ? "primary" : story.role })));
         }
       }
       if (run && ownsRunAttempt) await this.autonomousRuns!.transition(run.id, "completed", { campaignId: campaign.id });
@@ -274,9 +328,10 @@ export class CampaignOrchestrator {
 
   private async attachProductMediaIfAvailable(
     content: Awaited<ReturnType<ContentService["create"]>>,
-    product: Product
+    product: Product,
+    allowAttachment = true
   ) {
-    if (!this.mediaAssets) return content;
+    if (!allowAttachment || !this.mediaAssets) return content;
 
     const media = content.platform === "instagram" || content.platform === "tiktok"
       ? product.videoUrl
@@ -286,8 +341,16 @@ export class CampaignOrchestrator {
 
     if (this.productMediaAssets) {
       const productAssets = await this.productMediaAssets.listByProduct(product.id);
-      // Never attach an asset that the final publisher rights gate will reject.
-      const publishableAssets = productAssets.filter(hasCurrentVerifiedRights);
+      // Attach product media only when its reviewed product identity is bound to the current product snapshot.
+      const snapshotBoundAssets = productAssets.filter((asset) =>
+        asset.deletionStatus === "active" && hasSnapshotBoundProductIdentity(asset)
+      );
+      const currentIdentity = snapshotBoundAssets.length > 0 && this.productMediaAssets.getCurrentProductIdentitySnapshot
+        ? await this.productMediaAssets.getCurrentProductIdentitySnapshot(product.id)
+        : undefined;
+      const publishableAssets = currentIdentity
+        ? snapshotBoundAssets.filter((asset) => asset.productIdentitySnapshotHash === currentIdentity.hash)
+        : [];
       const preferredKind = publishableAssets.some((asset) => asset.kind === "video") ? "video" : "image";
       const stored = publishableAssets.find((asset) => asset.kind === preferredKind);
       if (stored && this.mediaAssets) {

@@ -4,8 +4,8 @@ import { isStructurallyValidMedia } from "./media-file-validation.js";
 import { extractProductMediaTechnicalMetadata } from "./product-media-technical-metadata.js";
 
 export interface ProductMediaUploadStorage {
-  upload(input: { key: string; bytes: Uint8Array; contentType: string }): Promise<{ bucket: string; key: string }>;
-  uploadStream?(input: { key: string; body: ReadableStream<Uint8Array>; contentType: string; contentLength: number; signal?: AbortSignal }): Promise<{ bucket: string; key: string }>;
+  upload(input: { key: string; bytes: Uint8Array; contentType: string }): Promise<{ backend?: "supabase" | "local_volume"; bucket: string; key: string }>;
+  uploadStream?(input: { key: string; body: ReadableStream<Uint8Array>; contentType: string; contentLength: number; signal?: AbortSignal }): Promise<{ backend?: "supabase" | "local_volume"; bucket: string; key: string }>;
   remove(key: string): Promise<void>;
 }
 
@@ -66,12 +66,13 @@ export class ProductMediaUploadService {
     if (!(await this.products.findById(input.productId))) {
       throw new ProductMediaUploadError("Product does not exist.", "PRODUCT_NOT_FOUND");
     }
+    // Source publisher is optional audit metadata, never an upload or publication gate.
     const sourcePublisher = input.sourcePublisher?.trim() || "user-provided";
     const sourceLandingPageUrl = input.sourceLandingPageUrl?.trim() || null;
     const sourceLicense = input.sourceLicense?.trim() || null;
     const sourceLicenseUrl = input.sourceLicenseUrl?.trim() || null;
-    if (sourcePublisher.length > 255 || (input.sourcePublisher !== undefined && !input.sourcePublisher.trim())) {
-      throw new ProductMediaUploadError("Media source publisher is invalid.", "INVALID_SOURCE_METADATA");
+    if (sourcePublisher.length > 255) {
+      throw new ProductMediaUploadError("Media source publisher is too long.", "INVALID_SOURCE_METADATA");
     }
     for (const value of [sourceLandingPageUrl, sourceLicenseUrl]) {
       if (!value) continue;
@@ -168,7 +169,7 @@ export class ProductMediaUploadService {
     const metadata = extractProductMediaTechnicalMetadata(input.mimeType, bytes);
     const id = randomUUID();
     const objectKey = `products/${input.productId}/${sha256}-${id}.${EXTENSION[input.mimeType]}`;
-    let stored: { bucket: string; key: string };
+    let stored: { backend?: "supabase" | "local_volume"; bucket: string; key: string };
     try {
       if (this.storage.uploadStream) {
         const body = new ReadableStream<Uint8Array>({
@@ -197,6 +198,7 @@ export class ProductMediaUploadService {
       productId: input.productId,
       kind: input.kind,
       bucket: stored.bucket,
+      storageBackend: stored.backend ?? "supabase",
       objectKey: stored.key,
       mimeType: input.mimeType as ProductMediaAsset["mimeType"],
       byteSize: bytes.byteLength,

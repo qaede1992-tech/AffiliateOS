@@ -2,9 +2,10 @@ import { createHash, randomUUID } from "node:crypto";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "./product-media-ingestion.js";
 import { extractProductMediaTechnicalMetadata } from "./product-media-technical-metadata.js";
 import { isStructurallyValidMedia } from "./media-file-validation.js";
-import { hasCurrentVerifiedRights } from "./product-media-publication-rights.js";
+import { hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const LOCAL_IMAGE_OBJECT_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpg|png|webp)$/i;
 const DEFAULT_MODEL = "gpt-image-2";
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_INPUT_BYTES = 10 * 1024 * 1024;
@@ -15,7 +16,7 @@ export type ProductImageEditStyle = "studio" | "lifestyle" | "minimal";
 export interface ProductImageGenerationStorage {
   bucketName: string;
   download(key: string, maxBytes: number): Promise<Uint8Array>;
-  upload(input: { key: string; bytes: Uint8Array; contentType: string; upsert?: boolean }): Promise<{ bucket: string; key: string }>;
+  upload(input: { key: string; bytes: Uint8Array; contentType: string; upsert?: boolean }): Promise<{ backend?: "supabase" | "local_volume"; bucket: string; key: string }>;
   remove(key: string): Promise<void>;
 }
 
@@ -112,9 +113,9 @@ const readBounded = async (response: Response, maxBytes: number): Promise<Uint8A
 };
 
 /**
- * Creates a background/composition edit from a rights-verified, user-owned
- * product reference. Generated derivatives are always stored as unverified
- * and require a separate human rights and product-identity review.
+ * Creates a background/composition edit from a private product reference with
+ * current, reviewed product identity. Rights metadata is informational only.
+ * Generated derivatives require a separate human product-identity review.
  */
 export class ProductImageGenerationService {
   private readonly fetchImpl: typeof fetch;
@@ -168,15 +169,22 @@ export class ProductImageGenerationService {
     const productAssets = await this.assets.listByProduct(input.productId);
     const reference = productAssets.find((asset) => asset.id === input.referenceAssetId);
     if (!reference || reference.productId !== input.productId) throw new ProductImageGenerationError("Reference image does not belong to this product.", "REFERENCE_NOT_FOUND");
+    const currentIdentity = reference && this.assets.getCurrentProductIdentitySnapshot
+      ? await this.assets.getCurrentProductIdentitySnapshot(input.productId)
+      : undefined;
+    const referenceKeyIsValid = reference?.storageBackend === "local_volume"
+      ? LOCAL_IMAGE_OBJECT_KEY.test(reference.objectKey)
+      : Boolean(reference?.objectKey.startsWith(`products/${input.productId}/`));
     if (
       reference.kind !== "image" ||
       reference.bucket !== this.storage.bucketName ||
-      !reference.objectKey.startsWith(`products/${input.productId}/`) ||
-      !hasCurrentVerifiedRights(reference) ||
-      reference.rightsBasis !== "user_owned"
+      !referenceKeyIsValid ||
+      !hasSnapshotBoundProductIdentity(reference) ||
+      !currentIdentity ||
+      currentIdentity.hash !== reference.productIdentitySnapshotHash
     ) {
       throw new ProductImageGenerationError(
-        "AI editing requires a private, rights-verified, user-owned product reference image.",
+        "AI editing requires a private product reference image with current, reviewed product identity.",
         "REFERENCE_NOT_ELIGIBLE"
       );
     }
@@ -269,6 +277,7 @@ export class ProductImageGenerationService {
       productId: input.productId,
       kind: "image",
       bucket: stored.bucket,
+      storageBackend: stored.backend ?? "supabase",
       objectKey: stored.key,
       mimeType: "image/png",
       byteSize: outputBytes.byteLength,

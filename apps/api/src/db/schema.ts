@@ -1,5 +1,6 @@
 import { bigint, boolean, check, index, integer, jsonb, pgTable, primaryKey, timestamp, uniqueIndex, uuid, varchar, real } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { ProductMediaIdentitySnapshot } from "../domain/product-media-identity-snapshot.js";
 
 const timestamps = { createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull(), updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull() };
 const metadata = jsonb("metadata").$type<Record<string, unknown>>().notNull().default({});
@@ -16,7 +17,7 @@ export const campaignOffers = pgTable("campaign_offers", { campaignId: uuid("cam
 export const trackingLinks = pgTable("tracking_links", { id: uuid("id").primaryKey(), affiliateOfferId: uuid("affiliate_offer_id").notNull().references(() => affiliateOffers.id), campaignId: uuid("campaign_id").references(() => campaigns.id), code: varchar("code", { length: 100 }).notNull(), destinationUrl: varchar("destination_url", { length: 2048 }).notNull(), status: varchar("status", { length: 20 }).notNull(), ...timestamps }, (table) => [uniqueIndex("tracking_links_code_unique").on(table.code), index("tracking_links_campaign_idx").on(table.campaignId)]);
 export const clicks = pgTable("clicks", { id: uuid("id").primaryKey(), trackingLinkId: uuid("tracking_link_id").notNull().references(() => trackingLinks.id), idempotencyKey: varchar("idempotency_key", { length: 200 }), occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "string" }).notNull(), metadata }, (table) => [uniqueIndex("clicks_tracking_link_idempotency_unique").on(table.trackingLinkId, table.idempotencyKey), index("clicks_tracking_link_occurred_idx").on(table.trackingLinkId, table.occurredAt)]);
 export const socialAccounts = pgTable("social_accounts", { id: uuid("id").primaryKey(), platform: varchar("platform", { length: 50 }).notNull(), accountReference: varchar("account_reference", { length: 255 }).notNull(), status: varchar("status", { length: 20 }).notNull(), connection: jsonb("connection").$type<Record<string, unknown>>().notNull().default({}), credentialReference: varchar("credential_reference", { length: 255 }), ...timestamps }, (table) => [uniqueIndex("social_accounts_platform_reference_unique").on(table.platform, table.accountReference)]);
-export const content = pgTable("content", { id: uuid("id").primaryKey(), productId: uuid("product_id").references(() => products.id), campaignId: uuid("campaign_id").references(() => campaigns.id), socialAccountId: uuid("social_account_id").references(() => socialAccounts.id), platform: varchar("platform", { length: 50 }).notNull(), contentType: varchar("content_type", { length: 50 }).notNull(), title: varchar("title", { length: 500 }), caption: varchar("caption", { length: 5000 }), script: varchar("script", { length: 10000 }), cta: varchar("cta", { length: 500 }), status: varchar("status", { length: 20 }).notNull(), scheduledAt: timestamp("scheduled_at", { withTimezone: true, mode: "string" }), publishedAt: timestamp("published_at", { withTimezone: true, mode: "string" }), ...timestamps }, (table) => [index("content_campaign_status_idx").on(table.campaignId, table.status), index("content_scheduled_idx").on(table.scheduledAt), index("content_social_account_idx").on(table.socialAccountId)]);
+export const content = pgTable("content", { id: uuid("id").primaryKey(), productId: uuid("product_id").references(() => products.id), campaignId: uuid("campaign_id").references(() => campaigns.id), socialAccountId: uuid("social_account_id").references(() => socialAccounts.id), platform: varchar("platform", { length: 50 }).notNull(), contentType: varchar("content_type", { length: 50 }).notNull(), title: varchar("title", { length: 500 }), caption: varchar("caption", { length: 5000 }), script: varchar("script", { length: 10000 }), cta: varchar("cta", { length: 500 }), status: varchar("status", { length: 20 }).notNull(), scheduledAt: timestamp("scheduled_at", { withTimezone: true, mode: "string" }), publishedAt: timestamp("published_at", { withTimezone: true, mode: "string" }), ...timestamps }, (table) => [index("content_campaign_status_idx").on(table.campaignId, table.status), index("content_scheduled_idx").on(table.scheduledAt), index("content_social_account_idx").on(table.socialAccountId), index("content_published_product_published_at_idx").on(table.productId, table.publishedAt).where(sql`${table.status} = 'published' AND ${table.publishedAt} IS NOT NULL`)]);
 export const contentProducts = pgTable("content_products", { contentId: uuid("content_id").notNull().references(() => content.id), productId: uuid("product_id").notNull().references(() => products.id), affiliateOfferId: uuid("affiliate_offer_id").references(() => affiliateOffers.id), position: integer("position").notNull().default(0), role: varchar("role", { length: 30 }).notNull().default("recommendation"), createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull() }, (table) => [primaryKey({ name: "content_products_pkey", columns: [table.contentId, table.productId] }), index("content_products_product_idx").on(table.productId), index("content_products_offer_idx").on(table.affiliateOfferId), index("content_products_content_position_idx").on(table.contentId, table.position)]);
 export const mediaAssets = pgTable("media_assets", { id: uuid("id").primaryKey(), contentId: uuid("content_id").notNull().references(() => content.id), kind: varchar("kind", { length: 20 }).notNull(), source: varchar("source", { length: 30 }).notNull(), reference: varchar("reference", { length: 4096 }).notNull(), mimeType: varchar("mime_type", { length: 100 }), byteSize: bigint("byte_size", { mode: "number" }),
   durationSeconds: integer("duration_seconds"), widthPx: integer("width_px"), heightPx: integer("height_px"), hasAudio: boolean("has_audio"), ...timestamps }, (table) => [index("media_assets_content_idx").on(table.contentId), index("media_assets_content_kind_idx").on(table.contentId, table.kind)]);
@@ -49,6 +50,7 @@ export const productMediaAssets = pgTable("product_media_assets", {
   productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "cascade" }),
   kind: varchar("kind", { length: 10 }).notNull(),
   bucket: varchar("bucket", { length: 100 }).notNull(),
+  storageBackend: varchar("storage_backend", { length: 20 }).notNull().default("supabase"),
   objectKey: varchar("object_key", { length: 1024 }).notNull(),
   mimeType: varchar("mime_type", { length: 50 }).notNull(),
   byteSize: bigint("byte_size", { mode: "number" }).notNull(),
@@ -80,12 +82,24 @@ export const productMediaAssets = pgTable("product_media_assets", {
   identityReviewedBy: varchar("identity_reviewed_by", { length: 255 }),
   identityReviewedAt: timestamp("identity_reviewed_at", { withTimezone: true, mode: "string" }),
   identityReviewReason: varchar("identity_review_reason", { length: 1000 }),
+  productIdentitySnapshot: jsonb("product_identity_snapshot").$type<ProductMediaIdentitySnapshot>(),
+  productIdentitySnapshotHash: varchar("product_identity_snapshot_hash", { length: 64 }),
+  deletionStatus: varchar("deletion_status", { length: 24 }).notNull().default("active"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "string" }),
+  deletedBy: varchar("deleted_by", { length: 255 }),
+  deletionReason: varchar("deletion_reason", { length: 1000 }),
+  storageCleanupCompletedAt: timestamp("storage_cleanup_completed_at", { withTimezone: true, mode: "string" }),
+  storageCleanupAttempts: integer("storage_cleanup_attempts").notNull().default(0),
+  storageCleanupNextAttemptAt: timestamp("storage_cleanup_next_attempt_at", { withTimezone: true, mode: "string" }),
+  storageCleanupLeaseUntil: timestamp("storage_cleanup_lease_until", { withTimezone: true, mode: "string" }),
+  storageCleanupLastError: varchar("storage_cleanup_last_error", { length: 64 }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow()
 }, (table) => [
   uniqueIndex("product_media_assets_product_hash_unique").on(table.productId, table.sha256),
   uniqueIndex("product_media_assets_source_candidate_unique").on(table.sourceCandidateId).where(sql`${table.sourceCandidateId} IS NOT NULL`),
   uniqueIndex("product_media_assets_bucket_key_unique").on(table.bucket, table.objectKey),
-  index("product_media_assets_product_kind_idx").on(table.productId, table.kind, table.createdAt.desc())
+  index("product_media_assets_product_kind_idx").on(table.productId, table.kind, table.createdAt.desc()),
+  index("product_media_assets_deletion_status_created_idx").on(table.deletionStatus, table.createdAt)
 ]);
 
 export const productMediaRightsAudits = pgTable("product_media_rights_audits", {
@@ -119,10 +133,38 @@ export const productMediaIdentityAudits = pgTable("product_media_identity_audits
   reason: varchar("reason", { length: 1000 }).notNull(),
   previousIdentityStatus: varchar("previous_identity_status", { length: 20 }).notNull(),
   newIdentityStatus: varchar("new_identity_status", { length: 20 }).notNull(),
+  productIdentitySnapshot: jsonb("product_identity_snapshot").$type<Record<string, unknown>>(),
+  productIdentitySnapshotHash: varchar("product_identity_snapshot_hash", { length: 64 }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow()
 }, (table) => [
   index("product_media_identity_audits_asset_created_idx").on(table.assetId, table.createdAt.desc()),
   index("product_media_identity_audits_product_created_idx").on(table.productId, table.createdAt.desc())
+]);
+
+/** Append-only record of product-media deletion requests and storage cleanup outcomes. */
+export const productMediaDeletionAudits = pgTable("product_media_deletion_audits", {
+  id: uuid("id").primaryKey(),
+  assetId: uuid("asset_id").notNull().references(() => productMediaAssets.id, { onDelete: "restrict" }),
+  productId: uuid("product_id").notNull().references(() => products.id, { onDelete: "restrict" }),
+  actorId: varchar("actor_id", { length: 255 }).notNull(),
+  actorRole: varchar("actor_role", { length: 20 }).notNull(),
+  reason: varchar("reason", { length: 1000 }).notNull(),
+  storageBackend: varchar("storage_backend", { length: 20 }).notNull(),
+  bucket: varchar("bucket", { length: 100 }).notNull(),
+  objectKey: varchar("object_key", { length: 1024 }).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow()
+}, (table) => [
+  index("product_media_deletion_audits_asset_created_idx").on(table.assetId, table.createdAt.desc())
+]);
+
+
+export const productMediaProviderCooldowns = pgTable("product_media_provider_cooldowns", {
+  providerKey: varchar("provider_key", { length: 80 }).primaryKey(),
+  pausedUntil: timestamp("paused_until", { withTimezone: true, mode: "string" }).notNull(),
+  reason: varchar("reason", { length: 120 }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow()
+}, (table) => [
+  index("product_media_provider_cooldowns_paused_until_idx").on(table.pausedUntil)
 ]);
 
 export const productMediaDiscoveryAttempts = pgTable("product_media_discovery_attempts", {
@@ -144,6 +186,7 @@ export const productMediaCandidates = pgTable("product_media_candidates", {
   imageUrl: varchar("image_url", { length: 2048 }),
   videoUrl: varchar("video_url", { length: 2048 }),
   landingPageUrl: varchar("landing_page_url", { length: 2048 }).notNull(),
+  sourceMetadata: jsonb("source_metadata").$type<{ marketplace: "shopee"; sellerId: string | null; itemId: string | null; modelId: string | null; galleryIndex: number | null }>(),
   creator: varchar("creator", { length: 500 }),
   creatorUrl: varchar("creator_url", { length: 2048 }),
   license: varchar("license", { length: 40 }),
@@ -158,6 +201,8 @@ export const productMediaCandidates = pgTable("product_media_candidates", {
   reviewedBy: varchar("reviewed_by", { length: 255 }),
   reviewedAt: timestamp("reviewed_at", { withTimezone: true, mode: "string" }),
   reviewReason: varchar("review_reason", { length: 1000 }),
+  reviewedProductIdentitySnapshot: jsonb("reviewed_product_identity_snapshot").$type<ProductMediaIdentitySnapshot>(),
+  reviewedProductIdentitySnapshotHash: varchar("reviewed_product_identity_snapshot_hash", { length: 64 }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow()
 }, (table) => [
@@ -178,8 +223,17 @@ export const productMediaCandidateReviewAudits = pgTable("product_media_candidat
   reason: varchar("reason", { length: 1000 }).notNull(),
   previousStatus: varchar("previous_status", { length: 20 }).notNull(),
   newStatus: varchar("new_status", { length: 20 }).notNull(),
+  productIdentitySnapshot: jsonb("product_identity_snapshot").$type<ProductMediaIdentitySnapshot>(),
+  productIdentitySnapshotHash: varchar("product_identity_snapshot_hash", { length: 64 }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow()
 }, (table) => [
   index("product_media_candidate_review_audits_candidate_created_idx").on(table.candidateId, table.createdAt.desc()),
   index("product_media_candidate_review_audits_product_created_idx").on(table.productId, table.createdAt.desc())
 ]);
+
+export const storyPublicationConfirmations = pgTable("story_publication_confirmations", {
+  contentId: uuid("content_id").primaryKey().references(() => content.id, { onDelete: "cascade" }),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true, mode: "string" }).notNull(),
+  source: varchar("source", { length: 30 }).notNull().default("manual_operator"),
+  externalStoryId: varchar("external_story_id", { length: 500 })
+});

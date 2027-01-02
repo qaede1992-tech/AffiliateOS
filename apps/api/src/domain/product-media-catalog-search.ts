@@ -2,8 +2,9 @@
  * Openverse catalog search adapter and conservative product-identity matcher.
  *
  * Search results are discovery leads only. This module never downloads media,
- * grants usage rights, or marks assets publishable. A human rights review and
- * persisted evidence are still required by product-media-publication-rights.
+ * grants usage rights, or marks assets publishable. Product identity and
+ * technical integrity are reviewed independently; rights metadata is not a
+ * publication gate.
  */
 import { isIP } from "node:net";
 export interface ProductMediaSearchIdentity {
@@ -43,6 +44,9 @@ export interface ProductMediaCatalogSearchOptions {
   maxResults?: number;
   clientId?: string;
   clientSecret?: string;
+  /** Optional Brave Image Search credentials; called only after catalog providers return no candidates. */
+  braveApiKey?: string;
+  braveEndpoint?: string;
 }
 
 const normalize = (value: string): string => value
@@ -62,6 +66,25 @@ const hasExactIdentifier = (candidate: string, identifier: string): boolean => {
   const normalizedIdentifier = normalize(identifier);
   if (!normalizedIdentifier) return false;
   return ` ${normalizedCandidate} `.includes(` ${normalizedIdentifier} `);
+};
+
+const isLipstickStorageAccessoryTitleMatch = (productName: string, candidateTitle: string): boolean => {
+  const expected = terms(productName);
+  const candidate = terms(candidateTitle);
+  const hasExpectedProduct = expected.has("lipstick") && (expected.has("rak") || expected.has("rack"));
+  const hasCandidateProduct = candidate.has("lipstick");
+  const hasStorageForm = ["holder", "organizer", "organiser", "stand", "rack", "display"].some((token) => candidate.has(token));
+  const isLipstickItem = ["tube", "bottle", "product", "cosmetic"].some((token) => candidate.has(token));
+  const isHistoricalCompact = ["vintage", "antique", "compact", "mirror", "jewelry", "jewellery", "collectible"].some((token) => candidate.has(token));
+  return hasExpectedProduct && hasCandidateProduct && hasStorageForm && !isLipstickItem && !isHistoricalCompact;
+};
+
+const isStorageRackSynonymTitleMatch = (productName: string, candidateTitle: string): boolean => {
+  const expectsStorageRack =
+    /\b(?:rak\s+(?:susun|penyimpanan)|storage\s+rack|troli\s+plastik)\b|\b(?:organizer|organiser)\b.{0,40}\b(?:rak|rack|shelf|storage|troli)\b|\b(?:rak|rack|shelf|storage|troli)\b.{0,40}\b(?:organizer|organiser)\b/i.test(productName);
+  const hasStorageForm =
+    /\b(?:storage\s+rack|storage\s+shelf|shelving\s+unit|storage\s+trolley|plastic\s+trolley|rolling\s+cart|rolling\s+storage\s+cart|utility\s+cart|drawer\s+trolley|rolling\s+shelf|4[- ]tier\s+(?:rolling\s+)?(?:storage\s+)?rack)\b/i.test(candidateTitle);
+  return expectsStorageRack && hasStorageForm;
 };
 
 const overlap = (expected: Set<string>, actual: Set<string>): number => {
@@ -87,77 +110,152 @@ export const evaluateProductMediaIdentity = (
   identity: ProductMediaSearchIdentity,
   candidateTitle: string
 ): { score: number; status: ProductMediaCatalogCandidate["identityStatus"]; reasons: string[] } => {
-  const expectedText = [identity.brand, identity.name, identity.model, identity.sku, identity.variant]
-    .filter((value): value is string => Boolean(value?.trim())).join(" ");
   const actualTokens = terms(candidateTitle);
-  const expectedTokens = terms(expectedText);
-  const reasons: string[] = [];
+  const productNameTokens = terms(identity.name);
+  for (const token of terms(identity.brand ?? "")) productNameTokens.delete(token);
 
-  // Every supplied structured identifier is a hard constraint. Checking only
-  // model while ignoring SKU can attach media for a different sellable item.
-  const identifiers = [
+  // Long marketplace titles contain repeated SEO terms, packaging claims and
+  // seller wording. Score the product's meaningful name/category tokens rather
+  // than requiring every word in the Shopee title to appear in a catalog title.
+  const genericTokens = new Set([
+    "original", "official", "new", "best", "sale", "promo", "free", "ongkir",
+    "murah", "termurah", "ready", "stock", "shop", "store", "toko", "premium",
+    "quality", "set", "pcs", "piece", "unit", "for", "with", "the", "and",
+    "by", "of", "in", "on", "a", "an"
+  ]);
+  const expectedTokens = new Set([
+    ...productNameTokens,
+    ...terms(identity.category ?? "")
+  ]);
+  for (const token of genericTokens) expectedTokens.delete(token);
+  const reasons: string[] = ["Merek tidak digunakan sebagai syarat kecocokan produk."];
+
+  const identifierValues = [
     ...(identity.model?.trim() ? [{ label: "Model", value: identity.model.trim() }] : []),
     ...(identity.sku?.trim() ? [{ label: "SKU", value: identity.sku.trim() }] : [])
   ];
-  const identifierChecks = identifiers.map((identifier) => ({
-    ...identifier,
-    matches: hasExactIdentifier(candidateTitle, identifier.value)
-  }));
-  const identifierMismatch = identifierChecks.filter((identifier) => !identifier.matches);
-  if (identifierMismatch.length > 0) {
+  const matchedIdentifiers = identifierValues.filter((item) => hasExactIdentifier(candidateTitle, item.value));
+  const missingIdentifiers = identifierValues.filter((item) => !hasExactIdentifier(candidateTitle, item.value));
+
+  // A catalog title that omits a model/SKU is incomplete evidence, not proof
+  // of a different product. Reject only a clearly conflicting identifier from
+  // the same identifier family (e.g. WH1000XM4 vs WH1000XM5).
+  const compact = (value: string): string => normalize(value).replace(/\s+/g, "");
+  const identifierConflict = missingIdentifiers.find((expected) => {
+    const expectedCode = compact(expected.value);
+    const normalizedCandidate = normalize(candidateTitle).replace(/\s+/g, "");
+    // Explicitly different SKU in the same family is a hard conflict.
+    // An omitted SKU/model remains incomplete evidence, not a rejection.
+    if (expected.label === "SKU") {
+      const skuFamily = expected.value.match(/^([a-z]+)[-_]/i)?.[1]?.toLowerCase();
+      if (skuFamily && normalizedCandidate.includes(skuFamily)) return true;
+    }
+    if (expectedCode.length < 6) return false;
+    const candidateCodes = candidateTitle.match(/[a-z0-9][a-z0-9-]{4,}[0-9][a-z0-9-]*/gi) ?? [];
+    return candidateCodes.some((candidateCode) => {
+      const actualCode = compact(candidateCode);
+      let common = 0;
+      while (common < Math.min(expectedCode.length, actualCode.length) &&
+        expectedCode[common] === actualCode[common]) common++;
+      return common >= 6 && actualCode !== expectedCode;
+    });
+  });
+  if (identifierConflict) {
     return {
       score: 0,
       status: "rejected",
-      reasons: identifierMismatch.map((identifier) => `${identifier.label} tidak cocok dengan identitas produk.`)
+      reasons: [`${identifierConflict.label} menunjukkan kode berbeda dari identitas produk.`]
     };
   }
-  const identifierMatches = identifierChecks.length > 0;
-  for (const identifier of identifierChecks) {
-    reasons.push(`${identifier.label} cocok secara tekstual.`);
-  }
 
-  const brand = identity.brand?.trim();
-  const brandMatches = !brand || hasExactIdentifier(candidateTitle, brand);
-  if (brand && brandMatches) reasons.push("Merek cocok secara tekstual.");
-  if (brand && !brandMatches) reasons.push("Merek tidak ditemukan pada judul hasil.");
+  for (const item of matchedIdentifiers) reasons.push(`${item.label} cocok secara tekstual.`);
+  for (const item of missingIdentifiers) reasons.push(`${item.label} tidak tercantum pada judul kandidat; belum dapat dipastikan, bukan otomatis dianggap berbeda.`);
 
   const variant = identity.variant?.trim();
-  const variantMatches = !variant || hasExactIdentifier(candidateTitle, variant);
-  if (variant && variantMatches) reasons.push("Varian cocok secara tekstual.");
-  if (variant && !variantMatches) reasons.push("Varian tidak ditemukan pada judul hasil.");
+  const variantMatches = Boolean(variant && hasExactIdentifier(candidateTitle, variant));
+  if (variantMatches) reasons.push("Varian cocok secara tekstual.");
+  else if (variant) reasons.push("Varian tidak tercantum pada judul kandidat; perlu pemeriksaan visual/manual.");
 
   const titleScore = overlap(expectedTokens, actualTokens);
-  const productNameTokens = terms(identity.name);
   const productNameScore = overlap(productNameTokens, actualTokens);
-  if (titleScore > 0) reasons.push(`Kemiripan token identitas: ${Math.round(titleScore * 100)}%.`);
-  if (productNameTokens.size > 0) {
-    reasons.push(`Kemiripan nama produk: ${Math.round(productNameScore * 100)}%.`);
-  }
-  const score = Math.round(Math.min(1, titleScore * 0.55 + (brandMatches && brand ? 0.15 : 0) + (identifierMatches ? 0.35 : 0) + (variantMatches && variant ? 0.1 : 0)) * 100);
+  if (titleScore > 0) reasons.push(`Kemiripan token produk/kategori: ${Math.round(titleScore * 100)}%.`);
+  if (productNameTokens.size > 0) reasons.push(`Kemiripan nama produk: ${Math.round(productNameScore * 100)}% (tanpa syarat merek).`);
 
-  if (identifierMatches && brandMatches && variantMatches) {
-    // Model, brand, and variant can also appear in accessory listings. Keep
-    // those candidates reviewable without treating them as strong product matches.
-    if (productNameTokens.size > 0 && productNameScore < 0.7) {
-      return {
-        score,
-        status: "review_required",
-        reasons: [...reasons, "Model, merek, dan varian cocok, tetapi nama produk belum cukup cocok; kandidat mungkin aksesori atau produk terkait."]
-      };
-    }
+  const identifierCoverage = identifierValues.length === 0 ? 0 :
+    matchedIdentifiers.length / identifierValues.length;
+  const score = Math.round(Math.min(100,
+    titleScore * 75 + identifierCoverage * 15 + (variantMatches ? 10 : 0)
+  ));
+
+  // A structured SKU on a short/generic Shopee product name is a key
+  // discriminator. If the catalog omits that SKU and the title only offers a
+  // loose semantic synonym, do not queue it as the same product.
+  if (identity.sku?.trim() &&
+      missingIdentifiers.some((item) => item.label === "SKU") &&
+      matchedIdentifiers.length === 0 &&
+      productNameScore < 0.7) {
+    return {
+      score: 0,
+      status: "rejected",
+      reasons: [...reasons, "SKU terstruktur belum cocok dan judul hanya memiliki kemiripan sinonim yang terlalu umum."]
+    };
+  }
+
+  // Matching a model/variant is not enough when the title describes an
+  // accessory (for example a carrying case) rather than the product itself.
+  if (matchedIdentifiers.length > 0 && productNameTokens.size > 0 && productNameScore < 0.7) {
+    return {
+      score,
+      status: "review_required",
+      reasons: [...reasons, "Model/SKU cocok, tetapi nama produk belum cukup cocok; kandidat mungkin aksesori atau produk terkait."]
+    };
+  }
+
+  // Strong match remains intentionally demanding. Missing model/SKU or variant
+  // data keeps a candidate reviewable, never auto-verified.
+  if (identifierValues.length > 0 &&
+      matchedIdentifiers.length === identifierValues.length &&
+      (!variant || variantMatches) &&
+      titleScore >= 0.75) {
     return { score: Math.max(score, 90), status: "strong_match", reasons };
   }
-  if (identifierMatches && brandMatches && variant && !variantMatches) {
-    return { score, status: "review_required", reasons: [...reasons, "Model cocok, tetapi varian belum terbukti cocok; perlu pemeriksaan manual."] };
+
+  if (terms(identity.name).has("lipstick") &&
+      (terms(identity.name).has("rak") || terms(identity.name).has("rack")) &&
+      terms(candidateTitle).has("lipstick") &&
+      !isLipstickStorageAccessoryTitleMatch(identity.name, candidateTitle)) {
+    return { score: 0, status: "rejected", reasons: [...reasons, "Judul menunjukkan produk lipstick atau holder yang tidak mengidentifikasi rak lipstick."] };
   }
-  if (!identifierMatches && brandMatches && titleScore >= 0.65) {
+
+  if (isLipstickStorageAccessoryTitleMatch(identity.name, candidateTitle)) {
+    return {
+      score: Math.max(score, 55),
+      status: "review_required",
+      reasons: [...reasons, "Istilah rak/holder/organizer sesuai kategori; identitas fisik tetap wajib diperiksa manusia."]
+    };
+  }
+  if (isStorageRackSynonymTitleMatch(identity.name, candidateTitle)) {
+    return {
+      score: Math.max(score, 55),
+      status: "review_required",
+      reasons: [...reasons, "Bentuk rak/troli sesuai kategori; model, dimensi, jumlah susun, material, dan varian wajib diperiksa manusia."]
+    };
+  }
+
+  // A 50%+ semantic/title match is enough to enter the manual review queue.
+  // This score is textual relevance, not computer-vision similarity.
+  if (titleScore >= 0.5 && expectedTokens.size >= 2) {
     return {
       score: Math.max(score, Math.round(titleScore * 100)),
       status: "review_required",
-      reasons: [...reasons, "Kecocokan judul saja tidak membuktikan model atau varian; wajib diperiksa manusia."]
+      reasons: [...reasons, "Kecocokan nama/kategori cukup untuk antrean review; cocokkan bentuk, fungsi, material, warna, ukuran, dan varian harus dibandingkan secara visual."]
     };
   }
-  return { score, status: "rejected", reasons: [...reasons, "Kecocokan identitas belum cukup kuat."] };
+  return {
+    score,
+    status: "rejected",
+    reasons: [...reasons, "Kemiripan nama/kategori belum mencapai ambang 50% untuk antrean review."]
+  };
 };
 
 const RESERVED_HOST_SUFFIXES = [
@@ -363,9 +461,28 @@ export async function searchOpenverseProductMedia(
   }
 
   const fetchImpl = options.fetchImpl ?? fetch;
-  const accessToken = options.clientId && options.clientSecret
-    ? await getOpenverseAccessToken(options.clientId, options.clientSecret, fetchImpl, options.timeoutMs ?? 8_000)
-    : undefined;
+  let accessToken: string | undefined;
+  if (options.clientId && options.clientSecret) {
+    try {
+      accessToken = await getOpenverseAccessToken(
+        options.clientId,
+        options.clientSecret,
+        fetchImpl,
+        options.timeoutMs ?? 8_000
+      );
+    } catch (error) {
+      const details = getOpenverseHttpFailureDetails(error);
+      // Openverse explicitly supports anonymous search. If its token endpoint is
+      // blocked by a Cloudflare HTML challenge, make one bounded anonymous search
+      // attempt rather than failing before the public endpoint is reached.
+      // Do not mask invalid credentials or other token failures.
+      if (
+        details?.endpoint !== "token" ||
+        details.status !== 403 ||
+        details.responseKind !== "cloudflare_html_challenge"
+      ) throw error;
+    }
+  }
   const endpoint = new URL(options.endpoint ?? "https://api.openverse.org/v1/images/");
   if (endpoint.protocol !== "https:" || endpoint.hostname !== "api.openverse.org") {
     throw new Error("Openverse endpoint must use the official api.openverse.org HTTPS host.");

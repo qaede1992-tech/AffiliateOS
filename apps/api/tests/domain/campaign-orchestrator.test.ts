@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { AffiliateOffer, Campaign, Content, Product, TrackingLink } from "@affiliateos/shared";
-import { CampaignOrchestrator, DeterministicCampaignContentGenerator } from "../../src/domain/campaign-orchestrator.js";
+import { buildPublicShopProductUrl, CampaignOrchestrator, DeterministicCampaignContentGenerator } from "../../src/domain/campaign-orchestrator.js";
+import { hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
 import { AutonomousRunService } from "../../src/domain/autonomous-run-service.js";
 import { InMemoryAutonomousRunRepository } from "../../src/domain/autonomous-run.js";
 import type { ScoredOpportunity } from "../../src/domain/opportunity-scoring.js";
@@ -53,6 +54,7 @@ class StubMediaAssets {
   async findById(id: string) { return this.assets.find((asset) => asset.id === id); }
   async save(asset: any) { this.assets.push(asset); return asset; }
 }
+const verifiedProductIdentitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
 const verifiedProductMediaAssets = {
   async listByProduct() {
     return [{
@@ -61,8 +63,16 @@ const verifiedProductMediaAssets = {
       sha256: "verified-fixture", sourceUrl: "https://cdn.example.test/verified.mp4",
       sourcePublisher: "Example", rightsStatus: "verified", rightsBasis: "user_owned",
       rightsEvidenceUrl: "https://example.test/rights", rightsVerifiedAt: "2026-10-01T00:00:00.000Z",
+      identityStatus: "verified", deletionStatus: "active", identityReviewedBy: "test-reviewer",
+      identityReviewedAt: "2026-11-03T00:00:00.000Z",
+      identityReviewReason: "Fixture product identity checked against the linked listing.",
+      productIdentitySnapshot: verifiedProductIdentitySnapshot,
+      productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(verifiedProductIdentitySnapshot),
       createdAt: "2026-10-01T00:00:00.000Z"
     }];
+  },
+  async getCurrentProductIdentitySnapshot() {
+    return { snapshot: verifiedProductIdentitySnapshot, hash: hashProductMediaIdentitySnapshot(verifiedProductIdentitySnapshot) };
   }
 };
 
@@ -74,6 +84,63 @@ class StubDistribution {
 }
 
 describe("campaign orchestrator", () => {
+  it("builds a direct HTTPS Public Shop URL for a product reference", () => {
+    assert.equal(buildPublicShopProductUrl("https://affiliateos.example/shop", "123"), "https://affiliateos.example/shop?query=123");
+    assert.equal(buildPublicShopProductUrl(undefined, "123"), undefined);
+    assert.equal(buildPublicShopProductUrl("https://affiliateos.example/shop", undefined), undefined);
+  });
+
+  it("adds a direct Public Shop product link to Instagram only when configured", async () => {
+    const productWithReference = { ...product, referenceNumber: 123 };
+    const opportunityWithReference = { ...opportunity, product: productWithReference };
+    const instagramContent = new StubContent();
+    instagramContent.validateProductForPublication = async () => productWithReference;
+    await new CampaignOrchestrator(
+      new StubCampaigns() as never,
+      new StubTracking() as never,
+      instagramContent as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      "https://affiliateos.example/shop"
+    ).execute({
+      opportunity: opportunityWithReference,
+      offer,
+      product: productWithReference,
+      platforms: ["instagram"],
+      draftOnly: true
+    });
+    assert.match(instagramContent.created[0]?.caption ?? "", /https:\/\/affiliateos\.example\/shop\?query=123/);
+
+    const tiktokContent = new StubContent();
+    tiktokContent.validateProductForPublication = async () => productWithReference;
+    await new CampaignOrchestrator(
+      new StubCampaigns() as never,
+      new StubTracking() as never,
+      tiktokContent as never,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      "https://affiliateos.example/shop"
+    ).execute({
+      opportunity: opportunityWithReference,
+      offer,
+      product: productWithReference,
+      platforms: ["tiktok"],
+      draftOnly: true
+    });
+    assert.doesNotMatch(tiktokContent.created[0]?.caption ?? "", /https:\/\/affiliateos\.example\/shop\?query=/);
+    assert.match(tiktokContent.created[0]?.caption ?? "", /tautan di bio/);
+  });
+
   it("revalidates the live product before creating campaign artifacts", async () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent() as StubContent & { validateProductForPublication: () => Promise<never> };
@@ -98,52 +165,78 @@ describe("campaign orchestrator", () => {
     assert.equal(content.created.length, 0);
   });
 
-  it("fails closed before creating artifacts when autonomous social media rights storage is missing", async () => {
+  it("fails closed before creating artifacts when autonomous social media identity storage is missing", async () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent();
     await assert.rejects(
       () => new CampaignOrchestrator(campaigns as never, new StubTracking() as never, content as never)
         .execute({ opportunity, offer, product, idempotencyKey: "missing-media-repository-run", platforms: ["instagram"] }),
-      /Product media rights repository is required before autonomous social campaign creation/
+      /Product media identity repository is required before autonomous social campaign creation/
     );
     assert.equal(campaigns.created, 0);
     assert.equal(content.created.length, 0);
   });
 
-  it("blocks an autonomous Instagram campaign until a validated product video is stored", async () => {
+  it("allows an autonomous Instagram campaign with a current, publishable image and no video", async () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent();
-    const productMediaAssets = { async listByProduct() { return []; } };
-    await assert.rejects(
-      () => new CampaignOrchestrator(
-        campaigns as never, new StubTracking() as never, content as never,
-        undefined, undefined, undefined, undefined, undefined, productMediaAssets as never
-      ).execute({ opportunity, offer, product, idempotencyKey: "instagram-video-required-run", platforms: ["instagram"] }),
-      /stored, validated product video is required before autonomous social campaign creation/
-    );
-    assert.equal(campaigns.created, 0);
-    assert.equal(content.created.length, 0);
+    const mediaAssets = new StubMediaAssets();
+    const identitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
+    const imageAsset = {
+      id: "verified-image-1", productId: product.id, kind: "image", bucket: "affiliate-media",
+      objectKey: `products/${product.id}/verified-image.jpg`, mimeType: "image/jpeg", byteSize: 1234,
+      width: 1024, height: 1024, sha256: "image-hash", sourceUrl: "https://cdn.example.test/image.jpg",
+      sourcePublisher: "Example publisher", sourceProvider: "licensed-catalog",
+      rightsStatus: "verified", rightsBasis: "user_owned", rightsEvidenceUrl: "https://example.test/rights",
+      rightsVerifiedAt: "2026-10-01T00:00:00.000Z", identityStatus: "verified", deletionStatus: "active",
+      identityReviewedBy: "test-reviewer", identityReviewedAt: "2026-11-03T00:00:00.000Z",
+      identityReviewReason: "Fixture product identity checked against the linked listing.",
+      productIdentitySnapshot: identitySnapshot,
+      productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot),
+      createdAt: "2026-10-01T00:00:00.000Z"
+    };
+    const productMediaAssets = {
+      async listByProduct() { return [imageAsset]; },
+      async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }; }
+    };
+    const result = await new CampaignOrchestrator(
+      campaigns as never, new StubTracking() as never, content as never, undefined, undefined, undefined,
+      mediaAssets as never, undefined, productMediaAssets as never
+    ).execute({
+      opportunity, offer, product, idempotencyKey: "instagram-image-required-run", platforms: ["instagram"]
+    });
+
+    assert.equal(result.content.length, 1);
+    assert.equal(result.content[0]?.mediaAssetIds?.length, 1);
+    assert.equal(mediaAssets.assets[0]?.kind, "image");
   });
-  it("blocks autonomous campaign creation when the only stored video has unverified rights", async () => {
+
+  it("allows autonomous TikTok campaign creation when the stored video has unverified rights but current product identity is verified", async () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent();
+    const identitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
     const unverifiedVideo = {
       id: "video-unverified-only", productId: product.id, kind: "video", bucket: "affiliate-media",
       objectKey: `products/${product.id}/unverified.mp4`, mimeType: "video/mp4", byteSize: 1234,
       sha256: "unverified", sourceUrl: "https://cdn.example.test/video.mp4",
       sourcePublisher: null, rightsStatus: "unverified", rightsBasis: null,
-      rightsEvidenceUrl: null, rightsVerifiedAt: null, createdAt: "2026-10-01T00:00:00.000Z"
+      rightsEvidenceUrl: null, rightsVerifiedAt: null, identityStatus: "verified", deletionStatus: "active",
+      identityReviewedBy: "test-reviewer", identityReviewedAt: "2026-11-03T00:00:00.000Z",
+      identityReviewReason: "Fixture product identity checked against the linked listing.",
+      productIdentitySnapshot: identitySnapshot, productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot),
+      createdAt: "2026-10-01T00:00:00.000Z"
     };
-    const productMediaAssets = { async listByProduct() { return [unverifiedVideo]; } };
-    await assert.rejects(
-      () => new CampaignOrchestrator(
-        campaigns as never, new StubTracking() as never, content as never,
-        undefined, undefined, undefined, undefined, undefined, productMediaAssets as never
-      ).execute({ opportunity, offer, product, idempotencyKey: "unverified-video-run", platforms: ["tiktok"] }),
-      /stored, validated product video is required before autonomous social campaign creation/
-    );
-    assert.equal(campaigns.created, 0);
-    assert.equal(content.created.length, 0);
+    const productMediaAssets = {
+      async listByProduct() { return [unverifiedVideo]; },
+      async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }; }
+    };
+    const result = await new CampaignOrchestrator(
+      campaigns as never, new StubTracking() as never, content as never,
+      undefined, undefined, undefined, undefined, undefined, productMediaAssets as never
+    ).execute({ opportunity, offer, product, idempotencyKey: "unverified-video-run", platforms: ["tiktok"] });
+    assert.equal(result.content.length, 1);
+    assert.equal(campaigns.created, 1);
+    assert.equal(content.created.length, 1);
   });
 
   it("still requires a stored product video for autonomous TikTok campaigns", async () => {
@@ -179,9 +272,13 @@ describe("campaign orchestrator", () => {
     const campaigns = new StubCampaigns();
     const content = new StubContent();
     const mediaAssets = new StubMediaAssets();
-    const videoAsset = { id: "video-asset-1", productId: product.id, kind: "video", bucket: "affiliate-media", objectKey: `products/${product.id}/verified-hash.mp4`, mimeType: "video/mp4", byteSize: 1234, sha256: "abc", sourceUrl: "https://cdn.example.test/video.mp4", sourcePublisher: "Example", rightsStatus: "verified", rightsBasis: "user_owned", rightsEvidenceUrl: "https://example.test/rights", rightsVerifiedAt: "2026-10-01T00:00:00.000Z", createdAt: "2026-10-01T00:00:00.000Z" };
+    const identitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
+    const videoAsset = { id: "video-asset-1", productId: product.id, kind: "video", bucket: "affiliate-media", objectKey: `products/${product.id}/verified-hash.mp4`, mimeType: "video/mp4", byteSize: 1234, sha256: "abc", sourceUrl: "https://cdn.example.test/video.mp4", sourcePublisher: "Example", rightsStatus: "verified", rightsBasis: "user_owned", rightsEvidenceUrl: "https://example.test/rights", rightsVerifiedAt: "2026-10-01T00:00:00.000Z", identityStatus: "verified", deletionStatus: "active", identityReviewedBy: "test-reviewer", identityReviewedAt: "2026-11-03T00:00:00.000Z", identityReviewReason: "Fixture product identity checked against the linked listing.", productIdentitySnapshot: identitySnapshot, productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot), createdAt: "2026-10-01T00:00:00.000Z" };
     const unverifiedVideoAsset = { ...videoAsset, id: "video-unverified-first", objectKey: `products/${product.id}/unverified-first.mp4`, rightsStatus: "unverified", rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null, sourcePublisher: null };
-    const productMediaAssets = { async listByProduct() { return [unverifiedVideoAsset, videoAsset]; } };
+    const productMediaAssets = {
+      async listByProduct() { return [unverifiedVideoAsset, videoAsset]; },
+      async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }; }
+    };
     const result = await new CampaignOrchestrator(
       campaigns as never, new StubTracking() as never, content as never, undefined, undefined, undefined,
       mediaAssets as never, undefined, productMediaAssets as never
@@ -190,7 +287,82 @@ describe("campaign orchestrator", () => {
     assert.deepEqual(result.content[0]?.mediaAssetIds, [mediaAssets.assets[0]?.id]);
     assert.equal(mediaAssets.assets[0]?.kind, "video");
     assert.equal(mediaAssets.assets[0]?.source, "object-storage");
-    assert.equal(mediaAssets.assets[0]?.reference, `affiliate-media/products/${product.id}/verified-hash.mp4`);
+    assert.equal(mediaAssets.assets[0]?.reference, `affiliate-media/products/${product.id}/unverified-first.mp4`);
+  });
+
+  it("allows autonomous Instagram campaign creation for Shopee media with unverified rights", async () => {
+    const campaigns = new StubCampaigns();
+    const content = new StubContent();
+    const identitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
+    const imageAsset = {
+      id: "shopee-image-1", productId: product.id, kind: "image", bucket: "local-volume",
+      storageBackend: "local_volume", objectKey: "shopee-image-object", mimeType: "image/jpeg",
+      byteSize: 1024, width: 1024, height: 1024, sha256: "a".repeat(64),
+      sourceUrl: "https://down-id.img.susercontent.com/file/image.jpg",
+      sourcePublisher: "Shopee Indonesia public product listing",
+      sourceProvider: "external_public_listing",
+      sourceLandingPageUrl: "https://shopee.co.id/product/123/456",
+      rightsStatus: "unverified", rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null,
+      identityStatus: "verified", deletionStatus: "active", identityReviewedBy: "test-reviewer",
+      identityReviewedAt: "2026-11-03T00:00:00.000Z",
+      identityReviewReason: "Product identity reviewed against the Shopee listing.",
+      productIdentitySnapshot: identitySnapshot,
+      productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot),
+      createdAt: "2026-10-01T00:00:00.000Z"
+    };
+    const productMediaAssets = {
+      async listByProduct() { return [imageAsset]; },
+      async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }; }
+    };
+    const result = await new CampaignOrchestrator(
+      campaigns as never, new StubTracking() as never, content as never, undefined, undefined, undefined,
+      undefined, undefined, productMediaAssets as never, true
+    ).execute({ opportunity, offer, product, idempotencyKey: "instagram-shopee-unverified-run", platforms: ["instagram"] });
+    assert.equal(result.content.length, 1);
+    assert.equal(campaigns.created, 1);
+    assert.equal(content.created.length, 1);
+  });
+
+  it("attaches Shopee media with unverified rights to a manual Instagram draft", async () => {
+    const content = new StubContent();
+    const mediaAssets = new StubMediaAssets();
+    const productWithoutImage = { ...product, imageUrl: undefined };
+    content.validateProductForPublication = async () => productWithoutImage;
+    const identitySnapshot = { version: 1 as const, productName: product.name, externalProductId: product.externalProductId, brand: null, model: null, sku: null, variant: null };
+    const imageAsset = {
+      id: "shopee-image-manual-draft", productId: product.id, kind: "image", bucket: "local-volume",
+      storageBackend: "local_volume", objectKey: "shopee-image-manual-draft", mimeType: "image/jpeg",
+      byteSize: 1024, width: 1024, height: 1024, sha256: "b".repeat(64),
+      sourceUrl: "https://down-id.img.susercontent.com/file/image.jpg",
+      sourcePublisher: "Shopee Indonesia public product listing",
+      sourceProvider: "external_public_listing",
+      sourceLandingPageUrl: "https://shopee.co.id/product/123/456",
+      rightsStatus: "unverified", rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null,
+      identityStatus: "verified", deletionStatus: "active", identityReviewedBy: "test-reviewer",
+      identityReviewedAt: "2026-11-03T00:00:00.000Z",
+      identityReviewReason: "Product identity reviewed against the Shopee listing.",
+      productIdentitySnapshot: identitySnapshot,
+      productIdentitySnapshotHash: hashProductMediaIdentitySnapshot(identitySnapshot),
+      createdAt: "2026-10-01T00:00:00.000Z"
+    };
+    const productMediaAssets = {
+      async listByProduct() { return [imageAsset]; },
+      async getCurrentProductIdentitySnapshot() { return { snapshot: identitySnapshot, hash: hashProductMediaIdentitySnapshot(identitySnapshot) }; }
+    };
+    const result = await new CampaignOrchestrator(
+      new StubCampaigns() as never, new StubTracking() as never, content as never, undefined, undefined, undefined,
+      mediaAssets as never, undefined, productMediaAssets as never, true
+    ).execute({
+      opportunity: { ...opportunity, product: productWithoutImage },
+      offer,
+      product: productWithoutImage,
+      platforms: ["instagram"],
+      manualDraft: true
+    });
+
+    assert.equal(result.content.length, 1);
+    assert.equal(result.content[0]?.mediaAssetIds?.length ?? 0, 1);
+    assert.equal(mediaAssets.assets.length, 1);
   });
 
   it("generates new campaign copy from the revalidated live product snapshot", async () => {
@@ -578,7 +750,7 @@ describe("campaign orchestrator", () => {
     assert.deepEqual(stories[0]?.products.map((item) => item.affiliateOfferId), [offer.id, secondOffer.id]);
   });
 
-  it("recovers a multi-product story without duplicating secondary tracking or content", async () => {
+  it("reconciles multi-product story membership during completed-run recovery without duplicating content or tracking", async () => {
     const secondProduct: Product = { ...product, id: "product-2", externalProductId: "external-2", name: "Hair Serum" };
     const secondOffer: AffiliateOffer = { ...offer, id: "offer-2", productId: secondProduct.id, externalOfferId: "external-offer-2", affiliateUrl: "https://affiliate.example.test/offer-2" };
     const runs = new InMemoryAutonomousRunRepository();
@@ -632,8 +804,8 @@ describe("campaign orchestrator", () => {
     assert.equal(campaigns.created, 1);
     assert.equal(tracking.created, firstTrackingCount);
     assert.equal(content.created.length, firstContentCount);
-    assert.equal(stories.length, firstStoryCount);
-    assert.equal(stories[0]?.map((item) => item.productId).join(","), [product.id, secondProduct.id].join(","));
+    assert.equal(stories.length, firstStoryCount + 1);
+    assert.equal(stories.at(-1)?.map((item) => item.productId).join(","), [product.id, secondProduct.id].join(","));
   });
 
   it("generates Indonesian campaign copy without exposing internal scoring reasons", () => {
@@ -663,5 +835,6 @@ describe("campaign orchestrator", () => {
     assert.equal(generated.cta, "Lihat detail produk");
     assert.doesNotMatch(generated.caption, /Strong commission potential/);
   });
+
 
 });

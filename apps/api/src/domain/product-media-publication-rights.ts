@@ -1,6 +1,7 @@
 import type { MediaAsset } from "./media-asset.js";
 import type { PublicationOperation } from "./publication-operation.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "./product-media-ingestion.js";
+import { hashProductMediaIdentitySnapshot, isProductMediaIdentitySnapshot } from "./product-media-identity-snapshot.js";
 
 const VERIFIED_BASES = new Set([
   "explicit_permission",
@@ -10,7 +11,86 @@ const VERIFIED_BASES = new Set([
   "platform_authorization"
 ]);
 
+/** Product identity is an independent human review, never implied by a media license. */
+export const hasVerifiedProductIdentity = (asset: ProductMediaAsset): boolean => {
+  if (
+    asset.identityStatus !== "verified" ||
+    !asset.identityReviewedBy?.trim() ||
+    !asset.identityReviewReason?.trim() ||
+    asset.identityReviewReason.trim().length < 20 ||
+    !asset.identityReviewedAt
+  ) return false;
+  const reviewedAt = Date.parse(asset.identityReviewedAt);
+  return Number.isFinite(reviewedAt) && reviewedAt <= Date.now();
+};
+
+export const hasSnapshotBoundProductIdentity = (asset: ProductMediaAsset): boolean =>
+  hasVerifiedProductIdentity(asset) &&
+  isProductMediaIdentitySnapshot(asset.productIdentitySnapshot) &&
+  Boolean(asset.productIdentitySnapshotHash) &&
+  hashProductMediaIdentitySnapshot(asset.productIdentitySnapshot) === asset.productIdentitySnapshotHash;
+
+const hasCurrentProductIdentitySnapshot = async (
+  asset: ProductMediaAsset,
+  repository: ProductMediaAssetRepository
+): Promise<boolean> => {
+  if (!hasSnapshotBoundProductIdentity(asset) || !repository.getCurrentProductIdentitySnapshot) return false;
+  const current = await repository.getCurrentProductIdentitySnapshot(asset.productId);
+  return Boolean(current &&
+    current.hash === asset.productIdentitySnapshotHash);
+};
+
+const isShopeeProductPageHost = (hostname: string): boolean => {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return host === "shopee.co.id" || host.endsWith(".shopee.co.id");
+};
+
+const isShopeePublicMediaCdnHost = (hostname: string): boolean => {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return host === "susercontent.com" || host.endsWith(".susercontent.com") ||
+    host === "shopeeusercontent.com" || host.endsWith(".shopeeusercontent.com");
+};
+
+/**
+ * Identifies media discovered on a public Shopee listing using its source and
+ * host metadata. Publisher attribution is optional provenance, not an
+ * eligibility requirement. Product identity must still be human-reviewed and
+ * bound to the current product snapshot at selection and dispatch. Rights
+ * status and rights evidence are deliberately not consulted here.
+ */
+export const hasShopeePublicListingAutoPublishEligibility = (asset: ProductMediaAsset): boolean => {
+  if (
+    (asset.sourceProvider !== "shopee-public-page" && asset.sourceProvider !== "external_public_listing") ||
+    !hasSnapshotBoundProductIdentity(asset)
+  ) return false;
+
+  try {
+    const page = new URL(asset.sourceLandingPageUrl ?? "");
+    const media = new URL(asset.sourceUrl);
+    return page.protocol === "https:" && !page.username && !page.password &&
+      isShopeeProductPageHost(page.hostname) &&
+      media.protocol === "https:" && !media.username && !media.password &&
+      isShopeePublicMediaCdnHost(media.hostname);
+  } catch {
+    return false;
+  }
+};
+
+const hasAllowedProductMediaForPublication = (asset: ProductMediaAsset): boolean =>
+  // Publication requires reviewed product identity, not a separate rights-status approval.
+  hasVerifiedProductIdentity(asset);
+
+/**
+ * Legacy metadata predicate retained for audit/reporting compatibility only.
+ * It must not be used to decide media eligibility, readiness, delivery, or
+ * publication. Product identity is enforced independently by
+ * hasVerifiedProductIdentity().
+ */
 export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
+  // This predicate describes the optional rights metadata record only.
+  // It is deliberately separate from the product-identity publication policy.
+  if (!hasVerifiedProductIdentity(asset)) return false;
+
   if (
     asset.rightsStatus !== "verified" ||
     !asset.rightsBasis ||
@@ -49,17 +129,21 @@ export const hasCurrentVerifiedRights = (asset: ProductMediaAsset): boolean => {
 };
 
 /**
- * Re-checks product-linked media immediately before provider dispatch.
- * Product-linked content must use persisted rights-verified product assets;
- * non-product organic content retains its legacy content-scoped/external path. New product media must match a persisted rights row.
+ * Legacy-named compatibility guard that re-checks product-linked media
+ * immediately before provider dispatch. Product-linked content must use
+ * persisted product-media rows and a current, snapshot-bound product-identity
+ * review. Rights status, evidence, and review are never publication gates.
  */
 export async function assertProductMediaRightsForPublication(
   mediaAssets: MediaAsset[],
   linkedProductIds: string[],
-  repository?: ProductMediaAssetRepository
+  repository?: ProductMediaAssetRepository,
+  // Retained as a compatibility parameter; publication does not require rights verification.
+  _policy: { allowShopeePublicPageMediaWithUnverifiedRights?: boolean } = {}
 ): Promise<void> {
   const linkedIds = new Set(linkedProductIds);
   const productScoped: Array<{ bucket: string; objectKey: string; productId: string }> = [];
+  const localVolumeScoped: Array<{ bucket: string; objectKey: string }> = [];
   const externalUrls: string[] = [];
 
   for (const media of mediaAssets) {
@@ -76,11 +160,19 @@ export async function assertProductMediaRightsForPublication(
     const objectKey = media.reference.slice(separator + 1);
     const segments = objectKey.split("/");
     // Product-linked promotional content must never fall back to untracked
-    // content-scoped uploads: those objects have no persisted product-rights row.
+    // content-scoped uploads: those objects have no persisted product-media row.
     // Organic content without a linked product retains the legacy upload path.
+    // Local-volume product assets use opaque UUID object keys rather than the
+    // legacy products/<productId>/... namespace. Resolve those references
+    // against persisted product-media rows below; never treat them as generic
+    // content-scoped uploads.
+    if (bucket === "local-volume") {
+      if (linkedIds.size > 0) localVolumeScoped.push({ bucket, objectKey });
+      continue;
+    }
     if (segments[0] !== "products") {
       if (linkedIds.size > 0) {
-        throw new Error("Product-linked content cannot publish unverified content-scoped media; attach a rights-verified product asset.");
+        throw new Error("Product-linked content cannot publish untracked content-scoped media; attach a persisted product-media asset.");
       }
       continue;
     }
@@ -105,6 +197,27 @@ export async function assertProductMediaRightsForPublication(
       : (await Promise.all(productIds.map((id) => repository.listByProduct(id)))).flat()
     : [];
 
+  // Read current product identity in one batch for all linked products.
+  // This keeps the dispatch gate fail-closed without one database query per asset.
+  const currentIdentitySnapshots = repository?.getCurrentProductIdentitySnapshots && productIds.length > 0
+    ? await repository.getCurrentProductIdentitySnapshots(productIds)
+    : [];
+  const currentIdentityByProduct = new Map(currentIdentitySnapshots.map((item) => [item.productId, item.hash]));
+  const identitySnapshotChecks = new Map<string, Promise<boolean>>();
+  const isIdentitySnapshotCurrent = (asset: ProductMediaAsset): Promise<boolean> => {
+    let check = identitySnapshotChecks.get(asset.productId);
+    if (!check) {
+      const currentHash = currentIdentityByProduct.get(asset.productId);
+      check = currentHash !== undefined
+        ? Promise.resolve(hasSnapshotBoundProductIdentity(asset) && currentHash === asset.productIdentitySnapshotHash)
+        : repository?.getCurrentProductIdentitySnapshots
+          ? Promise.resolve(false)
+          : hasCurrentProductIdentitySnapshot(asset, repository!);
+      identitySnapshotChecks.set(asset.productId, check);
+    }
+    return check;
+  };
+
   // Legacy content URLs remain compatible unless the URL is also registered
   // as a source for one of the linked products. Registered product-source URLs
   // must pass the same persisted provenance check as product-scoped objects.
@@ -113,14 +226,26 @@ export async function assertProductMediaRightsForPublication(
       linkedIds.has(asset.productId) && asset.sourceUrl === reference
     );
     if (matches.length === 0 && linkedIds.size === 0) continue;
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!)) {
-      throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
+    if (matches.length !== 1 || (!hasAllowedProductMediaForPublication(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!))) {
+      throw new Error("Product media provenance is missing or ambiguous, or product identity is not verified.");
     }
   }
 
-  if (productScoped.length === 0) return;
+  if (productScoped.length === 0 && localVolumeScoped.length === 0) return;
   if (!repository) {
-    throw new Error("Product media rights repository is unavailable; publication is blocked.");
+    throw new Error("Product media provenance repository is unavailable; publication is blocked.");
+  }
+
+  for (const candidate of localVolumeScoped) {
+    const matches = persisted.filter((asset) =>
+      linkedIds.has(asset.productId) &&
+      asset.storageBackend === "local_volume" &&
+      asset.bucket === candidate.bucket &&
+      asset.objectKey === candidate.objectKey
+    );
+    if (matches.length !== 1 || !hasAllowedProductMediaForPublication(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!)) {
+      throw new Error("Product media provenance is missing or ambiguous, or product identity is not verified.");
+    }
   }
 
   for (const candidate of productScoped) {
@@ -129,8 +254,8 @@ export async function assertProductMediaRightsForPublication(
       asset.bucket === candidate.bucket &&
       asset.objectKey === candidate.objectKey
     );
-    if (matches.length !== 1 || !hasCurrentVerifiedRights(matches[0]!)) {
-      throw new Error("Product media rights are missing, ambiguous, unverified, or revoked; publication is blocked.");
+    if (matches.length !== 1 || !hasAllowedProductMediaForPublication(matches[0]!) || !await isIdentitySnapshotCurrent(matches[0]!)) {
+      throw new Error("Product media provenance is missing or ambiguous, or product identity is not verified.");
     }
   }
 }
@@ -155,7 +280,7 @@ export function assertContentUnchangedSincePublicationOperation(
 
 export interface PublicationMediaIntegritySnapshot {
   mediaAssets: Array<{ id:string; contentId:string; kind:string; source:string; reference:string; mimeType:string|null; byteSize:number|null; durationSeconds:number|null; widthPx:number|null; heightPx:number|null; hasAudio:boolean|null; createdAt:string; updatedAt:string }>;
-  productMediaAssets: Array<{ id:string; productId:string; bucket:string; objectKey:string; mimeType:string; byteSize:number; sha256:string; sourceUrl:string; sourcePublisher:string|null; sourceProvider:string|null; sourceCandidateId:string|null }>;
+  productMediaAssets: Array<{ id:string; productId:string; bucket:string; objectKey:string; mimeType:string; byteSize:number; sha256:string; sourceUrl:string; sourcePublisher:string|null; sourceProvider:string|null; sourceCandidateId:string|null; productIdentitySnapshotHash:string|null }>;
 }
 export async function createPublicationMediaIntegritySnapshot(mediaAssets: MediaAsset[], linkedProductIds: string[], repository?: ProductMediaAssetRepository): Promise<PublicationMediaIntegritySnapshot> {
   const mediaSnapshot = mediaAssets.map(a => ({id:a.id,contentId:a.contentId,kind:a.kind,source:a.source,reference:a.reference,mimeType:a.mimeType??null,byteSize:a.byteSize??null,durationSeconds:a.durationSeconds??null,widthPx:a.widthPx??null,heightPx:a.heightPx??null,hasAudio:a.hasAudio??null,createdAt:a.createdAt,updatedAt:a.updatedAt})).sort((a,b)=>a.id.localeCompare(b.id));
@@ -174,7 +299,7 @@ export async function createPublicationMediaIntegritySnapshot(mediaAssets: Media
     if(uniqueProductIds.length&&media.source==="url"&&matches.length!==1) throw new Error("Product-linked external media has no unique persisted product-media identity.");
     if(uniqueProductIds.length&&media.source==="object-storage"&&key.startsWith("products/")&&matches.length!==1) throw new Error("Product-scoped media has no unique persisted product-media identity.");
   }
-  const productSnapshot=[...matched.values()].map(a=>({id:a.id,productId:a.productId,bucket:a.bucket,objectKey:a.objectKey,mimeType:a.mimeType,byteSize:a.byteSize,sha256:a.sha256,sourceUrl:a.sourceUrl,sourcePublisher:a.sourcePublisher,sourceProvider:a.sourceProvider??null,sourceCandidateId:a.sourceCandidateId??null})).sort((a,b)=>a.id.localeCompare(b.id));
+  const productSnapshot=[...matched.values()].map(a=>({id:a.id,productId:a.productId,bucket:a.bucket,objectKey:a.objectKey,mimeType:a.mimeType,byteSize:a.byteSize,sha256:a.sha256,sourceUrl:a.sourceUrl,sourcePublisher:a.sourcePublisher,sourceProvider:a.sourceProvider??null,sourceCandidateId:a.sourceCandidateId??null,productIdentitySnapshotHash:a.productIdentitySnapshotHash??null})).sort((a,b)=>a.id.localeCompare(b.id));
   return {mediaAssets:mediaSnapshot,productMediaAssets:productSnapshot};
 }
 const canonicalJson = (value: unknown): string => {
@@ -188,3 +313,7 @@ const canonicalJson = (value: unknown): string => {
 export function assertPublicationMediaIntegritySnapshot(expected: unknown,current: PublicationMediaIntegritySnapshot): void {
   if(!expected||typeof expected!=="object"||canonicalJson(expected)!==canonicalJson(current)) throw new Error("Instagram media identity or bytes changed after container creation; final publication is blocked.");
 }
+
+
+/** Preferred name: publication validates persisted provenance and current product identity. */
+export const assertProductMediaProvenanceForPublication = assertProductMediaRightsForPublication;

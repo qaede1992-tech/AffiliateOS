@@ -3,12 +3,12 @@ import type { Content, SocialAccount, TikTokPublicationApproval } from "@affilia
 import type { PublicationDispatchReservationRepository } from "./publication-dispatch-reservation.js";
 import type { AffiliatePublicationEligibilityValidator } from "./affiliate-publication-eligibility.js";
 import type { ContentService } from "./content.js";
-import type { MediaAssetRepository } from "./media-asset.js";
+import type { MediaAsset, MediaAssetRepository } from "./media-asset.js";
 import { publisherSupportsContent, type PublicationCheckResult, type SocialPublisher } from "./distribution-engine.js";
 import type { PublicationOperation } from "./publication-operation.js";
 import type { ContentProductRepository, SocialAccountRepository } from "./repository.js";
-import type { ProductMediaAssetRepository } from "./product-media-ingestion.js";
-import { assertProductMediaRightsForPublication, createPublicationMediaIntegritySnapshot } from "./product-media-publication-rights.js";
+import type { ProductMediaAsset, ProductMediaAssetRepository } from "./product-media-ingestion.js";
+import { assertProductMediaProvenanceForPublication, createPublicationMediaIntegritySnapshot } from "./product-media-publication-rights.js";
 import type { SocialCredentialResolver } from "./social-credentials.js";
 import type { SupabaseStorageClient } from "./supabase-storage.js";
 import { resolvePublisherMediaAssets } from "./publisher-media-resolver.js";
@@ -34,7 +34,9 @@ export class PublisherExecutor {
     private readonly mediaStorage?: SupabaseStorageClient,
     private readonly contentProducts?: ContentProductRepository,
     private readonly productMediaAssets?: ProductMediaAssetRepository,
-    private readonly dispatchReservations?: PublicationDispatchReservationRepository
+    private readonly dispatchReservations?: PublicationDispatchReservationRepository,
+    private readonly productMediaDeliveryUrl?: (asset: ProductMediaAsset, context: { contentId: string; reservationId: string }) => Promise<string>,
+    private readonly shopeeScrapedMediaAutoPublishEnabled = false
   ) {}
 
   async execute(contentId: string, now = new Date(), idempotencyKey = `content:${contentId}`, tiktokApproval?: TikTokPublicationApproval, jobId?: string): Promise<PublishExecutionResult> {
@@ -58,9 +60,15 @@ export class PublisherExecutor {
     if (!publisher.provider?.trim()) throw new Error("Publishers must declare a stable provider identifier before execution.");
 
     try {
-      // Apply the new product-media rights gate only to Instagram. Keep TikTok and
+      // Apply the new product-media identity/provenance gate only to Instagram. Keep TikTok and
       // other existing publisher paths unchanged during this staged rollout.
-      const mediaAssets = await this.resolveMediaAssets(content, content.platform === "instagram" && publisher.provider === "instagram-graph");
+      const instagramDispatch = content.platform === "instagram" && publisher.provider === "instagram-graph";
+      // Instagram product-media provenance and identity are validated before
+      // reserving, but provider-facing URLs are deliberately not minted until
+      // after the durable reservation has been claimed.
+      const sourceMediaAssets = instagramDispatch
+        ? await this.loadMediaAssets(content, true)
+        : undefined;
       const credential = await this.resolveCredential(account);
       let reservation: import("./publication-dispatch-reservation.js").PublicationDispatchReservation | undefined;
       if (content.platform === "instagram" && publisher.provider === "instagram-graph") {
@@ -74,7 +82,7 @@ export class PublisherExecutor {
         const snapshot = {
           content: { id: content.id, platform: content.platform, contentType: content.contentType, title: content.title ?? null, caption: content.caption ?? null, script: content.script ?? null, cta: content.cta ?? null, mediaAssetIds: content.mediaAssetIds ?? [], productId: content.productId ?? null, socialAccountId: content.socialAccountId ?? null },
           account: { id: account.id, platform: account.platform, accountReference: account.accountReference },
-          mediaAssetIds: mediaAssets.map((asset) => asset.id).sort(),
+          mediaAssetIds: (sourceMediaAssets ?? await this.resolveMediaAssets(content, false)).map((asset) => asset.id).sort(),
           ...(rawMediaAssets.length > 0 ? { mediaIntegrity } : {})
         };
         const snapshotHash = createHash("sha256").update(JSON.stringify(snapshot)).digest("hex");
@@ -94,6 +102,12 @@ export class PublisherExecutor {
         if (!dispatching) throw new Error("Instagram dispatch reservation could not be claimed; provider request was not sent.");
         reservation = dispatching;
       }
+      // Only now, after the Instagram reservation is in dispatching state,
+      // resolve provider-facing media URLs. This is the insertion point for
+      // reservation-bound local-volume delivery tokens.
+      const mediaAssets = instagramDispatch
+        ? await this.resolvePublisherAssets(content, sourceMediaAssets ?? [], reservation?.id)
+        : await this.resolveMediaAssets(content, false);
       let result: Awaited<ReturnType<SocialPublisher["publish"]>>;
       try {
         result = await publisher.publish({ content, account, credential, mediaAssets, idempotencyKey, tiktokApproval });
@@ -159,9 +173,9 @@ export class PublisherExecutor {
     if (!publisher) throw new Error(`No publisher adapter is available for provider ${operation.provider}.`);
     if (!publisher.checkPublication) throw new Error(`Publisher ${operation.provider} does not support publication status checks.`);
     // Validate configured media references before reading social credentials.
-    // Revalidate product-media provenance on every Instagram reconciliation pass,
+    // Revalidate product-media provenance and product identity on every Instagram reconciliation pass,
     // immediately before the adapter can call media_publish for a FINISHED container.
-    const mediaAssets = await this.resolveMediaAssets(content, content.platform === "instagram" && operation.provider === "instagram-graph");
+    const mediaAssets = await this.resolveMediaAssets(content, content.platform === "instagram" && operation.provider === "instagram-graph", content.platform === "instagram" && operation.provider === "instagram-graph");
     const credential = await this.resolveCredential(account);
     const result = await publisher.checkPublication({ content, account, credential, mediaAssets, operation });
     return { content, account, result };
@@ -173,7 +187,7 @@ export class PublisherExecutor {
     return this.credentialResolver.resolve(account.credentialReference);
   }
 
-  private async resolveMediaAssets(content: Content, requireProductMediaRights = false) {
+  private async loadMediaAssets(content: Content, requireProductMediaProvenance = false) {
     if (!this.mediaAssets || !content.mediaAssetIds?.length) return [];
     const assets = await Promise.all(content.mediaAssetIds.map((id) => this.mediaAssets?.findById(id)));
     if (assets.some((asset) => !asset)) throw new Error("One or more configured media assets do not exist.");
@@ -181,12 +195,50 @@ export class PublisherExecutor {
     if (resolved.some((asset) => asset.contentId !== content.id)) throw new Error("A configured media asset does not belong to the content.");
     const linkedProducts = this.contentProducts ? await this.contentProducts.listByContent(content.id) : [];
     const linkedProductIds = [...new Set([...linkedProducts.map((item) => item.productId), ...(content.productId ? [content.productId] : [])])];
-    if (requireProductMediaRights) {
+    if (requireProductMediaProvenance) {
       // Apply the provenance gate to product-scoped assets while preserving
       // legacy URL/content-scoped publisher paths during this rollout.
-      await assertProductMediaRightsForPublication(resolved, linkedProductIds, this.productMediaAssets);
+      await assertProductMediaProvenanceForPublication(resolved, linkedProductIds, this.productMediaAssets, {
+        allowShopeePublicPageMediaWithUnverifiedRights:
+          content.platform === "instagram" && this.shopeeScrapedMediaAutoPublishEnabled
+      });
     }
-    return resolvePublisherMediaAssets(content, resolved, this.mediaStorage, linkedProductIds);
+    return resolved;
+  }
+
+  private async resolvePublisherAssets(content: Content, sourceAssets: NonNullable<Awaited<ReturnType<PublisherExecutor["loadMediaAssets"]>>>, reservationId?: string, preserveLocalReferencesForStatusCheck = false): Promise<MediaAsset[]> {
+    const linkedProducts = this.contentProducts ? await this.contentProducts.listByContent(content.id) : [];
+    const linkedProductIds = [...new Set([...linkedProducts.map((item) => item.productId), ...(content.productId ? [content.productId] : [])])];
+    if (!this.productMediaAssets) return resolvePublisherMediaAssets(content, sourceAssets, this.mediaStorage, linkedProductIds);
+    const productAssets = (await Promise.all(linkedProductIds.map((id) => this.productMediaAssets!.listByProduct(id)))).flat();
+    const localByReference = new Map<string, ProductMediaAsset>();
+    for (const productAsset of productAssets) {
+      if (productAsset.storageBackend !== "local_volume") continue;
+      const reference = productAsset.bucket + "/" + productAsset.objectKey;
+      if (localByReference.has(reference)) throw new Error("Local product media reference is ambiguous.");
+      localByReference.set(reference, productAsset);
+    }
+    const resolved: MediaAsset[] = [];
+    const legacy: MediaAsset[] = [];
+    for (const asset of sourceAssets) {
+      const productAsset = asset.source === "object-storage" ? localByReference.get(asset.reference) : undefined;
+      if (!productAsset) { legacy.push(asset); continue; }
+      // Status reconciliation only needs the immutable media kind/reference metadata;
+      // the Instagram adapter never dereferences local object-storage references.
+      // Do not mint a reservation-bound public URL during a status check.
+      if (preserveLocalReferencesForStatusCheck) { resolved.push(asset); continue; }
+      if (!reservationId || !this.productMediaDeliveryUrl) throw new Error("Reservation-bound local product media delivery is not configured.");
+      const url = await this.productMediaDeliveryUrl(productAsset, { contentId: content.id, reservationId });
+      const parsed = new URL(url);
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password) throw new Error("Local product media delivery URL must be credential-free HTTPS.");
+      resolved.push({ ...asset, source: "url", reference: url });
+    }
+    return [...resolved, ...await resolvePublisherMediaAssets(content, legacy, this.mediaStorage, linkedProductIds)];
+  }
+
+  private async resolveMediaAssets(content: Content, requireProductMediaProvenance = false, preserveLocalReferencesForStatusCheck = false) {
+    const sourceAssets = await this.loadMediaAssets(content, requireProductMediaProvenance);
+    return this.resolvePublisherAssets(content, sourceAssets, undefined, preserveLocalReferencesForStatusCheck);
   }
 
   private async findAccount(content: Content): Promise<SocialAccount> {

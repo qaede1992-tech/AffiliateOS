@@ -7,8 +7,8 @@ import { join } from "node:path";
 import type { Product } from "@affiliateos/shared";
 import { isStructurallyValidMedia } from "./media-file-validation.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "./product-media-ingestion.js";
-import type { SupabaseStorageClient } from "./supabase-storage.js";
-import { hasCurrentVerifiedRights } from "./product-media-publication-rights.js";
+import type { ProductMediaStorageClient } from "./supabase-storage.js";
+import { hasSnapshotBoundProductIdentity } from "./product-media-publication-rights.js";
 
 const execFile = promisify(execFileCallback);
 const DEFAULT_MAX_OUTPUT_BYTES = 45 * 1024 * 1024;
@@ -75,8 +75,9 @@ const buildFilter = (textPath: string): string => [
 ].join(",");
 
 /**
- * Creates a silent 9:16 product promo from an already validated, private product
- * image. It never fetches marketplace pages or creates social content itself.
+ * Creates a silent 9:16 product promo from a private product image whose
+ * identity review is bound to the current product snapshot. Rights metadata is
+ * informational only. It never fetches marketplace pages or creates social content itself.
  */
 export class ProductPromoVideoRenderer {
   private readonly maxInputBytes: number;
@@ -84,7 +85,7 @@ export class ProductPromoVideoRenderer {
   private readonly runProcess: (binary: string, args: string[], timeoutMs: number) => Promise<void>;
 
   constructor(
-    private readonly storage: Pick<SupabaseStorageClient, "bucketName" | "download" | "upload" | "remove">,
+    private readonly storage: ProductMediaStorageClient,
     private readonly assets: ProductMediaAssetRepository,
     private readonly options: ProductPromoVideoRendererOptions = {}
   ) {
@@ -103,18 +104,20 @@ export class ProductPromoVideoRenderer {
   async render(product: Pick<Product, "id" | "name">): Promise<ProductPromoVideoRenderResult> {
     const existing = await this.assets.listByProduct(product.id);
     const existingVideo = existing.find((asset) => asset.kind === "video" && asset.bucket === this.storage.bucketName);
-    if (existingVideo) return { generated: false, asset: existingVideo, reason: "An existing private product video is retained to avoid duplicate renders; publication still requires current rights verification." };
+    if (existingVideo) return { generated: false, asset: existingVideo, reason: "An existing private product video is retained to avoid duplicate renders; product identity and technical readiness are evaluated separately." };
 
+    const currentIdentity = await this.assets.getCurrentProductIdentitySnapshot?.(product.id);
     const image = existing.find((asset) =>
       asset.kind === "image" &&
       asset.bucket === this.storage.bucketName &&
-      hasCurrentVerifiedRights(asset) &&
-      (asset.rightsBasis === "user_owned" || asset.rightsBasis === "public_domain")
+      hasSnapshotBoundProductIdentity(asset) &&
+      Boolean(currentIdentity?.hash) &&
+      currentIdentity?.hash === asset.productIdentitySnapshotHash
     );
     if (!image) {
       return {
         generated: false,
-        reason: "No verified private product image with a derivative-permitting rights basis is available."
+        reason: "No private product image with a current, reviewed product-identity snapshot is available."
       };
     }
     if (!this.storage.download) return { generated: false, reason: "Supabase Storage download is not available in this runtime." };
@@ -190,6 +193,12 @@ export class ProductPromoVideoRenderer {
         rightsBasis: null,
         rightsEvidenceUrl: null,
         rightsVerifiedAt: null,
+        identityStatus: "pending",
+        identityReviewedBy: null,
+        identityReviewedAt: null,
+        identityReviewReason: null,
+        productIdentitySnapshot: null,
+        productIdentitySnapshotHash: null,
         createdAt: new Date().toISOString()
       };
       try {

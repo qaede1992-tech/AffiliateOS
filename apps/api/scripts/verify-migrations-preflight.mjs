@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import { readFile } from "node:fs/promises";
 import { Client } from "pg";
 import {
@@ -14,9 +12,10 @@ import {
   findCompensatedHistoricalMigrationGaps
 } from "./migration-ledger-preflight.mjs";
 
-const connectionString = process.env.DATABASE_URL;
+// Match drizzle.config.ts: inspect the same target and role that will apply migrations.
+const connectionString = process.env.MIGRATION_DATABASE_URL ?? process.env.DATABASE_URL;
 if (!connectionString) {
-  throw new Error("DATABASE_URL is required for the read-only migration preflight.");
+  throw new Error("MIGRATION_DATABASE_URL or DATABASE_URL is required for the read-only migration preflight.");
 }
 
 const journal = JSON.parse(await readFile(new URL("../drizzle/meta/_journal.json", import.meta.url), "utf8"));
@@ -162,7 +161,7 @@ try {
   }
 
   console.log(
-    `Read-only production migration preflight passed: ${migrationRows.length} ledger rows hash-verified; latest applied timestamp ${latestAppliedTimestamp}; ${pendingMigrations.length} newer pending migration(s); ${compensatedTags.size} explicitly compensated historical gap(s).`
+    `Read-only migration ledger preflight passed: ${migrationRows.length} ledger rows hash-verified; latest applied timestamp ${latestAppliedTimestamp}; ${pendingMigrations.length} newer pending migration(s); ${compensatedTags.size} explicitly compensated historical gap(s). Schema-contract verification runs after the pending migrations are applied.`
   );
   if (pendingMigrations.length > 0) {
     console.log(`Pending migration suffix: ${pendingMigrations.map((migration) => migration.tag).join(", ")}`);
@@ -174,19 +173,3 @@ try {
   await client.end();
 }
 
-
-const verifierPath = fileURLToPath(new URL("./verify-migrations.mjs", import.meta.url));
-const verification = spawnSync(
-  process.execPath,
-  [verifierPath, "--allow-pending-suffix"],
-  {
-    env: {
-      ...process.env,
-      MIGRATION_PREFLIGHT_PENDING_TAGS: pendingMigrationTags.join(",")
-    },
-    stdio: "inherit"
-  }
-);
-if (verification.error) throw verification.error;
-if (verification.signal) throw new Error(`Schema verifier terminated by signal ${verification.signal}.`);
-process.exitCode = verification.status ?? 1;

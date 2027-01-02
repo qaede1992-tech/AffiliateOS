@@ -33,6 +33,7 @@ const environmentSchema = z.object({
   API_PORT: z.coerce.number().int().positive().default(3001),
   DATABASE_URL: z.string().url().refine((value) => /^postgres(?:ql)?:\/\//.test(value), { message: "DATABASE_URL must use the postgres:// or postgresql:// protocol." }),
   API_AUTH_TOKEN: z.string().trim().min(32).optional(),
+  PUBLIC_SHOP_URL: z.preprocess((value) => value === "" ? undefined : value, z.string().url().refine((value) => { const url = new URL(value); return url.protocol === "https:" && url.pathname.replace(/\/+$/, "") === "/shop" && !url.username && !url.password && !url.search && !url.hash; }, { message: "PUBLIC_SHOP_URL must be an HTTPS /shop URL without credentials, query, or fragment." }).optional()),
   API_AUTH_OPERATOR_ID: z.string().trim().min(1).default("development-operator"),
   API_AUTH_OPERATOR_ROLE: z.enum(["admin", "operator", "viewer"]).default("admin"),
   AUTONOMOUS_CYCLE_ENABLED: booleanEnvironment,
@@ -55,12 +56,17 @@ const environmentSchema = z.object({
   SHOPEE_CONVERSION_SYNC_LOOKBACK_HOURS: z.coerce.number().positive().max(31 * 24).default(8 * 24),
   SHOPEE_AFFILIATE_CREDENTIAL_REFERENCE: z.string().trim().optional(),
   SHOPEE_AFFILIATE_MARKET: z.string().trim().regex(/^[A-Za-z]{2}$/).default("ID"),
+  AFFILIATEOS_SHOPEE_PUBLIC_MEDIA_DISCOVERY: booleanEnvironment,
+  // Legacy automation flag retained for compatibility. Usage-rights metadata
+  // is not a publication gate; current product identity and integrity checks remain required.
+  AFFILIATEOS_SHOPEE_SCRAPED_MEDIA_AUTO_PUBLISH: booleanEnvironment,
   SHOPEE_AFFILIATE_API_VERSION: z.string().trim().regex(/^v\d+$/).default("v2"),
   TIKTOK_CLIENT_KEY: z.string().trim().optional(),
   TIKTOK_CLIENT_SECRET: z.string().optional(),
   INSTAGRAM_CLIENT_ID: z.string().trim().optional(),
   INSTAGRAM_CLIENT_SECRET: z.string().optional(),
   OPENVERSE_CLIENT_ID: z.string().trim().min(1).optional(),
+  BRAVE_SEARCH_API_KEY: z.preprocess((value) => value === "" ? undefined : value, z.string().trim().min(1).optional()),
   OPENVERSE_CLIENT_SECRET: z.string().min(1).optional(),
   OPENAI_API_KEY: z.preprocess((value) => value === "" ? undefined : value, z.string().trim().min(1).optional()),
   AI_PRODUCT_IMAGE_GENERATION_ENABLED: booleanEnvironment,
@@ -70,12 +76,29 @@ const environmentSchema = z.object({
   SOCIAL_CREDENTIAL_STORE_KEY: z.string().trim().min(32).optional(),
   SUPABASE_URL: z.preprocess((value) => value === "" ? undefined : value, z.string().url().optional()),
   SUPABASE_STORAGE_SERVICE_KEY: z.preprocess((value) => value === "" ? undefined : value, z.string().min(1).optional()),
-  SUPABASE_MEDIA_BUCKET: z.preprocess((value) => value === "" ? undefined : value, z.string().trim().min(1).default("affiliate-media"))
+  SUPABASE_MEDIA_BUCKET: z.preprocess((value) => value === "" ? undefined : value, z.string().trim().min(1).default("affiliate-media")),
+  PRODUCT_MEDIA_DELIVERY_SIGNING_KEY: z.preprocess((value) => value === "" ? undefined : value, z.string().trim().min(32).optional()),
+  PRODUCT_MEDIA_STORAGE_PATH: z.preprocess((value) => value === "" ? undefined : value, z.string().trim().min(1).optional()),
+  PRODUCT_MEDIA_PUBLIC_BASE_URL: z.preprocess((value) => value === "" ? undefined : value, z.string().url().refine((value) => value.startsWith("https://"), { message: "PRODUCT_MEDIA_PUBLIC_BASE_URL must use HTTPS." }).optional())
 }).superRefine((value, context) => {
   if (value.AI_PRODUCT_IMAGE_GENERATION_ENABLED && !value.OPENAI_API_KEY) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["OPENAI_API_KEY"], message: "OPENAI_API_KEY is required when AI product image generation is enabled." });
   }
-  if (value.AI_PRODUCT_IMAGE_GENERATION_ENABLED && (!value.SUPABASE_URL || !value.SUPABASE_STORAGE_SERVICE_KEY)) {
+  const hasPersistentProductMediaStorage = Boolean(value.PRODUCT_MEDIA_STORAGE_PATH && value.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY && value.PRODUCT_MEDIA_PUBLIC_BASE_URL);
+  const localProductMediaSettings = [
+    value.PRODUCT_MEDIA_STORAGE_PATH,
+    value.PRODUCT_MEDIA_DELIVERY_SIGNING_KEY,
+    value.PRODUCT_MEDIA_PUBLIC_BASE_URL
+  ];
+  const configuredLocalProductMediaSettings = localProductMediaSettings.filter(Boolean).length;
+  if (configuredLocalProductMediaSettings !== 0 && configuredLocalProductMediaSettings !== localProductMediaSettings.length) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["PRODUCT_MEDIA_STORAGE_PATH"],
+      message: "PRODUCT_MEDIA_STORAGE_PATH, PRODUCT_MEDIA_DELIVERY_SIGNING_KEY, and PRODUCT_MEDIA_PUBLIC_BASE_URL must be configured together."
+    });
+  }
+  if (value.AI_PRODUCT_IMAGE_GENERATION_ENABLED && !hasPersistentProductMediaStorage && (!value.SUPABASE_URL || !value.SUPABASE_STORAGE_SERVICE_KEY)) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["SUPABASE_STORAGE_SERVICE_KEY"], message: "Supabase private Storage must be configured when AI product image generation is enabled." });
   }
   if (Boolean(value.OPENVERSE_CLIENT_ID) !== Boolean(value.OPENVERSE_CLIENT_SECRET)) {

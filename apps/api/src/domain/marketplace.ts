@@ -13,6 +13,7 @@ export class MarketplaceService {
   async listProviders(): Promise<MarketplaceProviderInfo[]> { const configured = await this.connections.list(); return this.registry.list().map((provider) => ({ slug: provider.slug, displayName: provider.displayName, connectionMode: provider.connectionMode, configured: configured.some((connection) => connection.providerSlug === provider.slug), capabilities: [...provider.capabilities], supportsConnectionTest: Boolean(provider.testConnection) })); }
   async listConnections(): Promise<MarketplaceConnectionView[]> { return (await this.connections.list()).map(this.toView); }
   async listProducts(): Promise<Product[]> { return this.products.list(); }
+  async findProductById(productId: string): Promise<Product | undefined> { return this.products.findById(productId); }
   async listProductsPage(input: { limit: number; cursor?: string; query?: string }) {
     let afterId: string | undefined;
     if (input.cursor) {
@@ -55,6 +56,25 @@ export class MarketplaceService {
     if (imageUrl === product.imageUrl && videoUrl === product.videoUrl) return { product, changed: false };
     const updated = await this.products.save({ ...product, imageUrl, videoUrl, updatedAt: now() });
     return { product: updated, changed: true };
+  }
+  async updateProductIdentity(productId: string, input: { brand?: string | null; model?: string | null; sku?: string | null; variant?: string | null }): Promise<Product> {
+    const id = productId.trim();
+    if (!id) throw new DomainError("INVALID_PRODUCT_ID", "Product ID is required.", 400);
+    const product = await this.products.findById(id);
+    if (!product) throw new DomainError("PRODUCT_NOT_FOUND", "The product does not exist.", 404);
+    const signals = product.discoverySignals ?? {};
+    const identity = { ...(signals.productIdentity ?? {}) };
+    for (const field of ["brand", "model", "sku", "variant"] as const) {
+      const value = input[field];
+      if (value === undefined) continue;
+      if (value === null || value.trim().length === 0) delete identity[field];
+      else identity[field] = value.trim();
+    }
+    const hasIdentity = Object.keys(identity).length > 0;
+    const discoverySignals = { ...signals, ...(hasIdentity ? { productIdentity: identity } : {}) };
+    if (!hasIdentity) delete (discoverySignals as { productIdentity?: unknown }).productIdentity;
+    if (JSON.stringify(discoverySignals) === JSON.stringify(signals)) return product;
+    return this.products.save({ ...product, discoverySignals: Object.keys(discoverySignals).length ? discoverySignals : undefined, updatedAt: now() });
   }
   async listAffiliateOffers(): Promise<AffiliateOffer[]> { return this.offers.list(); }
   async listAffiliateOffersPage(input: { limit: number; cursor?: string }) {
@@ -386,7 +406,6 @@ function normalizeDiscoverySignals(metadata: Record<string, unknown> | undefined
     ...(typeof rawQuality.capturedAt === "string" ? { capturedAt: rawQuality.capturedAt } : existing?.dataQuality?.capturedAt ? { capturedAt: existing.dataQuality.capturedAt } : {})
   };
   const hasProductIdentity = Object.keys(productIdentity).length > 0;
-  if (audienceReachScore === undefined && viewCount === undefined && impressionCount === undefined && engagementCount === undefined && capturedAt === undefined && Object.keys(dataQuality).length === 0 && !hasProductIdentity) return undefined;
   const rawMediaImport = source.mediaImport && typeof source.mediaImport === "object" && !Array.isArray(source.mediaImport) ? source.mediaImport as Record<string, unknown> : undefined;
   const parseMediaSource = (value: unknown) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
@@ -402,6 +421,7 @@ function normalizeDiscoverySignals(metadata: Record<string, unknown> | undefined
     ...(parseMediaSource(rawMediaImport?.image) ?? existing?.mediaImport?.image ? { image: parseMediaSource(rawMediaImport?.image) ?? existing?.mediaImport?.image } : {}),
     ...(parseMediaSource(rawMediaImport?.video) ?? existing?.mediaImport?.video ? { video: parseMediaSource(rawMediaImport?.video) ?? existing?.mediaImport?.video } : {})
   };
+  if (audienceReachScore === undefined && viewCount === undefined && impressionCount === undefined && engagementCount === undefined && capturedAt === undefined && Object.keys(dataQuality).length === 0 && !hasProductIdentity && Object.keys(mediaImport).length === 0) return undefined;
   return { audienceReachScore, viewCount, impressionCount, engagementCount, capturedAt, ...(Object.keys(dataQuality).length ? { dataQuality } : {}), ...(hasProductIdentity ? { productIdentity } : {}), ...(Object.keys(mediaImport).length ? { mediaImport } : {}) };
 }
 function numberInRange(value: unknown, min: number, max: number): number | undefined { return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max ? value : undefined; }

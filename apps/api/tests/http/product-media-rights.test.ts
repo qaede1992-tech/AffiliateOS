@@ -213,8 +213,8 @@ test("admin can list product media and verify rights with credential-free HTTPS 
     assert.equal(listed.json().data[0].rightsStatus, "unverified");
     const listedAsset = listed.json().data[0];
     assert.equal(listedAsset.technicalReadiness.instagram.platform, "instagram");
-    assert.equal(listedAsset.technicalReadiness.instagram.status, "review_required");
-    assert.ok(listedAsset.technicalReadiness.instagram.checks.some((item: { key: string; status: string }) => item.key === "platform_rules" && item.status === "unknown"));
+    assert.equal(listedAsset.technicalReadiness.instagram.status, "not_ready");
+    assert.ok(listedAsset.technicalReadiness.instagram.checks.some((item: { key: string; status: string }) => item.key === "format" && item.status === "fail"));
     assert.equal(listedAsset.technicalReadiness.tiktok.platform, "tiktok");
     assert.equal(listedAsset.technicalReadiness.tiktok.status, "review_required");
     assert.ok(listedAsset.technicalReadiness.tiktok.checks.some((item: { key: string; status: string }) => item.key === "dimensions" && item.status === "unknown"));

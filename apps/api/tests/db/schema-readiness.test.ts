@@ -9,7 +9,9 @@ const completeSchema = {
   hasProductMediaCandidateReviewAudits: true,
   hasProductMediaCandidateReviewAuditColumns: true,
   hasProductMediaProvenanceColumns: true,
-  hasProductMediaCandidateReviewColumns: true
+  hasProductMediaCandidateReviewColumns: true,
+  hasProductMediaProviderCooldowns: true,
+  hasProductMediaProviderCooldownColumns: true
 };
 
 const executorFor = (rows: unknown[]) => ({
@@ -35,6 +37,8 @@ test("accepts a database with the complete product media schema", async () => {
   assert.match(statement, /reviewed_by/);
   assert.match(statement, /reviewed_at/);
   assert.match(statement, /review_reason/);
+  assert.match(statement, /product_media_provider_cooldowns/);
+  assert.match(statement, /paused_until/);
 });
 
 test("rejects each missing product media schema dependency", async () => {

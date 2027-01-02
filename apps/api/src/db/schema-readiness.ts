@@ -12,6 +12,8 @@ type MediaSchemaReadinessRow = {
   hasProductMediaCandidateReviewAuditColumns: boolean;
   hasProductMediaProvenanceColumns: boolean;
   hasProductMediaCandidateReviewColumns: boolean;
+  hasProductMediaProviderCooldowns: boolean;
+  hasProductMediaProviderCooldownColumns: boolean;
 };
 
 /**
@@ -70,7 +72,16 @@ export async function assertMediaSchemaReady(db: ReadinessDatabase): Promise<voi
         WHERE table_schema = 'public'
           AND table_name = 'product_media_candidates'
           AND column_name IN ('reviewed_by', 'reviewed_at', 'review_reason')
-      ) AS "hasProductMediaCandidateReviewColumns"
+      ) AS "hasProductMediaCandidateReviewColumns",
+      to_regclass('public.product_media_provider_cooldowns') IS NOT NULL
+        AS "hasProductMediaProviderCooldowns",
+      (
+        SELECT count(*) = 4
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'product_media_provider_cooldowns'
+          AND column_name IN ('provider_key', 'paused_until', 'reason', 'updated_at')
+      ) AS "hasProductMediaProviderCooldownColumns"
   `);
 
   const row = result.rows?.[0] as MediaSchemaReadinessRow | undefined;
@@ -80,7 +91,9 @@ export async function assertMediaSchemaReady(db: ReadinessDatabase): Promise<voi
     row.hasProductMediaCandidateReviewAudits !== true ||
     row.hasProductMediaCandidateReviewAuditColumns !== true ||
     row.hasProductMediaProvenanceColumns !== true ||
-    row.hasProductMediaCandidateReviewColumns !== true
+    row.hasProductMediaCandidateReviewColumns !== true ||
+    row.hasProductMediaProviderCooldowns !== true ||
+    row.hasProductMediaProviderCooldownColumns !== true
   ) {
     throw new Error("Required product media schema is incomplete.");
   }

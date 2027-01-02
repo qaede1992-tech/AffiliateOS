@@ -52,7 +52,7 @@ test("admin can upload product-scoped media and rights remain unverified", async
     const response = await app.inject({
       method: "POST",
       url: `/api/v1/products/${productId}/media-upload?kind=image`,
-      headers: { "content-type": "application/octet-stream", "content-length": String(png.byteLength), "x-media-mime-type": "image/png" },
+      headers: { "content-type": "application/octet-stream", "content-length": String(png.byteLength), "x-media-mime-type": "image/png", "x-media-source-publisher": "Pemilik media yang menyatakan izin" },
       payload: png
     });
     assert.equal(response.statusCode, 201);

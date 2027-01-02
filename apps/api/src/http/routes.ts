@@ -6,10 +6,12 @@ import type { Services } from "../domain/container.js";
 import type { PublicShopCatalogItem } from "../domain/repository.js";
 import type { ProviderEventStore } from "../db/provider-events.js";
 import { captureRawBody, getRawBody } from "./raw-body.js";
-import { createAffiliateSchema, affiliateOfferVerificationQuerySchema, productCollectionQuerySchema, affiliateOfferCollectionQuerySchema, createConversionSchema, createOfferSchema, scoreProductSchema, conversionIdSchema, createConversionAttributionSchema, marketplaceLinkSchema, marketplaceProductParamsSchema, marketplaceSearchSchema, marketplaceSlugSchema, marketplaceConversionSyncSchema, createMarketplaceConnectionSchema, marketplaceEnableSchema, bindAffiliateAccountSchema, updateMarketplaceConnectionSchema, createCampaignSchema, updateCampaignSchema, campaignCollectionQuerySchema, campaignIdSchema, campaignOfferParamsSchema, autonomousRunIdSchema, autonomousRunQuerySchema, autonomousDecisionAuditQuerySchema, trackingLinkQuerySchema, trackingLinkCollectionQuerySchema, trackingLinkStatsBatchSchema, createTrackingLinkSchema, trackingLinkIdSchema, recordClickSchema, contentQuerySchema, contentCollectionQuerySchema, contentIdSchema, contentStoryProductsSchema, attachProductMediaSchema, createContentSchema, updateContentSchema, scheduleContentSchema, socialAccountIdSchema, createSocialAccountSchema, updateSocialAccountSchema, socialCredentialRotationSchema, socialOAuthStartSchema, socialOAuthCallbackSchema, publicationJobIdSchema, publicationJobCollectionQuerySchema, tiktokPublicationApprovalSchema, importShopeeAffiliateFeedSchema, importShopeeAffiliateCsvSchema, productMediaParamsSchema, updateProductMediaSchema, generateProductImageSchema, reviewProductMediaIdentitySchema, productMediaRightsParamsSchema, updateProductMediaRightsSchema, productMediaCandidateListQuerySchema, productMediaCandidateReviewParamsSchema, reviewProductMediaCandidateSchema, shopeeCommissionReportSchema, publicShopQuerySchema, createShopeeAffiliateLinkIntakeSchema, shopeeAffiliateLinkIntakeParamsSchema } from "./validation.js";
+import { createAffiliateSchema, affiliateOfferVerificationQuerySchema, productCollectionQuerySchema, affiliateOfferCollectionQuerySchema, createConversionSchema, createOfferSchema, scoreProductSchema, conversionIdSchema, createConversionAttributionSchema, marketplaceLinkSchema, marketplaceProductParamsSchema, marketplaceSearchSchema, marketplaceSlugSchema, marketplaceConversionSyncSchema, createMarketplaceConnectionSchema, marketplaceEnableSchema, bindAffiliateAccountSchema, updateMarketplaceConnectionSchema, createCampaignSchema, manualInstagramDraftSchema, updateCampaignSchema, campaignCollectionQuerySchema, campaignIdSchema, campaignOfferParamsSchema, autonomousRunIdSchema, autonomousRunQuerySchema, autonomousDecisionAuditQuerySchema, autonomousPlatformsQuerySchema, autonomousCycleRunSchema, trackingLinkQuerySchema, trackingLinkCollectionQuerySchema, trackingLinkStatsBatchSchema, createTrackingLinkSchema, trackingLinkIdSchema, recordClickSchema, contentQuerySchema, contentCollectionQuerySchema, contentIdSchema, confirmInstagramStoryPublicationSchema, contentStoryProductsSchema, attachProductMediaSchema, createContentSchema, updateContentSchema, scheduleContentSchema, socialAccountIdSchema, createSocialAccountSchema, updateSocialAccountSchema, socialCredentialRotationSchema, socialOAuthStartSchema, socialOAuthCallbackSchema, publicationJobIdSchema, publicationJobCollectionQuerySchema, tiktokPublicationApprovalSchema, importShopeeAffiliateFeedSchema, importShopeeAffiliateCsvSchema, productMediaParamsSchema, updateProductMediaSchema, updateProductIdentitySchema, generateProductImageSchema, reviewProductMediaIdentitySchema, productMediaRightsParamsSchema, deleteProductMediaSchema, updateProductMediaRightsSchema, productMediaCandidateListQuerySchema, productMediaCandidateReviewParamsSchema, reviewProductMediaCandidateSchema, externalProductMediaCandidateSchema, shopeeCommissionReportSchema, publicShopQuerySchema, createShopeeAffiliateLinkIntakeSchema, shopeeAffiliateLinkIntakeParamsSchema } from "./validation.js";
 import { ProductOpportunityService } from "../domain/foundations.js";
 import { auditSecurityEvent } from "./app-audit.js";
 import { ProductMediaCandidateImportError } from "../domain/product-media-candidate-import.js";
+import { ExternalProductMediaCandidateError } from "../domain/external-product-media-candidate.js";
+import { ProductMediaDeletionBlockedError } from "../domain/product-media-ingestion.js";
 import { requireAdmin, requireOperator } from "./auth.js";
 import { buildPerformanceIndex } from "../domain/performance-index.js";
 import { determineAutonomousHealthStatus } from "../domain/autonomous-health-status.js";
@@ -20,7 +22,7 @@ import { ProductIllustrativeImageGenerationError } from "../domain/product-illus
 import { parseShopeeAffiliateCsv } from "../domain/shopee-affiliate-csv.js";
 import { Readable } from "node:stream";
 import { evaluateProductMediaAssetReadiness } from "../domain/media-readiness-evaluator.js";
-import { hasCurrentVerifiedRights } from "../domain/product-media-publication-rights.js";
+import { hasSnapshotBoundProductIdentity } from "../domain/product-media-publication-rights.js";
 import { IllustrativeProductVideoPreviewError } from "../domain/illustrative-product-video-preview.js";
 const list = <T>(data: T[]): ListResponse<T> => ({ data });
 const toPublicHttpsMediaUrl = (value?: string): string | undefined => {
@@ -68,6 +70,43 @@ const isMissingProductMediaCandidatesTable = (error: unknown): boolean => {
   return false;
 };
 export function registerResourceRoutes(app: FastifyInstance, services: Services, providerEvents?: ProviderEventStore): void {
+  // Admin-issued short-lived preview URL for local product media; it does not grant publication rights.
+  app.get<{ Params: { token: string } }>("/api/v1/product-media/preview/:token", async (request, reply) => {
+    if (!services.productMediaPreviewDelivery || request.params.token.length > 2048) {
+      return reply.status(404).send({ error: "PRODUCT_MEDIA_NOT_FOUND", message: "Media is unavailable." });
+    }
+    try {
+      const delivered = await services.productMediaPreviewDelivery(request.params.token);
+      return reply
+        .header("Cache-Control", "private, no-store, max-age=0")
+        .header("Content-Length", String(delivered.bytes.byteLength))
+        .header("X-Content-Type-Options", "nosniff")
+        .type(delivered.asset.mimeType)
+        .send(Buffer.from(delivered.bytes));
+    } catch {
+      return reply.status(404).send({ error: "PRODUCT_MEDIA_NOT_FOUND", message: "Media is unavailable." });
+    }
+  });
+  // Instagram fetches this short-lived bearer URL without AffiliateOS operator credentials.
+  // The token is not sufficient by itself: the injected service re-checks the asset,
+  // current product identity snapshot, active dispatch reservation and on-disk SHA-256 before returning bytes.
+  app.get<{ Params: { token: string } }>("/api/v1/product-media/delivery/:token", async (request, reply) => {
+    if (!services.productMediaDelivery || request.params.token.length > 2048) {
+      return reply.status(404).send({ error: "PRODUCT_MEDIA_NOT_FOUND", message: "Media is unavailable." });
+    }
+    try {
+      const delivered = await services.productMediaDelivery(request.params.token);
+      return reply
+        .header("Cache-Control", "private, no-store, max-age=0")
+        .header("Content-Length", String(delivered.bytes.byteLength))
+        .header("X-Content-Type-Options", "nosniff")
+        .type(delivered.asset.mimeType)
+        .send(Buffer.from(delivered.bytes));
+    } catch {
+      // Do not distinguish invalid tokens, missing assets, revoked rights or stale reservations.
+      return reply.status(404).send({ error: "PRODUCT_MEDIA_NOT_FOUND", message: "Media is unavailable." });
+    }
+  });
   // Keep the upload parser encapsulated so the global JSON/body parser and 1 MiB limit remain unchanged.
   app.register(async (mediaApp) => {
     mediaApp.addContentTypeParser("application/octet-stream", (_request, payload, done) => {
@@ -231,7 +270,11 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
         return reply.status(result.generated ? 201 : 200).send(result);
       } catch (error) {
         if (error instanceof ProductIllustrativeImageGenerationError) {
-          request.log.warn({ code: error.code }, "AI abstract product illustration rejected");
+          request.log.warn({
+            code: error.code,
+            ...(error.providerStatus ? { providerStatus: error.providerStatus } : {}),
+            ...(error.providerCode ? { providerCode: error.providerCode } : {})
+          }, "AI abstract product illustration rejected");
           if (error.code === "PRODUCT_NOT_FOUND") {
             return reply.status(404).send({ error: error.code, message: "The target product was not found." });
           }
@@ -276,7 +319,7 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
             return reply.status(404).send({ error: error.code, message: "The product or reference image was not found." });
           }
           if (error.code === "REFERENCE_NOT_ELIGIBLE") {
-            return reply.status(409).send({ error: error.code, message: "A private, rights-verified, user-owned reference image is required." });
+            return reply.status(409).send({ error: error.code, message: "A private reference image with current, reviewed product identity is required." });
           }
           if (error.code === "AI_PROVIDER_UNAVAILABLE") {
             return reply.status(503).send({ error: error.code, message: "The AI image provider is temporarily unavailable." });
@@ -313,7 +356,9 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
   app.get("/api/v1/publication-jobs/:jobId", writeGuard, async (request, reply) => { const { jobId } = publicationJobIdSchema.parse(request.params); const job = await services.publicationJobs.get(jobId); if (!job) return reply.status(404).send({ error: "PUBLICATION_JOB_NOT_FOUND", message: "Publication job does not exist." }); const content = await services.content.get(job.contentId); return { ...job, content }; });
   app.get("/api/v1/publishers/readiness", writeGuard, async () => list(await services.publisherReadiness.list()));
   app.get("/api/v1/autonomous/status", writeGuard, async () => services.autonomousScheduler.status);
-  app.get("/api/v1/autonomous/preview", writeGuard, async () => services.autonomousScheduler.previewSelection());
+  app.get("/api/v1/autonomous/preview", writeGuard, async (request) =>
+    services.autonomousScheduler.previewSelection(autonomousPlatformsQuerySchema.parse(request.query))
+  );
   app.get("/api/v1/autonomous/health", writeGuard, async () => {
     const [accepted, processing, failed, recoverable, publishers] = await Promise.all([
       services.autonomousRuns.list({ status: "accepted", limit: 100 }),
@@ -355,12 +400,14 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
   app.get("/api/v1/autonomous/runs/:runId", writeGuard, async (request) => { const { runId } = autonomousRunIdSchema.parse(request.params); return services.autonomousRuns.findById(runId); });
   app.post("/api/v1/autonomous/runs/:runId/retry", writeGuard, async (request) => { const { runId } = autonomousRunIdSchema.parse(request.params); const run = await services.autonomousRuns.retry(runId); auditSecurityEvent(request.log, request, "autonomous_run_retry_requested", { runId, status: run.status, attemptCount: String(run.attemptCount) }); return run; });
   app.post("/api/v1/autonomous/cycles/run", writeGuard, async (request, reply) => {
-    const result = await services.autonomousScheduler.runNow();
+    const input = autonomousCycleRunSchema.parse(request.body ?? {});
+    const result = await services.autonomousScheduler.runNow(input);
     const status = services.autonomousScheduler.status;
     auditSecurityEvent(request.log, request, "autonomous_cycle_triggered", {
       executed: Boolean(result),
       active: status.active,
-      skipReason: status.lastSkipReason
+      skipReason: status.lastSkipReason,
+      platforms: input.platforms?.join(",") ?? "default"
     });
     if (result) return reply.status(200).send({ status: "completed", result });
     if (status.active) return reply.status(202).send({ status: "already_running" });
@@ -383,8 +430,14 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
   app.post("/api/v1/conversions/:conversionId/attribution", writeGuard, async (request, reply) => { const params = conversionIdSchema.parse(request.params); const attribution = await services.attribution.create(params.conversionId, createConversionAttributionSchema.parse(request.body)); return reply.status(201).send(attribution); }); app.get("/api/v1/conversions/:conversionId/attribution", async (request) => { const { conversionId } = conversionIdSchema.parse(request.params); const attribution = await services.attribution.get(conversionId); return attribution ?? { conversionId, attributed: false }; });
   app.get<{ Reply: ListResponse<Commission> }>("/api/v1/commissions", async () => list(await services.commissions.list())); app.post("/api/v1/product-opportunities/score", writeGuard, async (request) => {
     const input = scoreProductSchema.parse(request.body);
-    const assets = services.productMediaAssets
-      ? (await services.productMediaAssets.listByProduct(input.product.id)).filter(hasCurrentVerifiedRights)
+    const mediaRepository = services.productMediaAssets;
+    const currentIdentity = mediaRepository?.getCurrentProductIdentitySnapshot
+      ? await mediaRepository.getCurrentProductIdentitySnapshot(input.product.id)
+      : undefined;
+    const assets = mediaRepository && currentIdentity
+      ? (await mediaRepository.listByProduct(input.product.id)).filter((asset) =>
+          hasSnapshotBoundProductIdentity(asset) && asset.productIdentitySnapshotHash === currentIdentity.hash
+        )
       : [];
     const platformScores = (["instagram", "tiktok"] as const).map((platform) => {
       if (assets.length === 0) return 0;
@@ -434,6 +487,7 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
         externalProductId: row.externalProductId,
         externalOfferId: `feed:${row.externalProductId}`,
         name: row.name,
+        ...(row.category ? { category: row.category } : {}),
         priceCents: row.priceRupiah * 100,
         currency: "IDR",
         productUrl: row.productUrl,
@@ -546,6 +600,10 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
     const mediaAssets = mediaRepository && typeof mediaRepository.listByProducts === "function" && productsWithMedia.length > 0
       ? await mediaRepository.listByProducts(productsWithMedia.map((product) => product.id))
       : [];
+    const currentIdentitySnapshots = mediaRepository?.getCurrentProductIdentitySnapshots && productsWithMedia.length > 0
+      ? await mediaRepository.getCurrentProductIdentitySnapshots(productsWithMedia.map((product) => product.id))
+      : [];
+    const currentIdentityByProduct = new Map(currentIdentitySnapshots.map((item) => [item.productId, item.hash]));
     const getVerifiedMediaUrl = (product: PublicShopCatalogItem, kind: "image" | "video"): string | undefined => {
       const rawUrl = kind === "image" ? product.imageUrl : product.videoUrl;
       const safeUrl = toPublicHttpsMediaUrl(rawUrl ?? undefined);
@@ -555,7 +613,9 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
       );
       if (matchingAssets.length !== 1) return undefined;
       const asset = matchingAssets[0];
-      if (!asset || asset.kind !== kind || !hasCurrentVerifiedRights(asset)) return undefined;
+      if (!asset || asset.kind !== kind || !hasSnapshotBoundProductIdentity(asset) ||
+          !currentIdentityByProduct.get(product.id) ||
+          currentIdentityByProduct.get(product.id) !== asset.productIdentitySnapshotHash) return undefined;
       if (asset.identityStatus !== "not_required" && asset.identityStatus !== "verified") return undefined;
       return safeUrl;
     };
@@ -574,6 +634,100 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
     const result = await services.marketplace.updateProductMediaWithChange(productId, input);
     if (result.changed && (input.imageUrl || input.videoUrl)) void services.autonomousScheduler.trigger();
     return result.product;
+  });
+  app.patch("/api/v1/products/:productId/identity", adminGuard, async (request) => {
+    const { productId } = productMediaParamsSchema.parse(request.params);
+    const input = updateProductIdentitySchema.parse(request.body);
+    return services.marketplace.updateProductIdentity(productId, input);
+  });
+  app.post("/api/v1/products/:productId/pre-media-eligibility/refresh", adminGuard, async (request, reply) => {
+    const { productId } = productMediaParamsSchema.parse(request.params);
+    const refresh = services.preMediaEligibilityRefresh;
+    if (!refresh) return reply.status(503).send({ error: "PRE_MEDIA_ELIGIBILITY_REFRESH_UNAVAILABLE", message: "Targeted eligibility refresh is not configured." });
+    const actorId = request.auth?.operatorId;
+    if (!actorId) return reply.status(403).send({ error: "FORBIDDEN", message: "An authenticated administrator is required." });
+    try {
+      const result = await refresh.refresh(productId);
+      auditSecurityEvent(request.log, request, "pre_media_eligibility_refreshed", {
+        productId, actorId, reused: String(result.reused), eligible: String(result.evidence.eligible),
+        score: String(result.evidence.score), evidenceId: result.evidence.id
+      });
+      return {
+        productId,
+        reused: result.reused,
+        evidence: {
+          id: result.evidence.id, eligible: result.evidence.eligible, score: result.evidence.score,
+          marketplaceId: result.evidence.marketplaceId, offerId: result.evidence.offerId,
+          reasons: result.evidence.reasons, createdAt: result.evidence.createdAt
+        }
+      };
+    } catch (error) {
+      if (error && typeof error === "object" && "statusCode" in error && "code" in error) {
+        const typed = error as { statusCode: number; code: string; message: string };
+        if (typed.code.startsWith("PRE_MEDIA_REFRESH_")) return reply.status(typed.statusCode).send({ error: typed.code, message: typed.message });
+      }
+      request.log.error({ errorName: error instanceof Error ? error.name : "UnknownError" }, "Targeted pre-media eligibility refresh failed");
+      return reply.status(502).send({ error: "PRE_MEDIA_ELIGIBILITY_REFRESH_FAILED", message: "Eligibility could not be refreshed." });
+    }
+  });
+
+  app.post("/api/v1/products/:productId/shopee-media-discovery", adminGuard, async (request, reply) => {
+    const { productId } = productMediaParamsSchema.parse(request.params);
+    const discovery = services.productMediaDiscovery;
+    if (!discovery) return reply.status(503).send({ error: "PRODUCT_MEDIA_DISCOVERY_UNAVAILABLE", message: "Product-scoped media discovery requires persistent media storage and recent eligibility evidence." });
+    const actorId = request.auth?.operatorId;
+    if (!actorId) return reply.status(403).send({ error: "FORBIDDEN", message: "An authenticated administrator is required." });
+    try {
+      const result = await discovery.discoverShopeeProductMedia(productId);
+      auditSecurityEvent(request.log, request, "shopee_product_media_discovery_completed", {
+        productId,
+        actorId,
+        candidatesFound: String(result.candidatesFound ?? 0),
+        storedCount: String(result.stored.length),
+        hasVideo: result.hasVideo
+      });
+      return {
+        productId: result.productId,
+        pageFetched: result.pageFetched,
+        hasVideo: result.hasVideo,
+        candidatesFound: result.candidatesFound ?? 0,
+        stored: result.stored.map((asset) => ({ id: asset.id, kind: asset.kind, rightsStatus: asset.rightsStatus, identityStatus: asset.identityStatus })),
+        skippedReasons: result.skipped.map((item) => item.reason)
+      };
+    } catch (error) {
+      if (error && typeof error === "object" && "statusCode" in error && "code" in error) {
+        const typed = error as { statusCode: number; code: string; message: string };
+        if (typed.code.startsWith("PRODUCT_MEDIA_DISCOVERY_")) {
+          return reply.status(typed.statusCode).send({ error: typed.code, message: typed.message });
+        }
+      }
+      request.log.error({ errorName: error instanceof Error ? error.name : "UnknownError" }, "Shopee product media discovery failed");
+      return reply.status(502).send({ error: "PRODUCT_MEDIA_DISCOVERY_FAILED", message: "Product media discovery could not be completed." });
+    }
+  });
+  app.post("/api/v1/products/:productId/media-candidates/external", adminGuard, async (request, reply) => {
+    const { productId } = productMediaParamsSchema.parse(request.params);
+    const input = externalProductMediaCandidateSchema.parse(request.body);
+    const intake = services.externalProductMediaCandidateIntake;
+    if (!intake) return reply.status(503).send({ error: "EXTERNAL_PRODUCT_MEDIA_CANDIDATE_INTAKE_UNAVAILABLE", message: "External candidate storage is not configured." });
+    try {
+      const result = await intake.register(productId, input);
+      auditSecurityEvent(request.log, request, "external_product_media_candidate_registered", {
+        productId,
+        candidateId: result.candidate.id,
+        provider: result.candidate.provider,
+        mediaKind: result.candidate.mediaKind,
+        identityScore: String(result.candidate.identityScore),
+        rightsStatus: result.candidate.rightsStatus
+      });
+      return reply.status(result.created ? 201 : 200).send(result.candidate);
+    } catch (error) {
+      if (error instanceof ExternalProductMediaCandidateError) {
+        return reply.status(error.statusCode).send({ error: error.code, message: error.message });
+      }
+      request.log.error({ errorName: error instanceof Error ? error.name : "UnknownError" }, "external product media candidate registration failed");
+      return reply.status(502).send({ error: "EXTERNAL_PRODUCT_MEDIA_CANDIDATE_REGISTRATION_FAILED", message: "The external media candidate could not be registered." });
+    }
   });
   app.get("/api/v1/products/:productId/media-candidates", adminGuard, async (request, reply) => {
     const { productId } = productMediaParamsSchema.parse(request.params);
@@ -602,7 +756,7 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
     const actorId = request.auth?.operatorId;
     if (!actorId) return reply.status(403).send({ error: "FORBIDDEN", message: "An authenticated administrator is required." });
     const updated = await repository.review(candidateId, productId, { ...input, actorId, actorRole: "admin" });
-    if (!updated) return reply.status(409).send({ error: "PRODUCT_MEDIA_CANDIDATE_NOT_PENDING", message: "The candidate does not exist for this product or has already been reviewed." });
+    if (!updated) return reply.status(409).send({ error: "PRODUCT_MEDIA_CANDIDATE_NOT_PENDING", message: "The candidate is not pending, has already been reviewed, or is below the minimum product identity threshold." });
     auditSecurityEvent(request.log, request, "product_media_candidate_reviewed", { productId, candidateId, status: updated.reviewStatus });
     return updated;
   });
@@ -618,6 +772,9 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
         productId, candidateId, assetId: result.asset.id, alreadyImported: result.alreadyImported,
         rightsStatus: result.asset.rightsStatus
       });
+      // A newly imported, identity-verified asset can change publication readiness.
+      // Do not trigger another cycle for idempotent re-imports.
+      if (!result.alreadyImported) void services.autonomousScheduler.trigger();
       return reply.status(result.alreadyImported ? 200 : 201).send(result);
     } catch (error) {
       if (error instanceof ProductMediaCandidateImportError) {
@@ -770,7 +927,6 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
     });
     if (!updated) return reply.status(404).send({ error: "PRODUCT_MEDIA_ASSET_NOT_FOUND", message: "Product media asset was not found." });
     auditSecurityEvent(request.log, request, "product_media_rights_updated", { productId, assetId, status: updated.rightsStatus, rightsBasis: updated.rightsBasis ?? undefined });
-    if (input.status === "verified" && updated.rightsStatus === "verified") void services.autonomousScheduler.trigger();
     return updated;
   });
   app.get("/api/v1/products/:productId/media-assets/:assetId/identity-audits", adminGuard, async (request, reply) => {
@@ -779,9 +935,6 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
     if (!repository?.listIdentityAudits) return reply.status(503).send({ error: "PRODUCT_MEDIA_IDENTITY_AUDIT_UNAVAILABLE", message: "Product media identity audit history is not configured." });
     const asset = (await repository.listByProduct(productId)).find((item) => item.id === assetId);
     if (!asset) return reply.status(404).send({ error: "PRODUCT_MEDIA_ASSET_NOT_FOUND", message: "Product media asset was not found." });
-    if (asset.sourceProvider !== "openai" || !asset.sourceUrl.startsWith("generated:openai-image-edit:")) {
-      return reply.status(409).send({ error: "PRODUCT_MEDIA_IDENTITY_REVIEW_NOT_APPLICABLE", message: "Identity review is only available for AI-edited product images." });
-    }
     return list(await repository.listIdentityAudits(productId, assetId));
   });
   app.patch("/api/v1/products/:productId/media-assets/:assetId/identity-review", adminGuard, async (request, reply) => {
@@ -792,8 +945,11 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
     if (!repository || !reviewIdentity) return reply.status(503).send({ error: "PRODUCT_MEDIA_IDENTITY_REVIEW_UNAVAILABLE", message: "Atomic product identity review and audit storage are not configured." });
     const asset = (await repository.listByProduct(productId)).find((item) => item.id === assetId);
     if (!asset) return reply.status(404).send({ error: "PRODUCT_MEDIA_ASSET_NOT_FOUND", message: "Product media asset was not found." });
-    if (asset.sourceProvider !== "openai" || !asset.sourceUrl.startsWith("generated:openai-image-edit:")) {
-      return reply.status(409).send({ error: "PRODUCT_MEDIA_IDENTITY_REVIEW_NOT_APPLICABLE", message: "Identity review is only available for AI-edited product images." });
+    if (input.status === "verified" && (asset.sourceProvider === "openai" || asset.sourceProvider === "affiliateos-illustrative-renderer")) {
+      return reply.status(422).send({
+        error: "PRODUCT_MEDIA_IDENTITY_NOT_VERIFIABLE",
+        message: "Generated decorative imagery and template-rendered videos cannot be verified as depictions of the physical product."
+      });
     }
     const actorId = request.auth?.operatorId;
     if (!actorId) return reply.status(403).send({ error: "FORBIDDEN", message: "An authenticated administrator is required." });
@@ -806,15 +962,63 @@ export function registerResourceRoutes(app: FastifyInstance, services: Services,
     auditSecurityEvent(request.log, request, "product_media_identity_reviewed", {
       productId, assetId, identityStatus: updated.identityStatus ?? "unknown"
     });
-    if (input.status === "verified" && updated.identityStatus === "verified") {
-      void services.autonomousScheduler.trigger();
+    if (input.status === "verified" && updated.identityStatus === "verified" && hasSnapshotBoundProductIdentity(updated) && repository.getCurrentProductIdentitySnapshot) {
+      const currentIdentity = await repository.getCurrentProductIdentitySnapshot(productId);
+      if (currentIdentity?.hash === updated.productIdentitySnapshotHash) void services.autonomousScheduler.trigger();
     }
     return updated;
+  });
+  app.delete("/api/v1/products/:productId/media-assets/:assetId", adminGuard, async (request, reply) => {
+    const { productId, assetId } = productMediaRightsParamsSchema.parse(request.params);
+    const input = deleteProductMediaSchema.parse(request.body);
+    const repository = services.productMediaAssets;
+    const requestDeletion = repository?.requestDeletion;
+    if (!repository || !requestDeletion || !services.productMediaDeletionCleanup) {
+      return reply.status(503).send({ error: "PRODUCT_MEDIA_DELETION_UNAVAILABLE", message: "Audited product media deletion and storage cleanup are not configured." });
+    }
+    const actorId = request.auth?.operatorId;
+    if (!actorId) return reply.status(403).send({ error: "FORBIDDEN", message: "An authenticated administrator is required." });
+    try {
+      const updated = await requestDeletion.call(repository, assetId, productId, {
+        ...input,
+        actorId,
+        actorRole: "admin"
+      });
+      if (!updated) return reply.status(404).send({ error: "PRODUCT_MEDIA_ASSET_NOT_FOUND", message: "Product media asset was not found." });
+      auditSecurityEvent(request.log, request, "product_media_deletion_requested", {
+        productId,
+        assetId,
+        deletionStatus: updated.deletionStatus ?? "unknown"
+      });
+      services.productMediaDeletionCleanup();
+      return reply.status(202).send(updated);
+    } catch (error) {
+      if (error instanceof ProductMediaDeletionBlockedError) {
+        return reply.status(409).send({
+          error: "PRODUCT_MEDIA_DELETION_BLOCKED",
+          code: error.code,
+          message: error.message
+        });
+      }
+      throw error;
+    }
   }); app.get("/api/v1/affiliate-offers", async () => list(await services.marketplace.listAffiliateOffers())); app.get("/api/v1/affiliate-offers/page", async (request) => { const input = affiliateOfferCollectionQuerySchema.parse(request.query); const page = await services.marketplace.listAffiliateOffersPage(input); return { ...list(page.items), nextCursor: page.nextCursor, hasMore: page.hasMore }; }); app.get("/api/v1/affiliate-offers/verification", async (request) => { const input = affiliateOfferVerificationQuerySchema.parse(request.query); const result = await services.marketplace.listAffiliateOfferVerification(input); return { ...list(result.items), nextCursor: result.nextCursor, hasMore: result.hasMore }; });
   app.post("/api/v1/marketplaces", writeGuard, async (request, reply) => { const connection = await services.marketplace.createConnection(createMarketplaceConnectionSchema.parse(request.body)); request.log.info({ event: "marketplace_connection_created", connectionSlug: connection.slug, providerSlug: connection.providerSlug }); return reply.status(201).send(connection); }); app.get("/api/v1/marketplaces/:connectionSlug", async (request) => services.marketplace.getConnection(marketplaceSlugSchema.parse(request.params).connectionSlug)); app.patch("/api/v1/marketplaces/:connectionSlug", writeGuard, async (request) => { const connection = await services.marketplace.updateConnection(marketplaceSlugSchema.parse(request.params).connectionSlug, updateMarketplaceConnectionSchema.parse(request.body)); request.log.info({ event: "marketplace_connection_updated", connectionSlug: connection.slug, providerSlug: connection.providerSlug }); return connection; }); app.put("/api/v1/marketplaces/:connectionSlug/enabled", writeGuard, async (request, reply) => { const input = marketplaceEnableSchema.parse(request.body); const connection = await services.marketplace.setEnabled(marketplaceSlugSchema.parse(request.params).connectionSlug, input.enabled, "confirmation" in input ? input.confirmation : undefined); auditSecurityEvent(request.log, request, "marketplace_connection_enabled_changed", { connectionSlug: connection.slug, enabled: connection.enabled }); if (connection.enabled && connection.status === "active") void services.autonomousScheduler.trigger(); return connection; }); app.put("/api/v1/marketplaces/:connectionSlug/affiliate-account", writeGuard, async (request) => { const account = await services.marketplace.bindAffiliateAccount(marketplaceSlugSchema.parse(request.params).connectionSlug, bindAffiliateAccountSchema.parse(request.body).affiliateId); void services.autonomousScheduler.trigger(); return account; }); app.post("/api/v1/marketplaces/:connectionSlug/conversions/sync", writeGuard, async (request) => { const { connectionSlug } = marketplaceSlugSchema.parse(request.params); const { since } = marketplaceConversionSyncSchema.parse(request.body); return services.shopeeConversionSync.sync(connectionSlug, since); }); app.post("/api/v1/marketplaces/:connectionSlug/reports/shopee/commission/reconcile", writeGuard, async (request) => { const { connectionSlug } = marketplaceSlugSchema.parse(request.params); return services.shopeeCommissionReportReconciliation.reconcile(connectionSlug, shopeeCommissionReportSchema.parse(request.body)); }); app.post("/api/v1/marketplaces/:connectionSlug/test", writeGuard, async (request) => { const connection = await services.marketplace.testConnection(marketplaceSlugSchema.parse(request.params).connectionSlug); request.log.info({ event: "marketplace_connection_tested", connectionSlug: connection.slug, healthStatus: connection.healthStatus }); return connection; }); app.get("/api/v1/marketplaces/:connectionSlug/health", async (request) => { const connection = await services.marketplace.getConnection(marketplaceSlugSchema.parse(request.params).connectionSlug); return { status: connection.healthStatus, error: connection.healthStatus === "unhealthy" ? "Marketplace connection is unhealthy." : undefined, lastCheckedAt: connection.lastCheckedAt, lastSuccessfulCheckAt: connection.lastSuccessfulCheckAt, lastSuccessfulSyncAt: connection.lastSuccessfulSyncAt }; }); app.post("/api/v1/marketplaces/:connectionSlug/products/discover", writeGuard, async (request) => { const { connectionSlug } = marketplaceSlugSchema.parse(request.params); return list(await services.marketplace.discoverProducts(connectionSlug)); }); app.get("/api/v1/marketplaces/:connectionSlug/products/search", async (request) => { const { connectionSlug, query } = marketplaceSearchSchema.parse({ ...(request.params as object), ...(request.query as object) }); return list(await services.marketplace.searchProducts(connectionSlug, query)); }); app.get("/api/v1/marketplaces/:connectionSlug/products/:externalProductId", async (request) => { const { connectionSlug, externalProductId } = marketplaceProductParamsSchema.parse(request.params); return services.marketplace.getProduct(connectionSlug, externalProductId); }); app.get("/api/v1/marketplaces/:connectionSlug/products/:externalProductId/offers", async (request) => { const { connectionSlug, externalProductId } = marketplaceProductParamsSchema.parse(request.params); return list(await services.marketplace.getOffers(connectionSlug, externalProductId)); }); app.post("/api/v1/marketplaces/:connectionSlug/products/:externalProductId/offers/:externalOfferId/affiliate-link", writeGuard, async (request) => { const input = marketplaceLinkSchema.parse(request.params); const offer = await services.marketplace.generateAffiliateLink(input.connectionSlug, input.externalProductId, input.externalOfferId); if (offer.status === "active" && offer.affiliateLinkStatus === "active") void services.autonomousScheduler.trigger(); return offer; });
+  app.post("/api/v1/campaigns/manual-instagram-draft", adminGuard, async (request, reply) => {
+    const input = manualInstagramDraftSchema.parse(request.body);
+    const result = await services.createManualInstagramDraft(input.productId, input.affiliateOfferId);
+    auditSecurityEvent(request.log, request, "manual_instagram_draft_created", {
+      productId: input.productId,
+      affiliateOfferId: input.affiliateOfferId,
+      campaignId: result.campaign.id,
+      contentCount: String(result.content.length),
+      scheduled: String(result.distribution.length > 0)
+    });
+    return reply.status(201).send(result);
+  });
   app.get("/api/v1/campaigns/page", async (request) => { const input = campaignCollectionQuerySchema.parse(request.query); const page = await services.campaigns.listPage(input); return { ...list(page.items), nextCursor: page.nextCursor, hasMore: page.hasMore }; }); app.get("/api/v1/campaigns", async () => list(await services.campaigns.list())); app.post("/api/v1/campaigns", writeGuard, async (request, reply) => reply.status(201).send(await services.campaigns.create(createCampaignSchema.parse(request.body)))); app.get("/api/v1/campaigns/:campaignId", async (request) => services.campaigns.get(campaignIdSchema.parse(request.params).campaignId)); app.patch("/api/v1/campaigns/:campaignId", writeGuard, async (request) => services.campaigns.update(campaignIdSchema.parse(request.params).campaignId, updateCampaignSchema.parse(request.body))); app.get("/api/v1/campaigns/:campaignId/offers", async (request) => list(await services.campaigns.listOffers(campaignIdSchema.parse(request.params).campaignId))); app.post("/api/v1/campaigns/:campaignId/offers/:affiliateOfferId", writeGuard, async (request, reply) => { const params = campaignOfferParamsSchema.parse(request.params); return reply.status(201).send(await services.campaigns.attachOffer(params.campaignId, params.affiliateOfferId)); }); app.delete("/api/v1/campaigns/:campaignId/offers/:affiliateOfferId", writeGuard, async (request) => { const params = campaignOfferParamsSchema.parse(request.params); await services.campaigns.removeOffer(params.campaignId, params.affiliateOfferId); return { status: "removed" }; });
   app.get("/api/v1/tracking-links/page", async (request) => { const input = trackingLinkCollectionQuerySchema.parse(request.query); const page = await services.tracking.listPage(input); return { ...list(page.items), nextCursor: page.nextCursor, hasMore: page.hasMore }; }); app.post("/api/v1/tracking-links/stats-batch", async (request) => { const { ids } = trackingLinkStatsBatchSchema.parse(request.body); return list(await services.tracking.statsPage(ids)); }); app.get("/api/v1/tracking-links", async (request) => { const { campaignId } = trackingLinkQuerySchema.parse(request.query); return list(await services.tracking.list(campaignId)); }); app.post("/api/v1/tracking-links", writeGuard, async (request, reply) => reply.status(201).send(await services.tracking.create(createTrackingLinkSchema.parse(request.body)))); app.get("/api/v1/tracking-links/:trackingLinkId", async (request) => services.tracking.get(trackingLinkIdSchema.parse(request.params).trackingLinkId)); app.post("/api/v1/tracking-links/:trackingLinkId/clicks", writeGuard, async (request) => services.tracking.recordClick(trackingLinkIdSchema.parse(request.params).trackingLinkId, recordClickSchema.parse(request.body))); app.get("/api/v1/tracking-links/:trackingLinkId/stats", async (request) => services.tracking.stats(trackingLinkIdSchema.parse(request.params).trackingLinkId));
-  app.get("/api/v1/analytics/overview", async () => services.analytics.overview()); app.get("/api/v1/autonomous/performance-index", writeGuard, async () => ({ data: buildPerformanceIndex(await services.analytics.overview()) })); app.get("/api/v1/analytics/campaigns/:campaignId", async (request) => services.analytics.campaign(campaignIdSchema.parse(request.params).campaignId)); app.get("/api/v1/content/page", async (request) => { const input = contentCollectionQuerySchema.parse(request.query); const page = await services.content.listPage(input); return { ...list(page.items), nextCursor: page.nextCursor, hasMore: page.hasMore }; }); app.get("/api/v1/content", async (request) => { const { campaignId } = contentQuerySchema.parse(request.query); return list(await services.content.list(campaignId)); }); app.post("/api/v1/content", writeGuard, async (request, reply) => reply.status(201).send(await services.content.create(createContentSchema.parse(request.body)))); app.post("/api/v1/content/:contentId/product-media", writeGuard, async (request) => { const { contentId } = contentIdSchema.parse(request.params); const { kinds } = attachProductMediaSchema.parse(request.body); return services.content.attachProductMedia(contentId, kinds); }); app.get("/api/v1/content/:contentId", async (request) => services.content.get(contentIdSchema.parse(request.params).contentId)); app.get("/api/v1/content/:contentId/story", async (request) => services.contentStory.get(contentIdSchema.parse(request.params).contentId)); app.put("/api/v1/content/:contentId/story/products", writeGuard, async (request) => services.contentStory.replaceProducts(contentIdSchema.parse(request.params).contentId, contentStoryProductsSchema.parse(request.body).products)); app.patch("/api/v1/content/:contentId", writeGuard, async (request) => services.content.update(contentIdSchema.parse(request.params).contentId, updateContentSchema.parse(request.body))); app.post("/api/v1/content/:contentId/schedule", writeGuard, async (request, reply) => { const { contentId } = contentIdSchema.parse(request.params); const input = scheduleContentSchema.parse(request.body); const content = await services.content.get(contentId); const supportedPublishers = services.distribution.listPublishers(content.platform).filter((publisher) => publisher.supportsContent?.(content) ?? true); if (supportedPublishers.length === 0) return reply.status(409).send({ error: "PUBLISHER_UNAVAILABLE", message: "No configured publisher supports this content format." }); const plan = await services.distribution.schedule({ content, scheduledAt: input.scheduledAt, ...(input.accountId ? { accountId: input.accountId } : {}) }); auditSecurityEvent(request.log, request, "content_scheduled_for_distribution", { contentId, platform: content.platform, socialAccountId: plan.account.id, publishable: plan.publishable }); return reply.status(202).send({ content: plan.content, account: { id: plan.account.id, platform: plan.account.platform, status: plan.account.status, accountReference: plan.account.accountReference }, scheduledAt: plan.scheduledAt, publishable: plan.publishable }); });
+  app.get("/api/v1/analytics/overview", async () => services.analytics.overview()); app.get("/api/v1/autonomous/performance-index", writeGuard, async () => ({ data: buildPerformanceIndex(await services.analytics.overview()) })); app.get("/api/v1/analytics/campaigns/:campaignId", async (request) => services.analytics.campaign(campaignIdSchema.parse(request.params).campaignId)); app.get("/api/v1/content/page", async (request) => { const input = contentCollectionQuerySchema.parse(request.query); const page = await services.content.listPage(input); return { ...list(page.items), nextCursor: page.nextCursor, hasMore: page.hasMore }; }); app.get("/api/v1/content", async (request) => { const { campaignId } = contentQuerySchema.parse(request.query); return list(await services.content.list(campaignId)); }); app.post("/api/v1/content", writeGuard, async (request, reply) => reply.status(201).send(await services.content.create(createContentSchema.parse(request.body)))); app.post("/api/v1/content/:contentId/product-media", writeGuard, async (request) => { const { contentId } = contentIdSchema.parse(request.params); const { kinds } = attachProductMediaSchema.parse(request.body); return services.content.attachProductMedia(contentId, kinds); }); app.get("/api/v1/content/:contentId", async (request) => services.content.get(contentIdSchema.parse(request.params).contentId)); app.get("/api/v1/content/:contentId/story", async (request) => services.contentStory.get(contentIdSchema.parse(request.params).contentId)); app.get("/api/v1/content/:contentId/story/handoff", async (request) => services.contentStory.getHandoff(contentIdSchema.parse(request.params).contentId)); app.get("/api/v1/content/:contentId/story/manual-confirmation", async (request) => services.storyPublicationConfirmation.get(contentIdSchema.parse(request.params).contentId)); app.post("/api/v1/content/:contentId/story/manual-confirmation", writeGuard, async (request) => { const { contentId } = contentIdSchema.parse(request.params); const input = confirmInstagramStoryPublicationSchema.parse(request.body ?? {}); return services.storyPublicationConfirmation.confirm(contentId, input.externalStoryId); }); app.put("/api/v1/content/:contentId/story/products", writeGuard, async (request) => services.contentStory.replaceProducts(contentIdSchema.parse(request.params).contentId, contentStoryProductsSchema.parse(request.body).products)); app.patch("/api/v1/content/:contentId", writeGuard, async (request) => services.content.update(contentIdSchema.parse(request.params).contentId, updateContentSchema.parse(request.body))); app.post("/api/v1/content/:contentId/schedule", writeGuard, async (request, reply) => { const { contentId } = contentIdSchema.parse(request.params); const input = scheduleContentSchema.parse(request.body); const content = await services.content.get(contentId); const supportedPublishers = services.distribution.listPublishers(content.platform).filter((publisher) => publisher.supportsContent?.(content) ?? true); if (supportedPublishers.length === 0) return reply.status(409).send({ error: "PUBLISHER_UNAVAILABLE", message: "No configured publisher supports this content format." }); const plan = await services.distribution.schedule({ content, scheduledAt: input.scheduledAt, ...(input.accountId ? { accountId: input.accountId } : {}) }); auditSecurityEvent(request.log, request, "content_scheduled_for_distribution", { contentId, platform: content.platform, socialAccountId: plan.account.id, publishable: plan.publishable }); return reply.status(202).send({ content: plan.content, account: { id: plan.account.id, platform: plan.account.platform, status: plan.account.status, accountReference: plan.account.accountReference }, scheduledAt: plan.scheduledAt, publishable: plan.publishable }); });
   app.get("/api/v1/social-accounts", writeGuard, async () => list(await services.socialAccounts.list())); app.post("/api/v1/social-accounts", writeGuard, async (request, reply) => reply.status(201).send(await services.socialAccounts.create(createSocialAccountSchema.parse(request.body)))); app.get("/api/v1/social-accounts/:socialAccountId", writeGuard, async (request) => services.socialAccounts.get(socialAccountIdSchema.parse(request.params).socialAccountId)); app.patch("/api/v1/social-accounts/:socialAccountId", writeGuard, async (request) => services.socialAccounts.update(socialAccountIdSchema.parse(request.params).socialAccountId, updateSocialAccountSchema.parse(request.body)));
   app.post("/api/v1/social-accounts/:socialAccountId/credential/rotate", writeGuard, async (request) => { const { socialAccountId } = socialAccountIdSchema.parse(request.params); const { credentialReference } = socialCredentialRotationSchema.parse(request.body); const account = await services.socialAccounts.rotateCredential(socialAccountId, credentialReference); auditSecurityEvent(request.log, request, "social_credential_rotated", { socialAccountId }); return account; });
   app.post("/api/v1/social-accounts/:socialAccountId/credential/revoke", writeGuard, async (request) => { const { socialAccountId } = socialAccountIdSchema.parse(request.params); const account = await services.socialAccounts.revokeCredential(socialAccountId); auditSecurityEvent(request.log, request, "social_credential_revoked", { socialAccountId }); return account; });

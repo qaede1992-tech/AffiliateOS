@@ -3,6 +3,8 @@ import test from "node:test";
 import type { Campaign, Content, Product } from "@affiliateos/shared";
 import { ContentService } from "../src/domain/content.js";
 import { InMemoryMediaAssetRepository, InMemoryRepository } from "../src/domain/repository.js";
+import type { ProductMediaAssetRepository } from "../src/domain/product-media-ingestion.js";
+import { hashProductMediaIdentitySnapshot } from "../src/domain/product-media-identity-snapshot.js";
 
 const productId = "11111111-1111-4111-8111-111111111111";
 const contentId = "22222222-2222-4222-8222-222222222222";
@@ -93,4 +95,43 @@ test("rejects an insecure product media URL", async () => {
     (error: unknown) => Boolean(error && typeof error === "object" && "code" in error && error.code === "INVALID_PRODUCT_MEDIA_URL")
   );
   assert.equal((await mediaAssets.listByContent(contentId)).length, 0);
+});
+
+test("attaches active snapshot-matched stored product media even when rights metadata is unverified", async () => {
+  const { contents, mediaAssets, contentId, product } = await setup();
+  const snapshot = {
+    version: 1 as const, productName: product.name, externalProductId: product.externalProductId,
+    brand: null, model: null, sku: null, variant: null
+  };
+  const hash = hashProductMediaIdentitySnapshot(snapshot);
+  const storedAsset = {
+    id: "55555555-5555-4555-8555-555555555555", productId, kind: "image" as const,
+    bucket: "local-volume", storageBackend: "local_volume" as const, objectKey: "66666666-6666-4666-8666-666666666666.jpg",
+    mimeType: "image/jpeg" as const, byteSize: 1234, width: 800, height: 800,
+    durationMs: null, hasAudio: null, sha256: "a".repeat(64),
+    sourceUrl: "https://media.example.com/source.jpg", sourcePublisher: null,
+    sourceProvider: "external_public_listing", rightsStatus: "unverified" as const,
+    rightsBasis: null, rightsEvidenceUrl: null, rightsVerifiedAt: null,
+    identityStatus: "verified" as const, identityReviewedBy: "reviewer",
+    identityReviewedAt: "2026-01-01T00:00:00.000Z",
+    identityReviewReason: "The visible product model and packaging match the selected product.",
+    productIdentitySnapshot: snapshot, productIdentitySnapshotHash: hash,
+    deletionStatus: "active" as const, createdAt: "2026-01-01T00:00:00.000Z"
+  };
+  const productMediaAssets = {
+    listByProduct: async () => [storedAsset],
+    getCurrentProductIdentitySnapshot: async () => ({ snapshot, hash })
+  } as unknown as ProductMediaAssetRepository;
+  const products = new InMemoryRepository<Product>();
+  await products.save(product);
+  const linkedService = new ContentService(contents, new InMemoryRepository<Campaign>(), products, mediaAssets, productMediaAssets);
+  const first = await linkedService.attachProductMedia(contentId, ["image"]);
+  const second = await linkedService.attachProductMedia(contentId, ["image"]);
+  assert.equal((await mediaAssets.listByContent(contentId)).length, 1);
+  assert.deepEqual(first.attachedMediaAssetIds, second.attachedMediaAssetIds);
+  const attached = await mediaAssets.findById(first.attachedMediaAssetIds[0]!);
+  assert.equal(attached?.source, "object-storage");
+  assert.equal(attached?.reference, "local-volume/66666666-6666-4666-8666-666666666666.jpg");
+  assert.equal(attached?.mimeType, "image/jpeg");
+  assert.equal(attached?.widthPx, 800);
 });

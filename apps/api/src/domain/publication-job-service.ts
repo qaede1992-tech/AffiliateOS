@@ -118,10 +118,19 @@ export class PublicationJobService {
     return this.jobs.transition ? (await this.jobs.transition(id, ["processing", "awaiting_confirmation"], next)) ?? job : this.jobs.save(next);
   }
 
-  async fail(id: EntityId, error: unknown, now = new Date()): Promise<PublicationJob> {
+  async fail(id: EntityId, error: unknown, now = new Date(), terminal = false): Promise<PublicationJob> {
     const job = await this.require(id);
     const message = error instanceof Error ? error.message : String(error);
-    const next = { ...job, status: "failed" as const, lockedAt: undefined, lastError: message, confirmedAt: undefined, tiktokApproval: undefined, updatedAt: now.toISOString() };
+    const next = {
+      ...job,
+      status: "failed" as const,
+      attemptCount: terminal ? MAX_PUBLICATION_JOB_ATTEMPTS : job.attemptCount,
+      lockedAt: undefined,
+      lastError: message,
+      confirmedAt: undefined,
+      tiktokApproval: undefined,
+      updatedAt: now.toISOString()
+    };
     return this.jobs.transition ? (await this.jobs.transition(id, ["processing", "awaiting_confirmation"], next)) ?? job : this.jobs.save(next);
   }
 
