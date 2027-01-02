@@ -498,6 +498,46 @@ describe("AutonomousExecutionService", () => {
     assert.equal(calls.length, 2, "completed Story members must not create another campaign on a later cycle");
   });
 
+  it("reserves every Story member when another worker owns the primary recovery claim", async () => {
+    const product1 = { ...product, category: "Beauty" };
+    const product2 = { ...product, id: "product-2", externalProductId: "external-2", name: "Second Beauty Product", category: "beauty" };
+    const offer1 = { ...offer, productId: product1.id };
+    const offer2 = { ...offer, id: "offer-2", productId: product2.id, externalOfferId: "external-offer-2" };
+    const opportunity1 = { ...opportunity, product: product1, offerId: offer1.id } as ScoredOpportunity;
+    const opportunity2 = { ...opportunity, product: product2, offerId: offer2.id, score: 75 } as ScoredOpportunity;
+    const selector = { select: () => ({ selected: [opportunity1, opportunity2], rejected: [], audit: [] }) } as unknown as AutonomousOpportunitySelector;
+    const runRepository = new (await import("../../src/domain/autonomous-run.js")).InMemoryAutonomousRunRepository();
+    const runService = new (await import("../../src/domain/autonomous-run-service.js")).AutonomousRunService(runRepository);
+    const primaryKey = "story-concurrent:product-1:offer-1";
+    const secondaryKey = "story-concurrent:product-2:offer-2";
+    const story = {
+      groupKey: `story:${primaryKey}`,
+      primaryIdempotencyKey: primaryKey,
+      members: [
+        { productId: product1.id, offerId: offer1.id, idempotencyKey: primaryKey, role: "primary" as const, position: 0 },
+        { productId: product2.id, offerId: offer2.id, idempotencyKey: secondaryKey, role: "recommendation" as const, position: 1 }
+      ]
+    };
+    const primary = await runService.accept({ idempotencyKey: primaryKey, productId: product1.id, offerId: offer1.id, executionContext: { audience: [], platforms: ["instagram"], story } });
+    await runService.accept({ idempotencyKey: secondaryKey, productId: product2.id, offerId: offer2.id, executionContext: { audience: [], platforms: ["instagram"], story } });
+    await runService.claimProcessing(primary.id);
+
+    let calls = 0;
+    const orchestrator = {
+      execute: async () => { calls += 1; throw new Error("primary claim is owned by another worker"); }
+    } as unknown as CampaignOrchestrator;
+    const service = new AutonomousExecutionService(selector, orchestrator, undefined, runService);
+    const result = await service.runOnce({
+      candidates: [{ product: product1, offers: [offer1] }, { product: product2, offers: [offer2] }],
+      idempotencyNamespace: "story-concurrent",
+      storyMaxProducts: 3
+    });
+
+    assert.equal(calls, 1, "reserved Story members must not be independently reselected during recovery");
+    assert.equal(result.recoveredRunCount, 0);
+    assert.equal(result.selected.length, 0);
+  });
+
   it("reconstructs a missing primary run when a crash interrupts Story member acceptance", async () => {
     const product1 = { ...product, category: "Beauty" };
     const product2 = { ...product, id: "product-2", externalProductId: "external-2", name: "Second Beauty Product", category: "beauty" };
