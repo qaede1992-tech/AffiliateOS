@@ -8,8 +8,8 @@ const AUTONOMOUS_RUN_MAX_ATTEMPTS = 8;
 const AUTONOMOUS_RUN_RETRY_INITIAL_DELAY_MS = 60 * 1000;
 const AUTONOMOUS_RUN_RETRY_MAX_DELAY_MS = 60 * 60 * 1000;
 const allowedTransitions: Record<AutonomousRunStatus, AutonomousRunStatus[]> = {
-  accepted: ["accepted", "processing", "failed"], processing: ["processing", "completed", "failed"],
-  completed: ["completed"], failed: ["failed", "processing"]
+  accepted: ["accepted", "processing", "completed", "failed"], processing: ["processing", "completed", "failed"],
+  completed: ["completed"], failed: ["failed", "processing", "completed"]
 };
 const retryDelayMs = (attemptCount: number) => Math.min(AUTONOMOUS_RUN_RETRY_MAX_DELAY_MS, AUTONOMOUS_RUN_RETRY_INITIAL_DELAY_MS * 2 ** Math.max(0, attemptCount - 1));
 
@@ -34,6 +34,9 @@ export class AutonomousRunService {
       await this.runs.hasCompletedOpportunity!(productId, offerId) ? `${productId}:${offerId}` : undefined
     ));
     return completed.filter((key): key is string => key !== undefined);
+  }
+  async findByIdempotencyKey(key: string): Promise<AutonomousRun | undefined> {
+    return this.runs.findByIdempotencyKey(key);
   }
   async findById(id: EntityId): Promise<AutonomousRun> {
     const run = this.runs.findById ? await this.runs.findById(id) : undefined;
