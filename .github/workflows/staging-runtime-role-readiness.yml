@@ -122,9 +122,16 @@ jobs:
               assert.equal(table.can_trigger, false, table.relname + " must deny TRIGGER privilege.");
             }
 
-            const ledgerAccess = await client.query(
-              "SELECT has_table_privilege(current_user, 'drizzle.__drizzle_migrations', 'SELECT') AS can_read"
-            );
+            // Resolve the ledger through PostgreSQL catalogs and check privileges
+            // by relation OID. Name-based has_table_privilege() resolution can
+            // itself require USAGE on the private drizzle schema, which this
+            // runtime role intentionally does not have.
+            const ledgerAccess = await client.query(`
+              SELECT COALESCE(bool_or(has_table_privilege(current_user, c.oid, 'SELECT')), false) AS can_read
+              FROM pg_class c
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+              WHERE n.nspname = 'drizzle' AND c.relname = '__drizzle_migrations'
+            `);
             assert.equal(ledgerAccess.rows[0]?.can_read, false, "Runtime role must not read the private migration ledger.");
             console.log(JSON.stringify({
               database: role.database,
