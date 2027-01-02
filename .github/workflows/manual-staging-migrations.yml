@@ -33,11 +33,11 @@ jobs:
 
       - name: Validate staging database identity
         env:
-          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_RUNTIME_DATABASE_URL: ${{ secrets.STAGING_RUNTIME_DATABASE_URL }}
           STAGING_MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
         run: |
           set -euo pipefail
-          test -n "$STAGING_DATABASE_URL" || { echo "Missing STAGING_DATABASE_URL in protected staging-migrations environment."; exit 1; }
+          test -n "$STAGING_RUNTIME_DATABASE_URL" || { echo "Missing STAGING_RUNTIME_DATABASE_URL in protected staging-migrations environment."; exit 1; }
           test -n "$STAGING_MIGRATION_DATABASE_URL" || { echo "Missing STAGING_MIGRATION_DATABASE_URL in protected staging-migrations environment; a dedicated migration-owner connection is required."; exit 1; }
           node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
@@ -52,7 +52,7 @@ jobs:
             assert.ok(url.password && !url.password.includes("[YOUR-PASSWORD]"), `${label}: replace the dashboard password placeholder.`);
             return url;
           }
-          const appUrl = validate(process.env.STAGING_DATABASE_URL, "STAGING_DATABASE_URL");
+          const appUrl = validate(process.env.STAGING_RUNTIME_DATABASE_URL, "STAGING_RUNTIME_DATABASE_URL");
           const migrationUrl = validate(process.env.STAGING_MIGRATION_DATABASE_URL, "STAGING_MIGRATION_DATABASE_URL");
           assert.notEqual(decodeURIComponent(appUrl.username), decodeURIComponent(migrationUrl.username), "Application and migration connections must use separate database roles.");
           console.log("Staging project identity validated for separate application and migration roles; credentials are not printed.");
@@ -63,11 +63,11 @@ jobs:
 
       - name: Configure staging migration environment
         env:
-          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_RUNTIME_DATABASE_URL: ${{ secrets.STAGING_RUNTIME_DATABASE_URL }}
           STAGING_MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
         run: |
           set -euo pipefail
-          printf 'DATABASE_URL=%s\nMIGRATION_DATABASE_URL=%s\n' "$STAGING_DATABASE_URL" "$STAGING_MIGRATION_DATABASE_URL" > .env
+          printf 'DATABASE_URL=%s\nMIGRATION_DATABASE_URL=%s\n' "$STAGING_RUNTIME_DATABASE_URL" "$STAGING_MIGRATION_DATABASE_URL" > .env
           chmod 600 .env
 
       - name: Probe staging PostgreSQL connection
@@ -116,14 +116,14 @@ jobs:
 
       - name: Probe staging application runtime connection
         env:
-          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_RUNTIME_DATABASE_URL: ${{ secrets.STAGING_RUNTIME_DATABASE_URL }}
         run: |
           set -euo pipefail
           node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
           import pg from "pg";
           const client = new pg.Client({
-            connectionString: process.env.STAGING_DATABASE_URL,
+            connectionString: process.env.STAGING_RUNTIME_DATABASE_URL,
             connectionTimeoutMillis: 10000,
             application_name: "affiliateos-staging-runtime-role-preflight"
           });
@@ -167,7 +167,7 @@ jobs:
 
       - name: Apply Drizzle migrations to staging with the guarded runner
         env:
-          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.STAGING_RUNTIME_DATABASE_URL }}
           MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
         run: node apps/api/scripts/run-migrations.mjs
 
