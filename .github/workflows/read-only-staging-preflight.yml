@@ -33,11 +33,11 @@ jobs:
 
       - name: Validate Staging connection identity
         env:
-          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_RUNTIME_DATABASE_URL: ${{ secrets.STAGING_RUNTIME_DATABASE_URL }}
           STAGING_MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
         run: |
           set -euo pipefail
-          test -n "$STAGING_DATABASE_URL" || { echo "Missing STAGING_DATABASE_URL in protected staging-migrations environment."; exit 1; }
+          test -n "$STAGING_RUNTIME_DATABASE_URL" || { echo "Missing STAGING_RUNTIME_DATABASE_URL in protected staging-migrations environment."; exit 1; }
           test -n "$STAGING_MIGRATION_DATABASE_URL" || { echo "Missing STAGING_MIGRATION_DATABASE_URL in protected staging-migrations environment."; exit 1; }
           node --input-type=module <<'NODE'
           import assert from "node:assert/strict";
@@ -52,7 +52,7 @@ jobs:
             assert.ok(url.password && !url.password.includes("[YOUR-PASSWORD]"), `${label}: replace the dashboard password placeholder.`);
             return url;
           }
-          const appUrl = validate(process.env.STAGING_DATABASE_URL, "STAGING_DATABASE_URL");
+          const appUrl = validate(process.env.STAGING_RUNTIME_DATABASE_URL, "STAGING_RUNTIME_DATABASE_URL");
           const migrationUrl = validate(process.env.STAGING_MIGRATION_DATABASE_URL, "STAGING_MIGRATION_DATABASE_URL");
           assert.notEqual(decodeURIComponent(appUrl.username), decodeURIComponent(migrationUrl.username), "Application and migration connections must use separate database roles.");
           console.log("Staging project identity validated; credentials are not printed.");
@@ -63,7 +63,7 @@ jobs:
 
       - name: Probe runtime and migration roles (read-only)
         env:
-          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          STAGING_RUNTIME_DATABASE_URL: ${{ secrets.STAGING_RUNTIME_DATABASE_URL }}
           STAGING_MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
         run: |
           set -euo pipefail
@@ -149,13 +149,13 @@ jobs:
             }
           }
 
-          await probe(process.env.STAGING_DATABASE_URL, "application-runtime", true);
+          await probe(process.env.STAGING_RUNTIME_DATABASE_URL, "application-runtime", true);
           await probe(process.env.STAGING_MIGRATION_DATABASE_URL, "migration-role", false);
           NODE
 
       - name: Verify migration ledger and pending suffix (read-only)
         env:
-          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.STAGING_RUNTIME_DATABASE_URL }}
           MIGRATION_DATABASE_URL: ${{ secrets.STAGING_MIGRATION_DATABASE_URL }}
         run: npm run db:verify:pre-migrate
 
