@@ -143,7 +143,7 @@ export class AutonomousExecutionService {
             const candidate = input.candidates.find((item) => item.product.id === member.productId);
             const offer = candidate?.offers.find((item) => item.id === member.offerId);
             const stillSelected = currentlySelectedForRecovery.some((item) => item.product.id === member.productId && item.offerId === member.offerId);
-            if (!memberRun || !candidate || !offer || !stillSelected || candidate.product.status !== "active" || !isExecutableAffiliateOffer(candidate.product.id, offer)) {
+            if (!memberRun || memberRun.opportunityProductId !== member.productId || memberRun.offerId !== member.offerId || !candidate || !offer || !stillSelected || candidate.product.status !== "active" || !isExecutableAffiliateOffer(candidate.product.id, offer)) {
               completeManifest = false;
               break;
             }
@@ -360,7 +360,9 @@ export class AutonomousExecutionService {
             }
           });
           const persistedStory = persisted.executionContext?.story;
-          if (!persistedStory || persistedStory.groupKey !== storyManifest.groupKey ||
+          if (persisted.opportunityProductId !== member.productId || persisted.offerId !== member.offerId ||
+              !persistedStory || persistedStory.groupKey !== storyManifest.groupKey ||
+              persistedStory.primaryIdempotencyKey !== storyManifest.primaryIdempotencyKey ||
               JSON.stringify(persistedStory.members) !== JSON.stringify(storyManifest.members)) {
             manifestConsistent = false;
           }
