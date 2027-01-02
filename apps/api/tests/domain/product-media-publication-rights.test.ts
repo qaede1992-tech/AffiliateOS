@@ -3,7 +3,7 @@ import test from "node:test";
 import type { MediaAsset } from "../../src/domain/media-asset.js";
 import type { ProductMediaAsset, ProductMediaAssetRepository } from "../../src/domain/product-media-ingestion.js";
 import { assertProductMediaProvenanceForPublication, hasShopeePublicListingAutoPublishEligibility } from "../../src/domain/product-media-publication-rights.js";
-import { hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
+import { buildProductMediaIdentitySnapshot, hashProductMediaIdentitySnapshot } from "../../src/domain/product-media-identity-snapshot.js";
 
 const productId = "33333333-3333-4333-8333-333333333333";
 const media: MediaAsset = {
@@ -275,4 +275,49 @@ test("preserves legacy external and content-scoped media for non-product organic
   const external = { ...media, source: "url" as const, reference: "https://cdn.example.test/legacy-video.mp4" };
   const contentOwned = { ...media, reference: "affiliate-media/content/11111111-1111-4111-8111-111111111111/video.mp4" };
   await assert.doesNotReject(assertProductMediaProvenanceForPublication([external, contentOwned], []));
+});
+
+
+test("keeps media identity stable when only commercial product signals change", () => {
+  const identity = {
+    productName: "Wireless Earbuds X",
+    externalProductId: "TOP006",
+    discoverySignals: {
+      productIdentity: { brand: "Acme", model: "X", sku: "AC-X", variant: "Black" },
+      priceCents: 125000,
+      stock: 42,
+      commissionRateBps: 850,
+      soldCount: 1200
+    }
+  };
+  const original = buildProductMediaIdentitySnapshot(identity);
+  const commercialUpdate = buildProductMediaIdentitySnapshot({
+    ...identity,
+    discoverySignals: {
+      productIdentity: { brand: "Acme", model: "X", sku: "AC-X", variant: "Black" },
+      priceCents: 99000,
+      stock: 0,
+      commissionRateBps: 1200,
+      soldCount: 1800
+    }
+  });
+
+  assert.equal(
+    hashProductMediaIdentitySnapshot(commercialUpdate),
+    hashProductMediaIdentitySnapshot(original),
+    "price, stock, commission and performance metrics must not invalidate product identity review"
+  );
+
+  const changedVariant = buildProductMediaIdentitySnapshot({
+    ...identity,
+    discoverySignals: {
+      ...identity.discoverySignals,
+      productIdentity: { brand: "Acme", model: "X", sku: "AC-X", variant: "White" }
+    }
+  });
+  assert.notEqual(
+    hashProductMediaIdentitySnapshot(changedVariant),
+    hashProductMediaIdentitySnapshot(original),
+    "a real product-identity change must invalidate the reviewed snapshot"
+  );
 });
