@@ -314,9 +314,13 @@ export class AutonomousExecutionService {
         }))
       } : undefined;
       if (this.autonomousRuns && !input.draftOnly && storyManifest) {
-        // Persist every member before the primary can create any campaign or content.
-        for (const member of storyManifest.members) {
-          await this.autonomousRuns.accept({
+        // Accept secondary members first and the primary last. A crash during
+        // acceptance therefore cannot expose a recoverable primary without its
+        // complete durable member set.
+        let manifestConsistent = true;
+        const membersToAccept = [...storyManifest.members.slice(1), storyManifest.members[0]!];
+        for (const member of membersToAccept) {
+          const persisted = await this.autonomousRuns.accept({
             idempotencyKey: member.idempotencyKey,
             productId: member.productId,
             offerId: member.offerId,
@@ -327,6 +331,18 @@ export class AutonomousExecutionService {
               story: storyManifest
             }
           });
+          const persistedStory = persisted.executionContext?.story;
+          if (!persistedStory || persistedStory.groupKey !== storyManifest.groupKey ||
+              JSON.stringify(persistedStory.members) !== JSON.stringify(storyManifest.members)) {
+            manifestConsistent = false;
+          }
+        }
+        if (!manifestConsistent) {
+          const error = "The existing autonomous run is bound to a different or incomplete Story manifest; execution was stopped to prevent campaign duplication.";
+          for (const item of group) {
+            outcomes.push({ productId: item.opportunity.product.id, offerId: item.offer.id, score: item.opportunity.score, status: "failed", idempotencyKey: item.idempotencyKey, error });
+          }
+          continue;
         }
       }
       try {
