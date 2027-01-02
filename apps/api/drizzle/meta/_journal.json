@@ -624,6 +624,20 @@
       "when": 1795132800000,
       "tag": "0092_product_media_import_provenance",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1795219200000,
+      "tag": "0093_instagram_story_manual_confirmations",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1795219200001,
+      "tag": "0094_story_publication_confirmations_runtime_rls",
+      "breakpoints": true
     }
   ]
 }

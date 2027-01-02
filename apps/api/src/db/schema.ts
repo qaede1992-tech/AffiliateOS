@@ -183,3 +183,10 @@ export const productMediaCandidateReviewAudits = pgTable("product_media_candidat
   index("product_media_candidate_review_audits_candidate_created_idx").on(table.candidateId, table.createdAt.desc()),
   index("product_media_candidate_review_audits_product_created_idx").on(table.productId, table.createdAt.desc())
 ]);
+
+export const storyPublicationConfirmations = pgTable("story_publication_confirmations", {
+  contentId: uuid("content_id").primaryKey().references(() => content.id, { onDelete: "cascade" }),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true, mode: "string" }).notNull(),
+  source: varchar("source", { length: 30 }).notNull().default("manual_operator"),
+  externalStoryId: varchar("external_story_id", { length: 500 })
+});

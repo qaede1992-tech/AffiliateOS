@@ -38,6 +38,10 @@ try {
     // Migration 0090 adds the durable publication dispatch reservation table.
     // Its ledger row is removed below, so roll back this additive schema effect too.
     await client.query("DROP TABLE IF EXISTS public.publication_dispatch_reservations");
+    // Migration 0093 adds the manual Instagram Story confirmation table.
+    // Remove it before replaying 0093/0094 so the forward-repair test starts
+    // from the same pre-feature schema state as the audited drift fixture.
+    await client.query("DROP TABLE IF EXISTS public.story_publication_confirmations");
     await client.query("DROP TABLE IF EXISTS public.content_products");
     await client.query("ALTER TABLE public.publication_jobs DROP COLUMN IF EXISTS confirmed_at");
     await client.query("ALTER TABLE public.publication_jobs DROP COLUMN IF EXISTS tiktok_approval");
