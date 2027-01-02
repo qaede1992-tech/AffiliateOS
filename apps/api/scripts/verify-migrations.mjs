@@ -23,8 +23,12 @@ let pendingSuffixTags = [];
 const pendingMigrationTags = allowPendingSuffix
   ? new Set((process.env.MIGRATION_PREFLIGHT_PENDING_TAGS ?? "").split(",").map((tag) => tag.trim()).filter(Boolean))
   : new Set();
-const { tables: pendingSchemaTables, columns: pendingSchemaColumns, indexes: pendingSchemaIndexes } =
-  getPendingMigrationSchemaExemptions(pendingMigrationTags);
+const {
+  tables: pendingSchemaTables,
+  rlsTables: pendingRlsTables,
+  columns: pendingSchemaColumns,
+  indexes: pendingSchemaIndexes
+} = getPendingMigrationSchemaExemptions(pendingMigrationTags);
 const migrationByTimestamp = new Map();
 const trackedMigrationHashes = new Map();
 
@@ -151,7 +155,8 @@ const expectedTables = [
   "publication_jobs", "media_assets", "publication_operations", "content_products", "product_media_assets",
   "product_media_rights_audits", "product_media_candidates", "product_media_candidate_review_audits",
   "product_media_identity_audits", "product_media_deletion_audits",
-  "product_media_discovery_attempts", "product_media_provider_cooldowns"
+  "product_media_discovery_attempts", "product_media_provider_cooldowns",
+  "story_publication_confirmations"
 ];
 const expectedIndexes = [
   "tracking_links_campaign_idx", "products_marketplace_external_unique", "commissions_conversion_unique",
@@ -271,6 +276,43 @@ try {
   const missingTables = expectedTables.filter((table) => !pendingSchemaTables.has(table) && !actualTables.has(table));
   if (missingTables.length > 0) {
     errors.push(`Missing expected tables: ${missingTables.join(", ")}.`);
+  }
+
+  // Story confirmations must use the same explicit runtime-role RLS baseline
+  // as the rest of the application. During a read-only pre-migration check,
+  // only migration 0101 may temporarily exempt this table's RLS contract.
+  if (actualTables.has("story_publication_confirmations") &&
+      !pendingRlsTables.has("story_publication_confirmations")) {
+    const { rows: storySecurityRows } = await client.query(
+      `SELECT c.relrowsecurity,
+              has_table_privilege('affiliateos_runtime', c.oid, 'SELECT') AS can_select,
+              has_table_privilege('affiliateos_runtime', c.oid, 'INSERT') AS can_insert,
+              has_table_privilege('affiliateos_runtime', c.oid, 'UPDATE') AS can_update,
+              has_table_privilege('affiliateos_runtime', c.oid, 'DELETE') AS can_delete,
+              EXISTS (
+                SELECT 1 FROM pg_policies p
+                 WHERE p.schemaname = 'public'
+                   AND p.tablename = c.relname
+                   AND p.cmd = 'ALL'
+                   AND 'affiliateos_runtime'::name = ANY(p.roles)
+                   AND p.qual = 'true'
+                   AND p.with_check = 'true'
+              ) AS has_runtime_policy
+         FROM pg_class c
+         JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relname = 'story_publication_confirmations'`
+    );
+    const storySecurity = storySecurityRows[0];
+    if (!storySecurity ||
+        storySecurity.relrowsecurity !== true ||
+        storySecurity.can_select !== true ||
+        storySecurity.can_insert !== true ||
+        storySecurity.can_update !== true ||
+        storySecurity.can_delete !== true ||
+        storySecurity.has_runtime_policy !== true) {
+      errors.push("Story publication confirmations must have RLS enabled and explicit affiliateos_runtime CRUD policy.");
+    }
   }
 
   const expectedIndexesToCheck = expectedIndexes.filter((index) => !pendingSchemaIndexes.has(index));

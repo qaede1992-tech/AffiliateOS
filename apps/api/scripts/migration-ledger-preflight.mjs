@@ -88,6 +88,7 @@ export function findCompensatedHistoricalMigrationGaps({
 
 export function getPendingMigrationSchemaExemptions(pendingMigrationTags) {
   const tables = new Set();
+  const rlsTables = new Set();
   const columns = new Set();
   const indexes = new Set();
   const exemptions = {
@@ -124,16 +125,19 @@ export function getPendingMigrationSchemaExemptions(pendingMigrationTags) {
     "0097_product_media_candidate_source_metadata": { tables: [], columns: ["product_media_candidates.source_metadata"], indexes: [] },
     "0094_product_media_deletion_lifecycle": { tables: ["product_media_deletion_audits"], columns: ["product_media_assets.deletion_status", "product_media_assets.deleted_at", "product_media_assets.deleted_by", "product_media_assets.deletion_reason", "product_media_assets.storage_cleanup_completed_at", "product_media_deletion_audits.id", "product_media_deletion_audits.asset_id", "product_media_deletion_audits.product_id", "product_media_deletion_audits.actor_id", "product_media_deletion_audits.actor_role", "product_media_deletion_audits.reason", "product_media_deletion_audits.storage_backend", "product_media_deletion_audits.bucket", "product_media_deletion_audits.object_key", "product_media_deletion_audits.created_at"], indexes: ["product_media_assets_deletion_status_created_idx", "product_media_deletion_audits_asset_created_idx"] },
     "0095_product_media_deletion_reference_guards": { tables: [], columns: ["product_media_assets.storage_cleanup_attempts", "product_media_assets.storage_cleanup_next_attempt_at", "product_media_assets.storage_cleanup_lease_until", "product_media_assets.storage_cleanup_last_error"], indexes: ["product_media_assets_cleanup_due_idx", "media_assets_reference_source_idx", "publication_dispatch_reservations_media_assets_gin_idx"] },
-    "0098_product_media_provider_cooldowns": { tables: ["product_media_provider_cooldowns"], columns: ["product_media_provider_cooldowns.provider_key", "product_media_provider_cooldowns.paused_until", "product_media_provider_cooldowns.reason", "product_media_provider_cooldowns.updated_at"], indexes: ["product_media_provider_cooldowns_paused_until_idx"] }
+    "0098_product_media_provider_cooldowns": { tables: ["product_media_provider_cooldowns"], columns: ["product_media_provider_cooldowns.provider_key", "product_media_provider_cooldowns.paused_until", "product_media_provider_cooldowns.reason", "product_media_provider_cooldowns.updated_at"], indexes: ["product_media_provider_cooldowns_paused_until_idx"] },
+    "0100_instagram_story_manual_confirmations": { tables: ["story_publication_confirmations"], rlsTables: [], columns: [], indexes: [] },
+    "0101_story_publication_confirmations_runtime_rls": { tables: [], rlsTables: ["story_publication_confirmations"], columns: [], indexes: [] }
   };
 
   for (const tag of pendingMigrationTags ?? []) {
     const exemption = exemptions[tag];
     if (!exemption) continue;
     for (const table of exemption.tables ?? []) tables.add(table);
-    for (const column of exemption.columns) columns.add(column);
-    for (const index of exemption.indexes) indexes.add(index);
+    for (const table of exemption.rlsTables ?? []) rlsTables.add(table);
+    for (const column of exemption.columns ?? []) columns.add(column);
+    for (const index of exemption.indexes ?? []) indexes.add(index);
   }
 
-  return { tables, columns, indexes };
+  return { tables, rlsTables, columns, indexes };
 }
