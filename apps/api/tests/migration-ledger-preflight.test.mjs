@@ -180,3 +180,35 @@ test("pending Shopee media migrations exempt only their exact new tables, column
   assert.deepEqual([...unrelated.columns], ["product_media_candidates.source_metadata"]);
   assert.deepEqual([...unrelated.indexes], []);
 });
+
+
+test("pending Story migrations exempt only their own table and RLS objects", () => {
+  const tablePending = getPendingMigrationSchemaExemptions(
+    new Set(["0100_instagram_story_manual_confirmations"])
+  );
+  assert.deepEqual([...tablePending.tables], ["story_publication_confirmations"]);
+  assert.deepEqual([...tablePending.rlsTables], []);
+  assert.deepEqual([...tablePending.columns], []);
+  assert.deepEqual([...tablePending.indexes], []);
+
+  const rlsPending = getPendingMigrationSchemaExemptions(
+    new Set(["0101_story_publication_confirmations_runtime_rls"])
+  );
+  assert.deepEqual([...rlsPending.tables], []);
+  assert.deepEqual([...rlsPending.rlsTables], ["story_publication_confirmations"]);
+  assert.deepEqual([...rlsPending.columns], []);
+  assert.deepEqual([...rlsPending.indexes], []);
+
+  const bothPending = getPendingMigrationSchemaExemptions(new Set([
+    "0100_instagram_story_manual_confirmations",
+    "0101_story_publication_confirmations_runtime_rls"
+  ]));
+  assert.deepEqual([...bothPending.tables], ["story_publication_confirmations"]);
+  assert.deepEqual([...bothPending.rlsTables], ["story_publication_confirmations"]);
+
+  const unrelated = getPendingMigrationSchemaExemptions(
+    new Set(["0102_public_shop_published_content_index"])
+  );
+  assert.deepEqual([...unrelated.tables], []);
+  assert.deepEqual([...unrelated.rlsTables], []);
+});
