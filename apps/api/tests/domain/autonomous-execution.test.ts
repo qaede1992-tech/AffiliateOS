@@ -26,7 +26,7 @@ const opportunity = {
   reasons: ["Strong commission", "Strong demand"]
 } as ScoredOpportunity;
 
-const orchestrationResult = {} as CampaignOrchestrationResult;
+const orchestrationResult = { campaign: { id: "campaign-story-1" } } as CampaignOrchestrationResult;
 
 describe("AutonomousExecutionService", () => {
   it("excludes completed opportunities from preview selection", async () => {
@@ -489,6 +489,56 @@ describe("AutonomousExecutionService", () => {
     assert.equal(calls.length, 2);
     assert.equal(calls[1]?.productId, product1.id);
     assert.deepEqual(calls[1]?.storyProducts?.map((item) => item.product.id), [product2.id]);
+    const completedRuns = await runService.list({ status: "completed", limit: 10 });
+    assert.equal(completedRuns.length, 2);
+    assert.equal(new Set(completedRuns.map((run) => run.campaignId)).size, 1);
+  });
+
+  it("reconstructs a missing primary run when a crash interrupts Story member acceptance", async () => {
+    const product1 = { ...product, category: "Beauty" };
+    const product2 = { ...product, id: "product-2", externalProductId: "external-2", name: "Second Beauty Product", category: "beauty" };
+    const offer1 = { ...offer, productId: product1.id };
+    const offer2 = { ...offer, id: "offer-2", productId: product2.id, externalOfferId: "external-offer-2" };
+    const opportunity1 = { ...opportunity, product: product1, offerId: offer1.id } as ScoredOpportunity;
+    const opportunity2 = { ...opportunity, product: product2, offerId: offer2.id, score: 75 } as ScoredOpportunity;
+    const selector = { select: () => ({ selected: [opportunity1, opportunity2], rejected: [], audit: [] }) } as unknown as AutonomousOpportunitySelector;
+    const runRepository = new (await import("../../src/domain/autonomous-run.js")).InMemoryAutonomousRunRepository();
+    const runService = new (await import("../../src/domain/autonomous-run-service.js")).AutonomousRunService(runRepository);
+    const primaryKey = "story-partial:product-1:offer-1";
+    const secondaryKey = "story-partial:product-2:offer-2";
+    const story = {
+      groupKey: `story:${primaryKey}`,
+      primaryIdempotencyKey: primaryKey,
+      members: [
+        { productId: product1.id, offerId: offer1.id, idempotencyKey: primaryKey, role: "primary" as const, position: 0 },
+        { productId: product2.id, offerId: offer2.id, idempotencyKey: secondaryKey, role: "recommendation" as const, position: 1 }
+      ]
+    };
+    await runService.accept({
+      idempotencyKey: secondaryKey,
+      productId: product2.id,
+      offerId: offer2.id,
+      executionContext: { audience: [], platforms: ["instagram"], story }
+    });
+    const calls: Array<{ productId: string; storyProducts?: Array<{ product: Product; offer: AffiliateOffer }> }> = [];
+    const orchestrator = {
+      execute: async (input: { product: Product; storyProducts?: Array<{ product: Product; offer: AffiliateOffer }> }) => {
+        calls.push({ productId: input.product.id, storyProducts: input.storyProducts });
+        return orchestrationResult;
+      }
+    } as unknown as CampaignOrchestrator;
+    const service = new AutonomousExecutionService(selector, orchestrator, undefined, runService);
+
+    const recovered = await service.runOnce({
+      candidates: [{ product: product1, offers: [offer1] }, { product: product2, offers: [offer2] }],
+      idempotencyNamespace: "story-partial",
+      storyMaxProducts: 3
+    });
+
+    assert.equal(recovered.recoveredRunCount, 2);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.productId, product1.id);
+    assert.deepEqual(calls[0]?.storyProducts?.map((item) => item.product.id), [product2.id]);
     const completedRuns = await runService.list({ status: "completed", limit: 10 });
     assert.equal(completedRuns.length, 2);
     assert.equal(new Set(completedRuns.map((run) => run.campaignId)).size, 1);
