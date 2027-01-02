@@ -34,10 +34,17 @@ export class PreMediaEligibilityRefreshService {
 
     const now = this.now();
     const latest = (await this.repository.listLatestByProduct(productId, 1))[0];
-    const latestAge = latest ? now.getTime() - Date.parse(latest.createdAt) : Number.POSITIVE_INFINITY;
-    const currentOfferIds = new Set(usableOffers.map((offer) => offer.id));
-    if (latest && latest.marketplaceId === candidate.product.marketplaceId && latest.offerId &&
-        currentOfferIds.has(latest.offerId) && Number.isFinite(latestAge) && latestAge >= 0 && latestAge <= this.maxAgeMs) {
+    const latestCreatedAt = latest ? Date.parse(latest.createdAt) : Number.NaN;
+    const latestAge = now.getTime() - latestCreatedAt;
+    const currentOffer = latest?.offerId ? usableOffers.find((offer) => offer.id === latest.offerId) : undefined;
+    const productUpdatedAt = Date.parse(candidate.product.updatedAt);
+    const offerUpdatedAt = currentOffer?.updatedAt ? Date.parse(currentOffer.updatedAt) : Number.NaN;
+    const sourceTimestampsAreValid = Number.isFinite(latestCreatedAt) &&
+      Number.isFinite(productUpdatedAt) && Number.isFinite(offerUpdatedAt);
+    const commercialSnapshotIsCurrent = sourceTimestampsAreValid &&
+      productUpdatedAt <= latestCreatedAt && offerUpdatedAt <= latestCreatedAt;
+    if (latest && latest.marketplaceId === candidate.product.marketplaceId && currentOffer &&
+        commercialSnapshotIsCurrent && Number.isFinite(latestAge) && latestAge >= 0 && latestAge <= this.maxAgeMs) {
       return { evidence: latest, reused: true };
     }
 
