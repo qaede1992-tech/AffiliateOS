@@ -23,8 +23,12 @@ let pendingSuffixTags = [];
 const pendingMigrationTags = allowPendingSuffix
   ? new Set((process.env.MIGRATION_PREFLIGHT_PENDING_TAGS ?? "").split(",").map((tag) => tag.trim()).filter(Boolean))
   : new Set();
-const { tables: pendingSchemaTables, columns: pendingSchemaColumns, indexes: pendingSchemaIndexes } =
-  getPendingMigrationSchemaExemptions(pendingMigrationTags);
+const {
+  tables: pendingSchemaTables,
+  rlsTables: pendingRlsTables,
+  columns: pendingSchemaColumns,
+  indexes: pendingSchemaIndexes
+} = getPendingMigrationSchemaExemptions(pendingMigrationTags);
 const migrationByTimestamp = new Map();
 const trackedMigrationHashes = new Map();
 
