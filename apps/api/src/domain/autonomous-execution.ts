@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { AffiliateOffer, AudienceSegment, ContentPlatform, Product } from "@affiliateos/shared";
 import { AutonomousOpportunitySelector, isExecutableAffiliateOffer, type OpportunityCandidateSource, type OpportunitySelectionPolicy, type OpportunitySelectionPoliciesByMarketplace, type OpportunitySelectionAudit } from "./autonomous-opportunity.js";
 import type { AutonomousFeedbackProvider } from "./autonomous-feedback.js";
@@ -78,6 +79,7 @@ export class AutonomousExecutionService {
       throw new Error("storyMaxProducts must be an integer between 1 and 10.");
     }
     const namespace = input.idempotencyNamespace?.trim() || "autonomous-execution";
+    const cycleId = randomUUID();
     const performance = this.feedback ? await this.feedback.getSignals({ observationKey: namespace }) : new Map();
     const recoveredKeys = new Set<string>();
     const recoveredOpportunityKeys = new Set<string>();
@@ -161,7 +163,7 @@ export class AutonomousExecutionService {
         const signal = performance.get(audit.marketplaceId + ":" + audit.productId) ?? performance.get(audit.productId);
         return {
           ...audit,
-          cycleId: namespace,
+          cycleId,
           createdAt,
           performanceRegime: signal?.regime,
           performanceRegimeConfidence: signal?.regimeConfidence,
