@@ -109,6 +109,13 @@ export class AutonomousExecutionService {
       for (const run of recoverable) {
         const story = run.executionContext?.story;
         if (story) {
+          // A durable Story manifest reserves every member while recovery is in
+          // flight, even when another worker currently owns the primary claim.
+          // Otherwise this cycle could select a secondary member independently
+          // and create a second campaign with a different primary key.
+          for (const member of story.members) {
+            recoveredOpportunityKeys.add(`${member.productId}:${member.offerId}`);
+          }
           if (recoveredStoryGroups.has(story.groupKey)) continue;
           recoveredStoryGroups.add(story.groupKey);
           let primaryRun = await this.autonomousRuns.findByIdempotencyKey(story.primaryIdempotencyKey);
