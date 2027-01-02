@@ -2,7 +2,24 @@ import { randomUUID } from "node:crypto";
 import type { AudienceSegment, ContentPlatform, EntityId, IsoTimestamp } from "@affiliateos/shared";
 
 export type AutonomousRunStatus = "accepted" | "processing" | "completed" | "failed";
-export interface AutonomousRunExecutionContext { audience: AudienceSegment[]; platforms: ContentPlatform[]; scheduledAt?: IsoTimestamp; }
+export interface AutonomousRunStoryMember {
+  productId: EntityId;
+  offerId: EntityId;
+  idempotencyKey: string;
+  role: "primary" | "recommendation";
+  position: number;
+}
+export interface AutonomousRunStoryManifest {
+  groupKey: string;
+  primaryIdempotencyKey: string;
+  members: AutonomousRunStoryMember[];
+}
+export interface AutonomousRunExecutionContext {
+  audience: AudienceSegment[];
+  platforms: ContentPlatform[];
+  scheduledAt?: IsoTimestamp;
+  story?: AutonomousRunStoryManifest;
+}
 export interface AutonomousRun {
   isTest?: boolean;
   id: EntityId; idempotencyKey: string; opportunityProductId: EntityId; offerId: EntityId; campaignId?: EntityId;
