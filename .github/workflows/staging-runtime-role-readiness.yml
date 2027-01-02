@@ -1,6 +1,9 @@
 name: Staging Runtime Role Readiness (Read-only)
 
 on:
+  push:
+    branches:
+      - ci/staging-runtime-role-readiness-20261231
   workflow_dispatch:
     inputs:
       confirm_staging_project_ref:
