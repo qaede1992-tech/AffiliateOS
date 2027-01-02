@@ -492,6 +492,10 @@ describe("AutonomousExecutionService", () => {
     const completedRuns = await runService.list({ status: "completed", limit: 10 });
     assert.equal(completedRuns.length, 2);
     assert.equal(new Set(completedRuns.map((run) => run.campaignId)).size, 1);
+
+    const repeated = await service.runOnce({ candidates, idempotencyNamespace: "story-recovery", storyMaxProducts: 3 });
+    assert.equal(repeated.recoveredRunCount, 0);
+    assert.equal(calls.length, 2, "completed Story members must not create another campaign on a later cycle");
   });
 
   it("reconstructs a missing primary run when a crash interrupts Story member acceptance", async () => {
