@@ -192,6 +192,12 @@ export class AutonomousExecutionService {
                   await this.autonomousRuns.transition(item.run.id, "completed", { campaignId: result.campaign.id });
                 }
               }
+              // A Story member is counted as recovered only after its durable
+              // run confirms completion against the same campaign. A competing
+              // worker may own the claim, so a successful primary execution
+              // alone is not proof that every secondary member was reconciled.
+              const persisted = await this.autonomousRuns.findByIdempotencyKey(item.run.idempotencyKey);
+              if (persisted?.status !== "completed" || persisted.campaignId !== result.campaign.id) continue;
               recoveredKeys.add(item.run.idempotencyKey);
               recoveredOpportunityKeys.add(`${item.candidate.product.id}:${item.offer.id}`);
               recoveredRunCount += 1;
