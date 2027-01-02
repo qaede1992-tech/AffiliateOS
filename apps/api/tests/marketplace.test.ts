@@ -435,3 +435,106 @@ test("marketplace offer verification rejects malformed cursors", async () => {
     (error: any) => error?.code === "INVALID_AFFILIATE_OFFER_VERIFICATION_CURSOR" && error?.statusCode === 400
   );
 });
+
+
+test("Shopee CSV re-import without media columns preserves media URLs and per-asset provenance", async () => {
+  const {
+    InMemoryAffiliateAccountRepository,
+    InMemoryAffiliateOfferRepository,
+    InMemoryMarketplaceConnectionRepository,
+    InMemoryProductCatalogRepository,
+    InMemoryRepository
+  } = await import("../src/domain/repository.js");
+  const affiliates = new InMemoryRepository<import("@affiliateos/shared").Affiliate>();
+  const products = new InMemoryProductCatalogRepository();
+  const connections = new InMemoryMarketplaceConnectionRepository();
+  const service = new MarketplaceService(
+    new MarketplaceProviderRegistry(),
+    connections,
+    products,
+    new InMemoryAffiliateAccountRepository(),
+    affiliates,
+    new InMemoryAffiliateOfferRepository(),
+    new InMemoryRepository<import("@affiliateos/shared").Offer>()
+  );
+  const affiliateId = "00000000-0000-4000-8000-000000000093";
+  await affiliates.save({
+    id: affiliateId,
+    name: "CSV media re-import retention test",
+    email: "media-reimport@example.invalid",
+    status: "active",
+    createdAt: "2026-01-01T00:00:00.000Z"
+  });
+
+  const baseItem = {
+    externalProductId: "shopee-media-reimport-1",
+    name: "Media re-import product",
+    priceCents: 125000,
+    currency: "IDR",
+    productUrl: "https://shopee.co.id/product/1/457",
+    affiliateUrl: "https://s.shopee.co.id/media-reimport",
+    availability: "in_stock" as const,
+    commissionRateBps: 850
+  };
+  const firstImportedAt = "2026-12-10T00:00:00.000Z";
+  const firstSourceReference = "shopee-export-2026-12-10.csv";
+  await service.importShopeeAffiliateFeed({
+    affiliateId,
+    sourceReference: firstSourceReference,
+    items: [{
+      ...baseItem,
+      imageUrl: "https://cf.shopee.co.id/file/first-image.jpg",
+      videoUrl: "https://down-id.img.susercontent.com/file/first-video.mp4",
+      metadata: {
+        mediaImport: {
+          image: { source: "shopee-affiliate-csv", sourceReference: firstSourceReference, importedAt: firstImportedAt },
+          video: { source: "shopee-affiliate-csv", sourceReference: firstSourceReference, importedAt: firstImportedAt }
+        }
+      }
+    }]
+  });
+
+  const connection = await connections.findBySlug("shopee-affiliate-feed");
+  assert.ok(connection);
+  const beforeNoMediaReimport = await products.findByMarketplaceProduct(connection.id, baseItem.externalProductId);
+  assert.ok(beforeNoMediaReimport);
+  const noMediaReimport = await service.importShopeeAffiliateFeed({
+    affiliateId,
+    sourceReference: "shopee-export-2026-12-11-no-media.csv",
+    items: [{ ...baseItem }]
+  });
+  assert.equal(noMediaReimport.importedProducts, 1);
+  const afterNoMediaReimport = await products.findByMarketplaceProduct(connection.id, baseItem.externalProductId);
+  assert.equal(afterNoMediaReimport?.updatedAt, beforeNoMediaReimport.updatedAt, "an export without media columns must not rewrite the product");
+
+  assert.equal(afterNoMediaReimport?.imageUrl, "https://cf.shopee.co.id/file/first-image.jpg");
+  assert.equal(afterNoMediaReimport?.videoUrl, "https://down-id.img.susercontent.com/file/first-video.mp4");
+  assert.deepEqual(afterNoMediaReimport?.discoverySignals?.mediaImport, {
+    image: { source: "shopee-affiliate-csv", sourceReference: firstSourceReference, importedAt: firstImportedAt },
+    video: { source: "shopee-affiliate-csv", sourceReference: firstSourceReference, importedAt: firstImportedAt }
+  });
+
+  const replacementImportedAt = "2026-12-11T00:00:00.000Z";
+  const replacementSourceReference = "shopee-export-2026-12-11-image-refresh.csv";
+  await service.importShopeeAffiliateFeed({
+    affiliateId,
+    sourceReference: replacementSourceReference,
+    items: [{
+      ...baseItem,
+      imageUrl: "https://cf.shopee.co.id/file/replacement-image.jpg",
+      metadata: {
+        mediaImport: {
+          image: { source: "shopee-affiliate-csv", sourceReference: replacementSourceReference, importedAt: replacementImportedAt }
+        }
+      }
+    }]
+  });
+
+  const afterImageOnlyRefresh = await products.findByMarketplaceProduct(connection.id, baseItem.externalProductId);
+  assert.equal(afterImageOnlyRefresh?.imageUrl, "https://cf.shopee.co.id/file/replacement-image.jpg");
+  assert.equal(afterImageOnlyRefresh?.videoUrl, "https://down-id.img.susercontent.com/file/first-video.mp4");
+  assert.deepEqual(afterImageOnlyRefresh?.discoverySignals?.mediaImport, {
+    image: { source: "shopee-affiliate-csv", sourceReference: replacementSourceReference, importedAt: replacementImportedAt },
+    video: { source: "shopee-affiliate-csv", sourceReference: firstSourceReference, importedAt: firstImportedAt }
+  });
+});
