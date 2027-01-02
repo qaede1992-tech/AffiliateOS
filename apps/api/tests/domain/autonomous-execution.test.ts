@@ -459,7 +459,7 @@ describe("AutonomousExecutionService", () => {
     const offer2 = { ...offer, id: "offer-2", productId: product2.id, externalOfferId: "external-offer-2" };
     const opportunity1 = { ...opportunity, product: product1, offerId: offer1.id } as ScoredOpportunity;
     const opportunity2 = { ...opportunity, product: product2, offerId: offer2.id, score: 75 } as ScoredOpportunity;
-    const selector = { select: () => ({ selected: [opportunity1, opportunity2], rejected: [], audit: [] }) } as unknown as AutonomousOpportunitySelector;
+    const selector = { select: (candidates: Array<{ product: Product; offers: AffiliateOffer[] }>) => ({ selected: candidates.flatMap((candidate) => candidate.offers.map((candidateOffer) => candidate.product.id === product1.id && candidateOffer.id === offer1.id ? opportunity1 : opportunity2)), rejected: [], audit: [] }) } as unknown as AutonomousOpportunitySelector;
     const runRepository = new (await import("../../src/domain/autonomous-run.js")).InMemoryAutonomousRunRepository();
     const runService = new (await import("../../src/domain/autonomous-run-service.js")).AutonomousRunService(runRepository);
     const calls: Array<{ productId: string; storyProducts?: Array<{ product: Product; offer: AffiliateOffer }> }> = [];
