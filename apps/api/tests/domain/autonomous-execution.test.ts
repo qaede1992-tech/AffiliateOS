@@ -535,7 +535,7 @@ describe("AutonomousExecutionService", () => {
 
     assert.equal(calls, 1, "reserved Story members must not be independently reselected during recovery");
     assert.equal(result.recoveredRunCount, 0);
-    assert.equal(result.selected.length, 0);
+    assert.equal(result.outcomes.length, 0, "reserved Story members must not enter a new execution group");
   });
 
   it("reconstructs a missing primary run when a crash interrupts Story member acceptance", async () => {
