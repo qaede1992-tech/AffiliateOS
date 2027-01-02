@@ -105,7 +105,69 @@ export class AutonomousExecutionService {
     ).selected;
     if (this.autonomousRuns && !input.draftOnly) {
       const recoverable = await this.autonomousRuns.listRecoverable();
+      const recoveredStoryGroups = new Set<string>();
       for (const run of recoverable) {
+        const story = run.executionContext?.story;
+        if (story) {
+          if (recoveredStoryGroups.has(story.groupKey)) continue;
+          recoveredStoryGroups.add(story.groupKey);
+          const primaryRun = await this.autonomousRuns.findByIdempotencyKey(story.primaryIdempotencyKey);
+          if (!primaryRun) continue;
+          const resolvedMembers: Array<{ run: typeof primaryRun; candidate: OpportunityCandidateSource; offer: AffiliateOffer; opportunity: ScoredOpportunity }> = [];
+          let completeManifest = true;
+          for (const member of story.members) {
+            const memberRun = await this.autonomousRuns.findByIdempotencyKey(member.idempotencyKey);
+            const candidate = input.candidates.find((item) => item.product.id === member.productId);
+            const offer = candidate?.offers.find((item) => item.id === member.offerId);
+            const stillSelected = currentlySelectedForRecovery.some((item) => item.product.id === member.productId && item.offerId === member.offerId);
+            if (!memberRun || !candidate || !offer || !stillSelected || candidate.product.status !== "active" || !isExecutableAffiliateOffer(candidate.product.id, offer)) {
+              completeManifest = false;
+              break;
+            }
+            const signal = performance.get(candidate.product.marketplaceId + ":" + candidate.product.id) ?? performance.get(candidate.product.id);
+            if (signal?.anomaly === "halt" || signal?.anomalyRecovery === "recovering") {
+              completeManifest = false;
+              break;
+            }
+            const opportunity = scoreOpportunity({ product: candidate.product, offers: [offer], audience: primaryRun.executionContext?.audience ?? input.audience });
+            if (opportunity.offerId !== offer.id) {
+              completeManifest = false;
+              break;
+            }
+            resolvedMembers.push({ run: memberRun, candidate, offer, opportunity });
+          }
+          if (!completeManifest || resolvedMembers.length !== story.members.length) continue;
+          const primary = resolvedMembers.find((item) => item.run.idempotencyKey === story.primaryIdempotencyKey);
+          if (!primary) continue;
+          const primarySignal = performance.get(primary.candidate.product.marketplaceId + ":" + primary.candidate.product.id) ?? performance.get(primary.candidate.product.id);
+          if (primarySignal?.anomaly === "halt" || primarySignal?.anomalyRecovery === "recovering") continue;
+          try {
+            const result = await this.orchestrator.execute({
+              opportunity: primary.opportunity,
+              offer: primary.offer,
+              product: primary.candidate.product,
+              audience: primaryRun.executionContext?.audience ?? input.audience,
+              platforms: primaryRun.executionContext?.platforms ?? input.platforms,
+              scheduledAt: input.publicationEnabled === false ? undefined : (primaryRun.executionContext?.scheduledAt ?? input.scheduledAt),
+              idempotencyKey: primaryRun.idempotencyKey,
+              ...(resolvedMembers.length > 1 ? { storyProducts: resolvedMembers.filter((item) => item.run.idempotencyKey !== story.primaryIdempotencyKey).map((item) => {
+                const manifestMember = story.members.find((member) => member.idempotencyKey === item.run.idempotencyKey)!;
+                return { product: item.candidate.product, offer: item.offer, role: manifestMember.role === "primary" ? "recommendation" as const : manifestMember.role, position: manifestMember.position };
+              }) } : {})
+            });
+            for (const item of resolvedMembers) {
+              await this.autonomousRuns.transition(item.run.id, "completed", { campaignId: result.campaign.id });
+              recoveredKeys.add(item.run.idempotencyKey);
+              recoveredOpportunityKeys.add(`${item.candidate.product.id}:${item.offer.id}`);
+              recoveredRunCount += 1;
+            }
+          } catch {
+            // The primary run owns retry timing. Secondary members remain durable
+            // and will re-enter recovery with the same manifest on a later cycle.
+          }
+          continue;
+        }
+
         const candidate = input.candidates.find((item) => item.product.id === run.opportunityProductId);
         if (!candidate) continue;
         const offer = candidate.offers.find((item) => item.id === run.offerId);
@@ -124,14 +186,10 @@ export class AutonomousExecutionService {
         const performanceSignal = performance.get(candidate.product.marketplaceId + ":" + candidate.product.id) ?? performance.get(candidate.product.id);
         if (performanceSignal?.anomaly === "halt" || performanceSignal?.anomalyRecovery === "recovering") continue;
         const context = run.executionContext;
-        // Recovery must honor the offer originally bound to the run. Re-ranking all
-        // current offers could silently abandon a valid in-flight execution when a
-        // different offer becomes the current best.
         const scored = scoreOpportunity({ product: candidate.product, offers: [offer], audience: context?.audience ?? input.audience });
         if (scored.offerId !== run.offerId) continue;
-        const opportunity: ScoredOpportunity = scored;
         try {
-          await this.orchestrator.execute({ opportunity, offer, product: candidate.product, audience: context?.audience ?? input.audience, platforms: context?.platforms ?? input.platforms, scheduledAt: input.publicationEnabled === false ? undefined : (context?.scheduledAt ?? input.scheduledAt), idempotencyKey: run.idempotencyKey });
+          await this.orchestrator.execute({ opportunity: scored, offer, product: candidate.product, audience: context?.audience ?? input.audience, platforms: context?.platforms ?? input.platforms, scheduledAt: input.publicationEnabled === false ? undefined : (context?.scheduledAt ?? input.scheduledAt), idempotencyKey: run.idempotencyKey });
           recoveredKeys.add(run.idempotencyKey);
           recoveredOpportunityKeys.add(`${candidate.product.id}:${offer.id}`);
           recoveredRunCount += 1;
