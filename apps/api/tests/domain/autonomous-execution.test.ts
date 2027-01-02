@@ -452,6 +452,48 @@ describe("AutonomousExecutionService", () => {
     assert.equal(result.outcomes.every((item) => item.status === "completed"), true);
   });
 
+  it("recovers a durable multi-product story through one primary run after an interrupted attempt", async () => {
+    const product1 = { ...product, category: "Beauty" };
+    const product2 = { ...product, id: "product-2", externalProductId: "external-2", name: "Second Beauty Product", category: "beauty" };
+    const offer1 = { ...offer, productId: product1.id };
+    const offer2 = { ...offer, id: "offer-2", productId: product2.id, externalOfferId: "external-offer-2" };
+    const opportunity1 = { ...opportunity, product: product1, offerId: offer1.id } as ScoredOpportunity;
+    const opportunity2 = { ...opportunity, product: product2, offerId: offer2.id, score: 75 } as ScoredOpportunity;
+    const selector = { select: () => ({ selected: [opportunity1, opportunity2], rejected: [], audit: [] }) } as unknown as AutonomousOpportunitySelector;
+    const runRepository = new (await import("../../src/domain/autonomous-run.js")).InMemoryAutonomousRunRepository();
+    const runService = new (await import("../../src/domain/autonomous-run-service.js")).AutonomousRunService(runRepository);
+    const calls: Array<{ productId: string; storyProducts?: Array<{ product: Product; offer: AffiliateOffer }> }> = [];
+    let shouldFail = true;
+    const orchestrator = {
+      execute: async (input: { product: Product; storyProducts?: Array<{ product: Product; offer: AffiliateOffer }> }) => {
+        calls.push({ productId: input.product.id, storyProducts: input.storyProducts });
+        if (shouldFail) {
+          shouldFail = false;
+          throw new Error("simulated interruption after durable member acceptance");
+        }
+        return orchestrationResult;
+      }
+    } as unknown as CampaignOrchestrator;
+    const service = new AutonomousExecutionService(selector, orchestrator, undefined, runService);
+    const candidates = [{ product: product1, offers: [offer1] }, { product: product2, offers: [offer2] }];
+
+    const interrupted = await service.runOnce({ candidates, idempotencyNamespace: "story-recovery", storyMaxProducts: 3 });
+    assert.equal(interrupted.outcomes.every((item) => item.status === "failed"), true);
+    const acceptedRuns = await runService.list({ limit: 10 });
+    assert.equal(acceptedRuns.length, 2);
+    assert.equal(acceptedRuns.every((run) => run.status === "accepted"), true);
+    assert.ok(acceptedRuns.every((run) => run.executionContext?.story?.members.length === 2));
+
+    const recovered = await service.runOnce({ candidates, idempotencyNamespace: "story-recovery", storyMaxProducts: 3 });
+    assert.equal(recovered.recoveredRunCount, 2);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1]?.productId, product1.id);
+    assert.deepEqual(calls[1]?.storyProducts?.map((item) => item.product.id), [product2.id]);
+    const completedRuns = await runService.list({ status: "completed", limit: 10 });
+    assert.equal(completedRuns.length, 2);
+    assert.equal(new Set(completedRuns.map((run) => run.campaignId)).size, 1);
+  });
+
   it("rejects invalid story product limits", async () => {
     const service = new AutonomousExecutionService(new AutonomousOpportunitySelector(), { execute: async () => orchestrationResult } as unknown as CampaignOrchestrator);
     await assert.rejects(
