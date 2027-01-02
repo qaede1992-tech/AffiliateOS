@@ -111,8 +111,31 @@ export class AutonomousExecutionService {
         if (story) {
           if (recoveredStoryGroups.has(story.groupKey)) continue;
           recoveredStoryGroups.add(story.groupKey);
-          const primaryRun = await this.autonomousRuns.findByIdempotencyKey(story.primaryIdempotencyKey);
-          if (!primaryRun) continue;
+          let primaryRun = await this.autonomousRuns.findByIdempotencyKey(story.primaryIdempotencyKey);
+          if (!primaryRun) {
+            // A process can stop after accepting secondary runs but before the
+            // primary insert. Reconstruct the missing primary from the durable
+            // member manifest so the group cannot remain stranded forever.
+            const primaryMember = story.members.find((member) =>
+              member.idempotencyKey === story.primaryIdempotencyKey && member.role === "primary"
+            );
+            const primaryCandidate = primaryMember
+              ? input.candidates.find((candidate) => candidate.product.id === primaryMember.productId)
+              : undefined;
+            const primaryOffer = primaryCandidate?.offers.find((offer) => offer.id === primaryMember?.offerId);
+            if (!primaryMember || !primaryCandidate || !primaryOffer) continue;
+            primaryRun = await this.autonomousRuns.accept({
+              idempotencyKey: primaryMember.idempotencyKey,
+              productId: primaryMember.productId,
+              offerId: primaryMember.offerId,
+              executionContext: {
+                audience: run.executionContext?.audience ?? input.audience ?? [],
+                platforms: run.executionContext?.platforms ?? [...new Set(input.platforms ?? ["instagram", "tiktok"])],
+                scheduledAt: run.executionContext?.scheduledAt,
+                story
+              }
+            });
+          }
           const resolvedMembers: Array<{ run: typeof primaryRun; candidate: OpportunityCandidateSource; offer: AffiliateOffer; opportunity: ScoredOpportunity }> = [];
           let completeManifest = true;
           for (const member of story.members) {
