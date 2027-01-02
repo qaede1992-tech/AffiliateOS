@@ -660,3 +660,78 @@ test("reuses a previously ingested direct catalog URL without downloading or upl
   assert.equal(downloads, 0);
   assert.equal(uploads, 0);
 });
+
+
+test("reuses an already stored Shopee CSV media URL without additional egress or storage writes", async () => {
+  const url = "https://down-id.img.susercontent.com/file/shopee-product-image.jpg";
+  const importedAt = "2026-12-20T10:30:00.000Z";
+  const sourceReference = "shopee-affiliate-export-2026-12-20.csv";
+  const existing = {
+    id: "7f1c4c8d-7a2f-4e61-8b0d-1dcb3b48c001",
+    productId,
+    kind: "image" as const,
+    bucket: "affiliate-media",
+    objectKey: `products/${productId}/existing-image.png`,
+    mimeType: "image/png" as const,
+    byteSize: 256,
+    sha256: "c".repeat(64),
+    sourceUrl: url,
+    sourceImportProvider: "shopee-affiliate-csv",
+    sourceImportReference: sourceReference,
+    sourceImportedAt: importedAt,
+    sourcePublisher: "Shopee",
+    rightsStatus: "unverified" as const,
+    rightsBasis: null,
+    rightsEvidenceUrl: null,
+    rightsVerifiedAt: null,
+    createdAt: "2026-12-20T10:31:00.000Z"
+  };
+  let sourceLookups = 0;
+  let downloads = 0;
+  let uploads = 0;
+  const repository = {
+    findByProductAndSourceUrl: async (id: string, sourceUrl: string, kind: string) => {
+      sourceLookups += 1;
+      assert.equal(id, productId);
+      assert.equal(sourceUrl, url);
+      assert.equal(kind, "image");
+      return existing;
+    },
+    findByProductAndHash: async () => undefined,
+    save: async (asset: unknown) => asset
+  } as never;
+  const storage = {
+    upload: async () => { uploads += 1; throw new Error("existing Shopee media must not upload again"); }
+  } as never;
+  const fetcher = (async () => {
+    downloads += 1;
+    throw new Error("existing Shopee media must not be downloaded again");
+  }) as never;
+  const service = new ProductMediaIngestionService(
+    storage, repository, { maxImageBytes: 1024, maxVideoBytes: 1024 }, fetcher
+  );
+
+  const result = await service.ingest({
+    productId,
+    nonMediaEligibilityPassed: true,
+    candidates: [{
+      kind: "image",
+      url,
+      source: "catalog",
+      importProvenance: {
+        provider: "shopee-affiliate-csv",
+        sourceReference,
+        importedAt
+      }
+    }]
+  });
+
+  assert.deepEqual(result, { stored: [existing], skipped: [] });
+  assert.equal(sourceLookups, 1);
+  assert.equal(downloads, 0, "reuse must not create additional source-network egress");
+  assert.equal(uploads, 0, "reuse must not create another storage write");
+  assert.equal(result.stored[0]?.sourceImportProvider, "shopee-affiliate-csv");
+  assert.equal(result.stored[0]?.sourceImportReference, sourceReference);
+  assert.equal(result.stored[0]?.sourceImportedAt, importedAt);
+  assert.equal(result.stored[0]?.rightsStatus, "unverified", "re-use must not upgrade media rights");
+});
