@@ -548,6 +548,43 @@ describe("AutonomousExecutionService", () => {
     assert.equal(new Set(completedRuns.map((run) => run.campaignId)).size, 1);
   });
 
+  it("stops Story execution when an existing idempotency key is bound to another product", async () => {
+    const product1 = { ...product, category: "Beauty" };
+    const product2 = { ...product, id: "product-2", externalProductId: "external-2", name: "Second Beauty Product", category: "beauty" };
+    const offer1 = { ...offer, productId: product1.id };
+    const offer2 = { ...offer, id: "offer-2", productId: product2.id, externalOfferId: "external-offer-2" };
+    const opportunity1 = { ...opportunity, product: product1, offerId: offer1.id } as ScoredOpportunity;
+    const opportunity2 = { ...opportunity, product: product2, offerId: offer2.id, score: 75 } as ScoredOpportunity;
+    const selector = { select: () => ({ selected: [opportunity1, opportunity2], rejected: [], audit: [] }) } as unknown as AutonomousOpportunitySelector;
+    const runRepository = new (await import("../../src/domain/autonomous-run.js")).InMemoryAutonomousRunRepository();
+    const runService = new (await import("../../src/domain/autonomous-run-service.js")).AutonomousRunService(runRepository);
+    const secondaryKey = "story-binding:product-2:offer-2";
+    await runService.accept({
+      idempotencyKey: secondaryKey,
+      productId: product1.id,
+      offerId: offer1.id,
+      executionContext: { audience: [], platforms: ["instagram"] }
+    });
+    const calls: string[] = [];
+    const orchestrator = {
+      execute: async (input: { product: Product }) => { calls.push(input.product.id); return orchestrationResult; }
+    } as unknown as CampaignOrchestrator;
+    const service = new AutonomousExecutionService(selector, orchestrator, undefined, runService);
+
+    const result = await service.runOnce({
+      candidates: [{ product: product1, offers: [offer1] }, { product: product2, offers: [offer2] }],
+      idempotencyNamespace: "story-binding",
+      storyMaxProducts: 3
+    });
+
+    assert.deepEqual(calls, [], "a colliding idempotency key must not execute a partial Story");
+    assert.equal(result.outcomes.length, 2);
+    assert.ok(result.outcomes.every((outcome) => outcome.status === "failed"));
+    const persisted = await runService.findByIdempotencyKey(secondaryKey);
+    assert.equal(persisted?.opportunityProductId, product1.id);
+    assert.equal(persisted?.offerId, offer1.id);
+  });
+
   it("rejects invalid story product limits", async () => {
     const service = new AutonomousExecutionService(new AutonomousOpportunitySelector(), { execute: async () => orchestrationResult } as unknown as CampaignOrchestrator);
     await assert.rejects(
