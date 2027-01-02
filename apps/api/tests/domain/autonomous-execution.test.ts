@@ -505,4 +505,22 @@ describe("AutonomousExecutionService", () => {
     assert.deepEqual(historyModes, ["latest", "full", "full"]);
   });
 
+  it("uses a unique decision audit cycle ID while keeping the idempotency namespace stable", async () => {
+    const cycleIds: string[] = [];
+    const decisionAudits = {
+      saveMany: async (audits: Array<{ cycleId: string }>) => { cycleIds.push(...audits.map((audit) => audit.cycleId)); },
+      updateOutcome: async () => undefined
+    };
+    const selector = {
+      select: () => ({ selected: [opportunity], rejected: [], audit: [{ productId: product.id, marketplaceId: product.marketplaceId, score: opportunity.score, reasons: opportunity.reasons }] })
+    } as unknown as AutonomousOpportunitySelector;
+    const orchestrator = { execute: async () => orchestrationResult } as unknown as CampaignOrchestrator;
+    const service = new AutonomousExecutionService(selector, orchestrator, undefined, undefined, decisionAudits as never);
+    await service.runOnce({ candidates: [{ product, offers: [offer] }], idempotencyNamespace: "stable-namespace" });
+    await service.runOnce({ candidates: [{ product, offers: [offer] }], idempotencyNamespace: "stable-namespace" });
+    assert.equal(cycleIds.length, 2);
+    assert.notEqual(cycleIds[0], cycleIds[1]);
+    assert.ok(cycleIds.every((id) => id !== "stable-namespace"));
+  });
+
 });
