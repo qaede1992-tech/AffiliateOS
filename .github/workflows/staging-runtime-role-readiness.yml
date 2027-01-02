@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   runtime-role:
-    if: ${{ inputs.confirm_staging_project_ref == 'vjevwdgkcywwnedumtsi' }}
+    if: ${{ github.event_name == 'push' || inputs.confirm_staging_project_ref == 'vjevwdgkcywwnedumtsi' }}
     runs-on: ubuntu-latest
     environment: staging-migrations
     timeout-minutes: 10
